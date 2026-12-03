@@ -147,55 +147,134 @@ class LiePageMixin:
 
     # ------------------------------------------------------------ 动作
     def _lie_start(self):
-        if self._lie_th is not None and self._lie_th.is_alive():
-            self._lie_log("已在运行")
+        """启动测谎接管：由 ShapesStateMachine 做触发监控 + 算力让渡 + 安全恢复"""
+        if getattr(self, "_sm", None) is not None:
+            self._lie_log("状态机已在运行")
             return
         cfg = self._lie_cfg()
-        cfg["conf"] = float(self.var_lie_conf.get() or 0.35)
-        cfg["click_enabled"] = bool(self.var_lie_click.get())
-        from farm.minigame.shapes import LieEngine
-        eng = LieEngine(cfg, log=self._lie_log)
-        if eng.model.sess is None:
-            self._lie_log("⚠ 模型没加载成功，先在 config/farm.yaml 的 lie.model 配好路径")
-            return
         ptr = self._lie_pointer()
         if ptr is None:
             self._lie_log("⚠ 拿不到 KMBOX（挂机没启动 / 盒子没连上）")
             return
-        self._lie_engine = eng
-        self._lie_stop_evt.clear()
-        self._lie_t0 = time.monotonic()
-        self._lie_frames = 0
-        use_phase = bool(self.var_lie_phase.get())
-        poll = max(10, int(cfg.get("poll_ms") or 40))
+        from farm.minigame.shapes import LieEngine
+        from farm.minigame.trigger import TriggerDetector
+        from farm.minigame.shapes_flow import ShapesStateMachine
+        eng = LieEngine(cfg, log=self._lie_log)
+        if eng.model.sess is None:
+            self._lie_log("⚠ 模型没加载成功（检查 lie.model）")
+            return
+
+        cap = getattr(getattr(self, "session", None), "cap", None)
+        last_seq = {"n": 0}
+
+        def _frame():
+            if cap is None:
+                return None
+            fr, seq, _t = cap.wait_new(last_seq["n"], timeout_ms=30)   # 零拷贝
+            if seq == last_seq["n"]:
+                return None
+            last_seq["n"] = seq
+            return fr
+
+        def _detect(fr):
+            dets = eng.model.detect(fr)
+            for d in dets:
+                d["true"] = True                   # 单类别模型：检出即真图形
+            return dets
+
+        def _confirm():
+            try:
+                from farm.auto_confirm import AutoConfirmer
+                conf = AutoConfirmer(dict(cfg), log=self._lie_log)
+                r = conf.run(
+                    get_frame=lambda: (cap.latest()[0] if cap is not None else None),
+                    pointer=ptr, to_screen=self._lie_to_screen)
+                self._lie_log(f"[lie] 结算确认 clicked={r.get('clicked')} "
+                              f"reason={r.get('reason')}")
+                return bool(r.get("clicked"))
+            except Exception as e:                 # noqa: BLE001
+                self._lie_log(f"[lie] 确认异常（忽略）: {e!r}")
+                return False
+
+        sm = ShapesStateMachine(cfg, log=self._lie_log)
+        sm.bind(frame_fn=_frame, detect_fn=_detect, pointer=ptr,
+                trigger=TriggerDetector(cfg, log=self._lie_log),
+                host_pause=self._lie_host_pause,
+                host_resume=self._lie_host_resume,
+                confirm_fn=_confirm)
+        self._sm = sm
+        self._sm_stop = threading.Event()
+        self.lbl_lie.config(text=f"监控中（{sm.state}）")
+        self._lie_log("开始测谎监控：IDLE 低频触发 → PREPARE 让渡 → TRACKING 跟随 "
+                      "→ CONFIRM 结算 → RECOVER")
+        self._lie_log(f"触发阈值 {cfg.get('trigger_threshold', 0.82)} · "
+                      f"硬超时 {cfg.get('max_takeover_sec', 45)}s · "
+                      f"准备超时 {cfg.get('prepare_timeout_sec', 8)}s · "
+                      f"结束宽限 {cfg.get('end_grace_ms', 1200)}ms")
+
+        stop_ev = self._sm_stop
 
         def _loop():
-            frame_err = 0
-            while not self._lie_stop_evt.is_set():
+            try:
+                sm.run(lambda: stop_ev.is_set())
+            except Exception as e:                 # noqa: BLE001
+                self._lie_log(f"状态机线程异常: {e!r}")
                 try:
-                    fr = self._lie_frame()
-                    if fr is None:
-                        frame_err += 1
-                        if frame_err in (30, 300):
-                            self._lie_log(f"⚠ 连续 {frame_err} 次没有采集帧（采集没开？）")
-                        time.sleep(poll / 1000.0)
-                        continue
-                    frame_err = 0
-                    out = eng.step(fr, ptr, respect_phase=use_phase)
-                    self._lie_frames += 1
-                    if out.get("moved"):
-                        try:
-                            self._lie_auto_pause()
-                        except Exception:          # noqa: BLE001
-                            pass
-                except Exception as e:             # noqa: BLE001
-                    self._lie_log(f"循环异常: {e!r}")
-                    time.sleep(0.2)
-        self._lie_th = threading.Thread(target=_loop, name="lie-engine", daemon=True)
+                    sm.force_recover("thread-exception")
+                except Exception:                  # noqa: BLE001
+                    pass
+        self._lie_th = threading.Thread(target=_loop, name="lie-sm", daemon=True)
         self._lie_th.start()
-        self.lbl_lie.config(text="运行中")
-        self._lie_log("开始过测谎：模型=%s 置信度=%.2f 阶段闸=%s"
-                      % (os.path.basename(eng.model.model_path), eng.model.conf, use_phase))
+
+    # ---- 让渡 / 恢复（状态机回调）----
+    def _lie_host_pause(self, reason: str):
+        """停键鼠 + 强制放键 +（挂机会话提供则）挂起视觉线程"""
+        try:
+            inj = getattr(getattr(self, "session", None), "inj", None)
+            if inj is not None:
+                inj.release_all()
+        except Exception as e:                     # noqa: BLE001
+            self._lie_log(f"[lie] release_all 异常: {e!r}")
+        holds = getattr(getattr(self, "session", None), "holds", None)
+        if holds is not None:
+            try:
+                holds.pause("lie")
+            except Exception as e:                 # noqa: BLE001
+                self._lie_log(f"[lie] holds.pause 异常: {e!r}")
+        try:
+            sess = getattr(self, "session", None)
+            fn = getattr(sess, "suspend_vision", None)
+            if fn is not None:
+                fn(True, reason)
+        except Exception:                          # noqa: BLE001
+            pass
+        self._lie_log(f"[lie] 让渡算力（{reason}）：键鼠已释放，视觉已挂起")
+
+    def _lie_host_resume(self, reason: str):
+        holds = getattr(getattr(self, "session", None), "holds", None)
+        if holds is not None:
+            try:
+                holds.resume("lie")
+            except Exception as e:                 # noqa: BLE001
+                self._lie_log(f"[lie] holds.resume 异常: {e!r}")
+        try:
+            sess = getattr(self, "session", None)
+            fn = getattr(sess, "suspend_vision", None)
+            if fn is not None:
+                fn(False, reason)
+        except Exception:                          # noqa: BLE001
+            pass
+        self._lie_log(f"[lie] 恢复挂机（{reason}）")
+
+    def _lie_to_screen(self, cx, cy):
+        """确认弹窗坐标 -> 屏幕坐标（复用桥接 panel 映射），失败原样返回"""
+        try:
+            from farm.um_bridge import UmBridgeServer
+            ub = UmBridgeServer({}, log=lambda m: None)
+            tx, ty = ub.to_screen(cx, cy, 1920, 1080)
+            return int(tx), int(ty)
+        except Exception:                          # noqa: BLE001
+            return int(cx), int(cy)
 
     def _lie_auto_pause(self):
         """第一次真正动鼠标时暂停挂机键鼠（只暂停一次）"""
@@ -216,29 +295,22 @@ class LiePageMixin:
         self._lie_paused = True
 
     def _lie_stop(self):
-        self._lie_stop_evt.set()
+        sm = getattr(self, "_sm", None)
+        ev = getattr(self, "_sm_stop", None)
+        if ev is not None:
+            ev.set()
         th = self._lie_th
         if th is not None:
-            th.join(timeout=2.0)
+            th.join(timeout=3.0)
         self._lie_th = None
-        if getattr(self, "_lie_paused", False):
-            holds = getattr(self, "_lie_holds", None)
-            if holds is not None:
-                try:
-                    holds.resume("lie")
-                except Exception:                  # noqa: BLE001
-                    pass
-            self._lie_paused = False
-        try:
-            ptr = self._lie_pointer()
-            if ptr is not None:
-                rel = getattr(ptr, "release_all", None)
-                if rel is not None:
-                    rel()
-        except Exception:                          # noqa: BLE001
-            pass
-        self.lbl_lie.config(text="已停止")
-        self._lie_log("已停止")
+        if sm is not None:
+            try:
+                sm.force_recover("user-stop")
+            except Exception as e:                 # noqa: BLE001
+                self._lie_log(f"[lie] force_recover 异常: {e!r}")
+        self._sm = None
+        self.lbl_lie.config(text="已停止（挂机已恢复）")
+        self._lie_log("已停止测谎接管（挂机已恢复）")
 
     # ------------------------------------------------------------ 共享内存监视
     def _mon_start(self):
@@ -287,16 +359,16 @@ class LiePageMixin:
 
     # ------------------------------------------------------------ 周期刷新
     def _lie_tick(self):
-        eng = self._lie_engine
-        if eng is None:
+        sm = getattr(self, "_sm", None)
+        if sm is None:
             return
-        st = eng.stats
-        el = max(1e-6, time.monotonic() - self._lie_t0)
+        st = sm.stats
         try:
             self.lbl_lie_stat.config(text=(
-                f"帧 {st['frames']} ({self._lie_frames/el:.1f}/s)   命中 {st['hits']}"
-                f"   移动 {st['moves']}   点击 {st['clicks']}"
-                f"   阶段跳过 {st['phase_skip']}   错误 {st['errors']}"
-                f"   最近目标 {getattr(eng, '_last_aim', None)}"))
+                f"状态 {sm.state}   触发 {st['trigger']}   跟随 {st['moved']} 条"
+                f"   撞角 {st['homes']}   确认 {st['confirm_ok']}"
+                f"   恢复 {st['recover']}   超时 {st['timeouts']}   错误 {st['errors']}"))
+            self.lbl_lie.config(text=f"监控中（{sm.state}）")
         except Exception:                          # noqa: BLE001
             pass
+

@@ -1,0 +1,336 @@
+"""测谎（真假图形）接管状态机：IDLE → PREPARE → TRACKING → CONFIRM → RECOVER
+
+设计原则
+  · 单线程 step() 推进：UI/工作线程只是"按节拍调 step()"，逻辑可在测试里同步驱动
+  · 算力让渡：进入 PREPARE 立刻叫 host_pause（停键鼠 + 放键 + 挂起视觉线程）
+  · 撞角延迟：PREPARE 不撞角；TRACKING 拿到第一帧有效目标才 home 一次
+  · 硬超时兜底：从 PREPARE 起 max_takeover_sec（默认 45s），任何异常/超时 → RECOVER
+  · RECOVER 一定：释放所有键 → 重置 tracker/缓存 → host_resume → 冷却 → IDLE
+"""
+
+import time
+
+DEFAULTS = {
+    "idle_hz": 8,                  # IDLE 触发检测频率
+    "trigger_threshold": 0.82,
+    "trigger_hits": 2,
+    "cooldown_s": 2.5,
+    "prepare_timeout_sec": 8.0,
+    "end_grace_ms": 1200,
+    "confirm_timeout_ms": 2500,
+    "max_takeover_sec": 45.0,
+    "track_hz": 30,                # TRACKING 跟随帧率上限
+    "min_conf": 0.35,              # 认作有效图形的最低置信度
+    "aim_deadband_px": 3,
+}
+
+IDLE, PREPARE, TRACKING, CONFIRM, RECOVER = (
+    "IDLE", "PREPARE", "TRACKING", "CONFIRM", "RECOVER")
+
+
+class ShapesStateMachine:
+    """依赖全部外部注入，可无真机跑测试"""
+
+    def __init__(self, cfg: dict | None = None, *, log=print,
+                 now=time.monotonic, sleep=time.sleep):
+        c = dict(DEFAULTS)
+        c.update(cfg or {})
+        self.cfg = c
+        self.log = log
+        self.now = now
+        self.sleep = sleep
+
+        self.idle_period = 1.0 / max(1.0, float(c.get("idle_hz") or 8))
+        self.prepare_timeout = float(c.get("prepare_timeout_sec") or 8.0)
+        self.end_grace = float(c.get("end_grace_ms") or 1200) / 1000.0
+        self.confirm_timeout = float(c.get("confirm_timeout_ms") or 2500) / 1000.0
+        self.hard_timeout = float(c.get("max_takeover_sec") or 45.0)
+        self.track_period = 1.0 / max(1.0, float(c.get("track_hz") or 30))
+        self.min_conf = float(c.get("min_conf") or 0.35)
+        self.aim_deadband = int(c.get("aim_deadband_px") or 3)
+        self.cooldown_s = float(c.get("cooldown_s") or 2.5)
+
+        # 注入点
+        self.frame_fn = None            # () -> frame | None
+        self.detect_fn = None           # (frame) -> [{"cx","cy","conf","true"}] （已按 ROI 裁过）
+        self.pointer = None             # InjectorPointer
+        self.host_pause = None          # (reason) -> None  停键鼠+放键+挂起视觉
+        self.host_resume = None         # (reason) -> None  恢复挂机
+        self.confirm_fn = None          # () -> bool  结算确认（内部自带超时/复检）
+        self.home_fn = None             # () -> bool  撞角归零（默认走 pointer.resync）
+        self.trigger = None             # farm.minigame.trigger.TriggerDetector
+
+        self.state = IDLE
+        self.stats = {"trigger": 0, "tracked": 0, "moved": 0, "homes": 0,
+                      "confirm_ok": 0, "recover": 0, "errors": 0,
+                      "timeouts": 0}
+        self.last_aim = None
+        self.last_error = ""
+        self._t_state = now()
+        self._t_takeover = 0.0
+        self._next_idle_tick = 0.0
+        self._next_track_tick = 0.0
+        self._last_seen = 0.0
+        self._home_done = False
+        self._pause_ok = False
+
+    # ------------------------------------------------------------ 装配
+    def bind(self, *, frame_fn=None, detect_fn=None, pointer=None,
+             host_pause=None, host_resume=None, confirm_fn=None,
+             home_fn=None, trigger=None):
+        if frame_fn is not None:
+            self.frame_fn = frame_fn
+        if detect_fn is not None:
+            self.detect_fn = detect_fn
+        if pointer is not None:
+            self.pointer = pointer
+        if host_pause is not None:
+            self.host_pause = host_pause
+        if host_resume is not None:
+            self.host_resume = host_resume
+        if confirm_fn is not None:
+            self.confirm_fn = confirm_fn
+        if home_fn is not None:
+            self.home_fn = home_fn
+        if trigger is not None:
+            self.trigger = trigger
+        return self
+
+    # ------------------------------------------------------------ 状态迁移
+    def _enter(self, state: str, why: str = "") -> None:
+        if state == self.state and not why:
+            return
+        old, self.state, self._t_state = self.state, state, self.now()
+        self.log(f"[lie] {old} -> {state}" + (f"（{why}）" if why else ""))
+
+        if state == PREPARE:
+            self._t_takeover = self.now()
+            self._home_done = False
+            self.last_aim = None
+            self._pause_ok = False
+            self.stats["trigger"] += 1
+            self._do_pause("测谎接管：让渡算力")
+        elif state == TRACKING:
+            self._last_seen = self.now()
+            self._next_track_tick = 0.0
+        elif state == CONFIRM:
+            self._do_confirm()
+        elif state == RECOVER:
+            self._do_recover()
+        elif state == IDLE:
+            self._next_idle_tick = 0.0
+
+    # ------------------------------------------------------------ 让渡 / 恢复
+    def _do_pause(self, reason: str) -> None:
+        try:
+            if self.host_pause is not None:
+                self.host_pause(reason)
+                self._pause_ok = True
+                self.log(f"[lie] 挂机已暂停（{reason}）：键鼠已释放、视觉线程已挂起")
+        except Exception as e:                      # noqa: BLE001
+            self.stats["errors"] += 1
+            self.last_error = f"host_pause 失败: {e!r}"
+            self.log(f"[lie] ⚠ {self.last_error}（继续，但挂机可能仍在跑）")
+
+    def _do_recover(self) -> None:
+        # 1) 按键全抬起
+        try:
+            p = self.pointer
+            if p is not None:
+                fn = getattr(p, "release_all", None)
+                if fn is not None:
+                    fn()
+        except Exception as e:                      # noqa: BLE001
+            self.log(f"[lie] release_all 异常: {e!r}")
+        # 2) 重置追踪缓存
+        self.last_aim = None
+        self._home_done = False
+        if self.trigger is not None:
+            try:
+                self.trigger.cool_down()
+            except Exception:                       # noqa: BLE001
+                pass
+        # 3) 恢复挂机
+        try:
+            if self.host_resume is not None:
+                self.host_resume("测谎接管结束")
+        except Exception as e:                      # noqa: BLE001
+            self.stats["errors"] += 1
+            self.last_error = f"host_resume 失败: {e!r}"
+            self.log(f"[lie] ⚠ {self.last_error}")
+        self.stats["recover"] += 1
+        # 4) 冷却后回 IDLE（step 里处理）
+        self._t_state = self.now()
+
+    def _do_confirm(self) -> None:
+        """结算确认：交给外部实现（auto_confirm），自带超时，失败也一定回 RECOVER"""
+        ok = False
+        try:
+            if self.confirm_fn is not None:
+                ok = bool(self.confirm_fn())
+        except Exception as e:                      # noqa: BLE001
+            self.stats["errors"] += 1
+            self.last_error = f"confirm 失败: {e!r}"
+            self.log(f"[lie] ⚠ {self.last_error}")
+        if ok:
+            self.stats["confirm_ok"] += 1
+        self._enter(RECOVER, "confirm 完成" if ok else "confirm 超时/跳过")
+
+    # ------------------------------------------------------------ 主步进
+    def step(self) -> str:
+        """推进一次；返回当前状态。异常一律转 RECOVER。"""
+        try:
+            return self._step_inner()
+        except Exception as e:                      # noqa: BLE001
+            self.stats["errors"] += 1
+            self.last_error = f"step 异常: {e!r}"
+            self.log(f"[lie] ⚠ {self.last_error} -> 强制 RECOVER")
+            if self.state != RECOVER:
+                self._enter(RECOVER, "异常兜底")
+            return self.state
+
+    def _frame(self):
+        try:
+            return self.frame_fn() if self.frame_fn is not None else None
+        except Exception as e:                      # noqa: BLE001
+            self.stats["errors"] += 1
+            self.last_error = f"取帧失败: {e!r}"
+            return None
+
+    def _detect(self, frame):
+        if self.detect_fn is None:
+            return []
+        return list(self.detect_fn(frame) or [])
+
+    def _pick(self, dets):
+        """挑一个有效真图形（置信度最高）"""
+        best = None
+        for d in dets:
+            if d.get("true") is False:
+                continue
+            if float(d.get("conf") or 0) < self.min_conf:
+                continue
+            if best is None or float(d["conf"]) > float(best["conf"]):
+                best = d
+        return best
+
+    def _step_inner(self) -> str:
+        now = self.now()
+
+        # ---- 全局硬超时（从 PREPARE 起算）----
+        if self.state in (PREPARE, TRACKING, CONFIRM):
+            if self.hard_timeout > 0 and (now - self._t_takeover) > self.hard_timeout:
+                self.stats["timeouts"] += 1
+                self.log(f"[lie] ⚠ 全局硬超时 {self.hard_timeout:.0f}s -> RECOVER")
+                self._enter(RECOVER, "hard-timeout")
+                return self.state
+
+        # ---------------- IDLE：低频触发检测 ----------------
+        if self.state == IDLE:
+            if self.trigger is None:
+                return self.state
+            if now < self._next_idle_tick:
+                return self.state
+            self._next_idle_tick = now + self.idle_period
+            fr = self._frame()
+            if fr is not None and self.trigger.update(fr):
+                self._enter(PREPARE, f"触发命中 {self.trigger.last_score:.3f}"
+                                     f"×{self.trigger.want_hits}")
+            return self.state
+
+        # ---------------- PREPARE：全速等真图形出现 ----------------
+        if self.state == PREPARE:
+            fr = self._frame()
+            hit = self._pick(self._detect(fr)) if fr is not None else None
+            if hit is not None:
+                self._enter(TRACKING, f"首次检出 ({hit.get('cx')},{hit.get('cy')})")
+                return self.state
+            if (now - self._t_state) > self.prepare_timeout:
+                self.stats["timeouts"] += 1
+                self.log(f"[lie] PREPARE {self.prepare_timeout:.0f}s 未见真图形"
+                         f"（误触发/小游戏已跳过）-> CONFIRM")
+                self._enter(CONFIRM, "prepare-timeout")
+            return self.state
+
+        # ---------------- TRACKING：首帧撞角 + 实时跟随 ----------------
+        if self.state == TRACKING:
+            if now < self._next_track_tick:
+                return self.state
+            self._next_track_tick = now + self.track_period
+            fr = self._frame()
+            dets = self._detect(fr) if fr is not None else []
+            hit = self._pick(dets)
+            if hit is None:
+                if (now - self._last_seen) * 1000.0 >= self.end_grace * 1000.0:
+                    self.log(f"[lie] 连续 {self.end_grace*1000:.0f}ms 无图形 -> CONFIRM")
+                    self._enter(CONFIRM, "end-grace")
+                return self.state
+
+            self._last_seen = now
+            ax, ay = int(hit["cx"]), int(hit["cy"])
+
+            # 首帧：撞角一次（不在 PREPARE 做，避免弹窗把光标重置）
+            if not self._home_done:
+                self._home_done = True
+                ok = False
+                try:
+                    fn = self.home_fn or getattr(self.pointer, "resync", None)
+                    ok = bool(fn()) if fn is not None else False
+                except Exception as e:              # noqa: BLE001
+                    self.log(f"[lie] home_cursor 异常: {e!r}")
+                self.stats["homes"] += 1
+                self.log(f"[lie] 首帧延迟撞角: {'OK' if ok else '失败(继续跟随)'}")
+
+            # 死区：目标没动就少发一条
+            last = self.last_aim
+            if last is not None and abs(last[0] - ax) <= self.aim_deadband \
+                    and abs(last[1] - ay) <= self.aim_deadband:
+                return self.state
+            self.last_aim = (ax, ay)
+            try:
+                p = self.pointer
+                fn = getattr(p, "absolute_frame", None)
+                if fn is not None:
+                    fn(ax, ay)
+                    self.stats["moved"] += 1
+                    self.stats["tracked"] += 1
+            except Exception as e:                  # noqa: BLE001
+                self.stats["errors"] += 1
+                self.last_error = f"absolute_frame 失败: {e!r}"
+                self.log(f"[lie] ⚠ {self.last_error}")
+            return self.state
+
+        # ---------------- CONFIRM 由 _do_confirm 同步完成，这里只兜底 ----------------
+        if self.state == CONFIRM:
+            self._enter(RECOVER, "confirm-state-guard")
+            return self.state
+
+        # ---------------- RECOVER：冷却结束回 IDLE ----------------
+        if self.state == RECOVER:
+            if (now - self._t_state) >= self.cooldown_s:
+                self._enter(IDLE, "冷却结束")
+            return self.state
+
+        return self.state
+
+    def force_recover(self, why: str = "external-stop") -> None:
+        """外部要求停止：任何状态都安全收尾（放键 -> 恢复挂机 -> 冷却 -> IDLE）"""
+        if self.state != RECOVER:
+            self._enter(RECOVER, why)
+        else:
+            self._do_recover()
+
+    # ------------------------------------------------------------ 线程封装
+    def run(self, should_stop=None) -> None:
+        """工作线程入口：按状态自适应节拍调 step()"""
+        while not (should_stop and should_stop()):
+            st = self.state
+            if st == IDLE:
+                self.sleep(self.idle_period)
+            elif st == TRACKING:
+                self.sleep(self.track_period)
+            elif st in (PREPARE, CONFIRM):
+                self.sleep(0.01)
+            else:
+                self.sleep(0.02)
+            self.step()

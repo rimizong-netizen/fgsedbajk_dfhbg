@@ -492,3 +492,22 @@ lie:
   - 0
   - 0
   - 0
+  trigger_templates:
+  - assets/lie/lieDetector__gameEffect__start__0.png
+  - assets/lie/lieDetector__gameEffect__ready__2.png
+  - assets/lie/lieDetectorStandBy__back.png
+  trigger_roi:
+  - 0
+  - 0
+  - 0
+  - 0
+  trigger_threshold: 0.82
+  trigger_hits: 2
+  idle_hz: 8
+  cooldown_s: 2.5
+  prepare_timeout_sec: 8.0
+  end_grace_ms: 1200
+  confirm_timeout_ms: 2500
+  max_takeover_sec: 45.0
+  track_hz: 30
+  auto_start_monitor: true
