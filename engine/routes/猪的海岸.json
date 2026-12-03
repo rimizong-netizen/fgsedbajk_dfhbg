@@ -1,0 +1,284 @@
+{
+ "name": "猪的海岸",
+ "snap_dist": 10,
+ "walk_tol": 14,
+ "base_image": "猪的海岸_base.png",
+ "platforms": [
+  {
+   "id": 0,
+   "x_range": [
+    35,
+    121
+   ],
+   "y": 56
+  },
+  {
+   "id": 1,
+   "x_range": [
+    122,
+    146
+   ],
+   "y": 53
+  },
+  {
+   "id": 2,
+   "x_range": [
+    147,
+    153
+   ],
+   "y": 56
+  },
+  {
+   "id": 3,
+   "x_range": [
+    153,
+    159
+   ],
+   "y": 60
+  },
+  {
+   "id": 4,
+   "x_range": [
+    159,
+    164
+   ],
+   "y": 64
+  },
+  {
+   "id": 5,
+   "x_range": [
+    165,
+    184
+   ],
+   "y": 68
+  },
+  {
+   "id": 6,
+   "x_range": [
+    184,
+    190
+   ],
+   "y": 64
+  },
+  {
+   "id": 7,
+   "x_range": [
+    190,
+    196
+   ],
+   "y": 60
+  },
+  {
+   "id": 8,
+   "x_range": [
+    196,
+    227
+   ],
+   "y": 57
+  },
+  {
+   "id": 9,
+   "x_range": [
+    156,
+    202
+   ],
+   "y": 26
+  },
+  {
+   "id": 10,
+   "x_range": [
+    145,
+    153
+   ],
+   "y": 26
+  },
+  {
+   "id": 11,
+   "x_range": [
+    133,
+    141
+   ],
+   "y": 26
+  },
+  {
+   "id": 12,
+   "x_range": [
+    111,
+    129
+   ],
+   "y": 23
+  },
+  {
+   "id": 13,
+   "x_range": [
+    89,
+    108
+   ],
+   "y": 19
+  },
+  {
+   "id": 14,
+   "x_range": [
+    66,
+    85
+   ],
+   "y": 22
+  },
+  {
+   "id": 15,
+   "x_range": [
+    44,
+    63
+   ],
+   "y": 19
+  },
+  {
+   "id": 16,
+   "x_range": [
+    4,
+    34
+   ],
+   "y": 34
+  }
+ ],
+ "ladders": [
+  {
+   "id": 0,
+   "x": 201,
+   "y_range": [
+    26,
+    57
+   ],
+   "platform_ids": [
+    9,
+    8
+   ]
+  }
+ ],
+ "platform_links": [
+  {
+   "id": 9,
+   "from_platform": 1,
+   "from_x": 144,
+   "to_platform": 2,
+   "to_x": 149
+  },
+  {
+   "id": 10,
+   "from_platform": 2,
+   "from_x": 152,
+   "to_platform": 3,
+   "to_x": 154
+  },
+  {
+   "id": 11,
+   "from_platform": 3,
+   "from_x": 158,
+   "to_platform": 4,
+   "to_x": 160
+  },
+  {
+   "id": 12,
+   "from_platform": 4,
+   "from_x": 164,
+   "to_platform": 5,
+   "to_x": 167
+  },
+  {
+   "id": 17,
+   "from_platform": 13,
+   "from_x": 90,
+   "to_platform": 14,
+   "to_x": 83
+  }
+ ],
+ "jump_links": [
+  {
+   "id": 0,
+   "from_platform": 0,
+   "from_x": 119,
+   "to_platform": 1,
+   "to_x": 125
+  },
+  {
+   "id": 1,
+   "from_platform": 5,
+   "from_x": 182,
+   "to_platform": 6,
+   "to_x": 186
+  },
+  {
+   "id": 2,
+   "from_platform": 6,
+   "from_x": 189,
+   "to_platform": 7,
+   "to_x": 192
+  },
+  {
+   "id": 3,
+   "from_platform": 7,
+   "from_x": 194,
+   "to_platform": 8,
+   "to_x": 196
+  },
+  {
+   "id": 13,
+   "from_platform": 9,
+   "from_x": 156,
+   "to_platform": 10,
+   "to_x": 151
+  },
+  {
+   "id": 14,
+   "from_platform": 10,
+   "from_x": 145,
+   "to_platform": 11,
+   "to_x": 140
+  },
+  {
+   "id": 15,
+   "from_platform": 11,
+   "from_x": 134,
+   "to_platform": 12,
+   "to_x": 128
+  },
+  {
+   "id": 16,
+   "from_platform": 12,
+   "from_x": 111,
+   "to_platform": 13,
+   "to_x": 106
+  },
+  {
+   "id": 18,
+   "from_platform": 14,
+   "from_x": 67,
+   "to_platform": 15,
+   "to_x": 61
+  }
+ ],
+ "drop_links": [
+  {
+   "id": 19,
+   "from_platform": 15,
+   "from_x": 46,
+   "to_platform": 16,
+   "to_x": 32
+  },
+  {
+   "id": 20,
+   "from_platform": 16,
+   "from_x": 31,
+   "to_platform": 0,
+   "to_x": 38
+  }
+ ],
+ "portal_links": [],
+ "teleport_links": [],
+ "station_points": [],
+ "coord_size": [
+  229,
+  93
+ ],
+ "saved_at": "2026-10-17 04:33:28"
+}

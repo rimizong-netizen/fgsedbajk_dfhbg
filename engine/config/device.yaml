@@ -1,0 +1,68 @@
+# engine 设备参数 — M1 通路验证通过 (2026-10-07)
+# 所有值均为实测确认，改动前先跑 healthcheck
+
+capture:
+  warmup: false                     # 全屏无标题栏 -> 跳过头几帧稳定暖机(写死标题栏区域会拒开)
+  source_name: "USB2 Video"          # 设备管理器中的 UVC 名称，勿用裸索引
+  vid_pid: "VID_345F&PID_2131"       # MacroSilicon MS2131 (MS2130同系, 带环出)
+  # auto = MSMF 优先, 出不了帧自动退 DSHOW (MSMF 会"能打开但永远不出帧")
+  # 原值 msmf 会让程序死等 MSMF -> 预览全黑; DSHOW 单独用会锁 YUY2(USB2 下只 1fps)
+  backend: auto
+  fourcc: MJPG                       # USB2 模式必须 MJPG (FOURCC 读回值在 MSMF 上不可靠, 以 fps 为证据)
+  size: [1920, 1080]                 # A 端 1080p 输出 1:1 无缩放
+  fps: 30                            # 1080p MJPG 降到 30fps: 实测 50fps 时 USB2 带宽吃紧 ->
+                                     #   每 ~20 帧就掉一次流(画面冻结1s), 注入一半时间被 CAP_STALE 暂停
+                                     #   (视觉环只有 10Hz, 30fps 有 3 倍余量; 仍不稳再试 fallback 的 720p)
+  fallback:                          # 掉帧时按序降级
+    - [1280, 720, 60]                # 需要满60fps时的档位
+    - [1920, 1080, 30]
+    - [800, 600, 60]
+
+kmbox:
+  ip: 192.168.2.100                 # 示例值（请按自己盒子改）                  # 盒子屏幕读取
+  port: 51785
+  mac: AABBCCDD                    # 示例值                    # 8位十六进制 UUID
+  host_nic: "以太网 2"                # USB2.0 Ethernet Adapter (VID_1A86&PID_5397)
+  host_ip: 192.168.2.101             # 示例值             # 静态配置, /24, DHCP已关
+  timeout_ms: 200                    # 单命令 ACK 超时, 超时重发1次
+  # ---- 鼠标绝对坐标 (点【连接】/大区/频道/角色格子用) ----
+  screen_w: 1920                     # A 端(游戏机)桌面分辨率 — kmbox_universal 默认
+  screen_h: 1080                     #   2560x1440 -> 4个角有3个偏移算错, 鼠标点歪
+  mouse_settle_ms: 700
+  mouse_step_px: 600                 # 分步步长: 实测单发 600px 是 1:1; 更大单发会被截断
+  mouse_step_gap_ms: 400             # 步间间隔: 连发会被丢(实测 120ms 的第二发没生效)
+  mouse_off_x: 0                    # 到位后的系统偏移补偿 (实测稳定落在目标左上 33px;
+  mouse_off_y: 0                    #   大区牌子只 ~40px 高, 不补就擦边点空)               # 挪到位后等这么久再点 (不然点在半路)
+                                     # auto=库的 move_to (靠盒子固件做动画, 有的盒子不认
+                                     #   -> 光标不动, 表现是"点了没反应")
+
+  abs_move: relative                 # relative=只用最基础的相对移动命令(默认, 最保险)
+  abs_gain: 1.0                  # 设备增益: 发1px实际走gain px（tools/calibrate_kmbox.py 实测）
+  abs_step_px: 300
+  abs_pace_ms: 250
+  abs_home_total_px: 2500       # 撞角累计负向位移（保证顶到 (0,0)）
+  abs_home_step_px: 60          # 撞角: 每次 60px
+  abs_home_settle_ms: 3         # 撞角每条间隔 3ms
+  abs_jump_guard_px: 400
+  abs_auto_move: true           # 用 move_auto（固件按帧铺开，落点确定）
+  abs_auto_dur_ms: 60           # 基础时长 ms（按距离 clamp 到 30~120）
+  abs_glide_ms: 300              # 撞角/首跳的滑行时长(肉眼可见的滑动)；跟手仍用 abs_auto_dur_ms
+  abs_sync_window_s: 4.0        # 归零后多少秒内算原点新鲜
+  abs_snap_max_reports: 16      # 每帧最多 16 条报文
+  abs_deadband_px: 2
+  abs_max_px_per_frame: 1200
+game:
+  resolution: null                   # 待游戏内实测 (攻略基准 1366x768)
+  display_mode: duplicate            # A端必须复制模式 (Win+P 复制)
+  # 运行前置开关: 夜间模式=关 HDR=关 通知=关 睡眠=从不
+
+# ---------------- LKVM v1 共享内存输出（分析机 = 唯一采集源） ----------------
+# 把采集卡解码后的画面直接写进命名共享内存，供本机识别程序（UM）以
+# 「共享内存采集」直接读取；游戏机不需要再跑任何推流程序。
+lkvm_shm:
+  enabled: true
+  name: LocalKVM_Frame_v1
+  fmt: BGR                      # OpenCV/msmf 出来就是 BGR，零转换
+  ts: perf                      # perf=perf_counter_ns（同机跨进程 age 正确）
+                                # time=time.time_ns（按协议字面，但读取端 age 会失真）
+  force: false                  # 已有写入端在跑时是否强占（默认不抢，先提示）

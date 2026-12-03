@@ -1,0 +1,136 @@
+{
+ "name": "青螃蟹海滩2",
+ "snap_dist": 10,
+ "walk_tol": 14,
+ "base_image": null,
+ "platforms": [
+  {
+   "id": 0,
+   "x_range": [
+    12,
+    108
+   ],
+   "y": 64
+  },
+  {
+   "id": 1,
+   "x_range": [
+    12,
+    48
+   ],
+   "y": 42
+  },
+  {
+   "id": 2,
+   "x_range": [
+    26,
+    47
+   ],
+   "y": 26
+  },
+  {
+   "id": 3,
+   "x_range": [
+    70,
+    107
+   ],
+   "y": 42
+  },
+  {
+   "id": 4,
+   "x_range": [
+    72,
+    96
+   ],
+   "y": 26
+  }
+ ],
+ "ladders": [
+  {
+   "id": 0,
+   "x": 37,
+   "y_range": [
+    43,
+    64
+   ],
+   "platform_ids": [
+    1,
+    0
+   ]
+  },
+  {
+   "id": 1,
+   "x": 29,
+   "y_range": [
+    26,
+    42
+   ],
+   "platform_ids": [
+    2,
+    1
+   ]
+  },
+  {
+   "id": 2,
+   "x": 74,
+   "y_range": [
+    42,
+    64
+   ],
+   "platform_ids": [
+    3,
+    0
+   ]
+  },
+  {
+   "id": 3,
+   "x": 90,
+   "y_range": [
+    26,
+    42
+   ],
+   "platform_ids": [
+    4,
+    3
+   ]
+  }
+ ],
+ "platform_links": [],
+ "jump_links": [],
+ "drop_links": [
+  {
+   "id": 0,
+   "from_platform": 4,
+   "from_x": 73,
+   "to_platform": 3,
+   "to_x": 73
+  },
+  {
+   "id": 1,
+   "from_platform": 1,
+   "from_x": 13,
+   "to_platform": 0,
+   "to_x": 13
+  },
+  {
+   "id": 2,
+   "from_platform": 2,
+   "from_x": 46,
+   "to_platform": 1,
+   "to_x": 46
+  },
+  {
+   "id": 3,
+   "from_platform": 3,
+   "from_x": 106,
+   "to_platform": 0,
+   "to_x": 107
+  }
+ ],
+ "station_points": [],
+ "coord_size": [
+  121,
+  86
+ ],
+ "saved_at": "2026-10-08 17:23:50"
+}

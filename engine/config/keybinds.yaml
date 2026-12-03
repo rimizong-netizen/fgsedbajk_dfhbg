@@ -1,0 +1,13 @@
+# 游戏键位 — 2026-10-08 用户确认 (国服怀旧服, 战士)
+# 值 = kmbox_universal.HidKey 成员名
+attack: LEFT_CTRL     # 攻击
+jump: LEFT_ALT        # 跳跃
+left: LEFT            # 左走(方向键)
+right: RIGHT          # 右走
+up: UP                # 上 (爬梯/进传送, M7a)
+down: DOWN            # 下 (下梯/下跳预备, M7a)
+hp_pot: NUM1          # HP红药 (顶排1; kmbox枚举 NUM1=HID 0x1E=顶排'1', 非小键盘)
+mp_pot: NUM2          # MP蓝药 (顶排2)
+teleport: NUM3    # 瞬移技能键 (按你自己设置改; 迅移边/portal用不到)
+pickup: Z         # 拾取 (物品自动拾取用; 按你游戏设置改)
+pet: NUM8             # 宠物喂食键 (生命水/宠物食物栏位; 界面可改)

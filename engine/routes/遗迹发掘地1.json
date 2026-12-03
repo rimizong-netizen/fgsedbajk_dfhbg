@@ -1,0 +1,65 @@
+{
+ "name": "遗迹发掘地1",
+ "snap_dist": 10,
+ "walk_tol": 14,
+ "base_image": "遗迹发掘地1_base.png",
+ "platforms": [
+  {
+   "id": 0,
+   "x_range": [
+    74,
+    111
+   ],
+   "y": 67
+  },
+  {
+   "id": 1,
+   "x_range": [
+    50,
+    71
+   ],
+   "y": 71
+  },
+  {
+   "id": 2,
+   "x_range": [
+    6,
+    45
+   ],
+   "y": 75
+  }
+ ],
+ "ladders": [],
+ "platform_links": [
+  {
+   "id": 0,
+   "from_platform": 0,
+   "from_x": 74,
+   "to_platform": 1,
+   "to_x": 71
+  },
+  {
+   "id": 1,
+   "from_platform": 1,
+   "from_x": 50,
+   "to_platform": 2,
+   "to_x": 45
+  }
+ ],
+ "jump_links": [],
+ "drop_links": [],
+ "portal_links": [],
+ "teleport_links": [],
+ "station_points": [],
+ "coord_size": [
+  118,
+  98
+ ],
+ "minimap_rect": [
+  8,
+  72,
+  118,
+  98
+ ],
+ "saved_at": "2026-10-17 06:02:53"
+}

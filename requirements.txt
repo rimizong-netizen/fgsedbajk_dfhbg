@@ -1,0 +1,14 @@
+PyYAML==6.0.3
+kmbox-universal==0.1.1
+numpy==2.5.3
+onnxruntime-directml==1.24.4
+onnxruntime==1.30.0
+opencv-python==5.0.0.93
+pillow==13.0.0
+psutil==7.2.2
+pyclipper==1.4.0
+pyinstaller==6.22.3
+pywin32==312
+rapidocr-onnxruntime==1.2.3
+ruamel.yaml==0.19.1
+shapely==2.2.0

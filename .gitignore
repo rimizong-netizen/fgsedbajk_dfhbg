@@ -1,0 +1,56 @@
+# ===== 只上传 engine/ 源码，其余全部忽略 =====
+/*
+!.gitignore
+!README.md
+!engine/
+!.gitattributes
+!requirements.txt
+!启动.bat
+
+# ===== engine 内部排除 =====
+engine/.venv/
+engine/dist/
+engine/build/
+engine/logs/
+engine/__pycache__/
+engine/**/__pycache__/
+engine/*.pyc
+engine/kingsman.exe
+engine/kingsman.exe.V*
+engine/kingsman.exe.OLD-*
+engine/kingsman_sender.exe
+engine/mob/_frames/
+engine/mob/shots/
+engine/weights/
+engine/*.zip
+engine/*.7z
+engine/*.mp4
+engine/session_*.json
+engine/config/*.local.yaml
+engine/config/*.secret.yaml
+
+# 授权后端（含签发逻辑）不进公开仓库
+engine/server/
+engine/docs/云端卡密-部署完成.md
+
+# ---- 瘦身：图片/数据不入库（需要时本地放回）----
+engine/docs/*.png
+engine/docs/**/*.png
+engine/vision/templates/**/*.png
+engine/frames_label/
+engine/routes/**/*.png
+engine/eval/**/*.png
+engine/*.bmp
+!engine/assets/*.png
+
+# 过测谎模型（36MB，逆向得到；用 tools/re_carve_onnx.py 可从 UM 进程重新雕出）
+engine/assets/minigame/*.onnx
+
+# 二进制/临时产物（绝不入库）
+engine/*.exe
+engine/*.exe.*
+engine/_probe_frame.png
+engine/logs/
+engine/dist/
+engine/build/
+backup/

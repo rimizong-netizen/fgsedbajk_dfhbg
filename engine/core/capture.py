@@ -1,0 +1,701 @@
+"""采集线程: 持续推流(~50fps) + 单槽最新帧 + 开流瞬态守卫 + 健康统计
+
+- start() 同步完成开流+暖机, 返回 True 时 latest() 已可取帧
+- latest() 非阻塞; seq 单调递增, t_seq 供调用方判断新鲜度
+- fps_ema / fails 供看门狗
+"""
+import threading
+import time
+
+import os
+
+import cv2
+import numpy as np
+import yaml
+
+# 设备级互斥: 同一进程里预览/挂机/自检可能先后 start(), 不加锁会同时 open
+# 同一个 VideoCapture(0) -> "采集卡打开/暖机失败", 或两线程同读一个句柄
+_DEV_LOCK = threading.Lock()
+
+# 进程级共享实例: 采集卡是**独占设备**, 预览和挂机必须读同一条流。
+# 以前预览自己 new 一个 CaptureThread, 挂机再 new 一个 -> 第二个 open 失败,
+# 表现就是"启动挂机后预览黑屏/时好时坏, 预览按钮形同虚设"。
+_SHARED = None
+_SHARED_LOCK = threading.Lock()
+
+
+def shared(cfg_path: str = "config/device.yaml"):
+    """进程级共享采集实例 (懒创建)。挂机/预览/自检都从这里取, 别再自己 new。"""
+    global _SHARED
+    with _SHARED_LOCK:
+        if _SHARED is None or getattr(_SHARED, "dead", False):
+            _SHARED = CaptureThread(cfg_path)
+        return _SHARED
+
+
+def shared_status() -> dict:
+    """给 UI 用的采集健康状态 (没建实例就返回未启动)"""
+    s = _SHARED
+    if s is None:
+        return {"state": "idle", "detail": "未启动", "age_s": None,
+                "fps": 0.0, "backend": None, "consumers": []}
+    try:
+        return s.status()
+    except Exception as e:  # noqa: BLE001
+        return {"state": "error", "detail": repr(e), "age_s": None,
+                "fps": 0.0, "backend": None, "consumers": []}
+
+
+def probe_capture(cfg=None):
+    """不开线程地探测采集卡 -> (ok: bool, detail: str)
+
+    · KINGSMAN_NO_CAPTURE=1 时直接跳过(不碰设备)
+    · 与采集线程同一套: 按 _api_order 逐个后端试, **读到一帧**才算可用
+      (MSMF 在本机会"能打开但永远0帧", 只看 isOpened() 会假通过)
+    """
+    if str(os.environ.get("KINGSMAN_NO_CAPTURE", "")).lower() in (
+            "1", "true", "yes", "on"):
+        return False, "KINGSMAN_NO_CAPTURE=1: 跳过探测(未碰设备)"
+    try:
+        t = CaptureThread(cfg)
+    except Exception as e:  # noqa: BLE001
+        return False, f"探测初始化失败: {e!r}"
+    tried = []
+    for name, api in t._api_order():
+        tried.append(name)
+        try:
+            cap = t._try_backend(name, api)
+        except Exception as e:  # noqa: BLE001
+            cap = None
+            tried[-1] = f"{name}(异常 {e!r})"
+        if cap is not None:
+            try:
+                cap.release()
+            except Exception:  # noqa: BLE001
+                pass
+            return True, f"{name} 可出帧 ({t._w}x{t._h}@{t._fps})"
+    return False, f"没有后端能出帧 (试过: {', '.join(tried)})"
+
+
+class CaptureThread:
+    def __init__(self, cfg_path: str = "config/device.yaml"):
+        with open(cfg_path, encoding="utf-8") as f:
+            cfg = yaml.safe_load(f)["capture"]
+        self._w, self._h = cfg["size"]
+        self._fps = cfg.get("fps", 60)
+        # 暖机瞬态守卫: 窗口模式下判标题栏白区稳定; 全屏无标题栏可关
+        self._warmup = bool(cfg.get("warmup", True))
+        self._warmup_box = cfg.get("warmup_box", [58, 80, 300, 1200])
+        self._cap = None
+        self._frame = None
+        self._seq = 0
+        self._t_seq = 0.0
+        self._fps_ema = 0.0
+        self._fails = 0
+        self._lock = threading.Lock()
+        # 实例级生命周期锁: 预览和挂机可能**同时** acquire 同一个共享实例,
+        # 没有它会两个线程同时 _open() -> 第二个把第一个的句柄 release 掉,
+        # 结果谁都开不起来(用户看到的就是"启动挂机 -> 采集重开失败 -> 没画面")。
+        self._life_lock = threading.RLock()
+        self._running = False
+        self._thread = None
+        self._last_smp = None       # 冻帧检测: 上次采样
+        self._same_n = 0            # 连续完全相同的帧数
+        self._static_after_open = False   # 重开设备后画面仍一模一样 -> 判定"本来就是静态画面"
+        # 采集后端: auto = MSMF 先试, 出不了帧就退 DSHOW (这台机器 MSMF 已经出不了帧)
+        self._backend = str(cfg.get("backend", "auto") or "auto").strip().lower()
+        self._good_api = None             # 上次真正出过帧的后端名
+        self._warm_tries = int(cfg.get("warm_frames", 4) or 4)
+        # ---- 共享消费方 + 健康状态 ----
+        self._consumers = set()           # {"farm","preview","probe"}
+        self._fps_want = {}               # consumer -> fps|None(=不限速)
+        self.state = "idle"               # idle/ok/static/nosignal/open_failed/stuck/dead
+        self.detail = "未启动"
+        self.dead = False                 # 线程已死/句柄已弃用 -> shared() 会建新实例
+        self._dark_n = 0                  # 连续"黑屏"采样数
+        self._next_open_try = 0.0         # 无信号时下一次重试时间 (别疯开设备)
+        self._reopens = 0                 # 重开次数 (诊断)
+        # ---- LKVM v1 共享内存输出（把采集卡画面直接给本机识别程序读） ----
+        self._shm = None
+        self._shm_on = False
+        self._shm_fail = ""
+        self._shm_logged = False
+        self._shm_cfg = {}
+        try:
+            self._shm_cfg = dict((yaml.safe_load(open(cfg_path, encoding="utf-8"))
+                                  or {}).get("lkvm_shm") or {})
+        except Exception:                          # noqa: BLE001
+            self._shm_cfg = {}
+        # 共享内存输出时给采集一个帧率下限（预览隐藏的 10fps 不能把共享内存一起限速）
+        try:
+            self._shm_min_fps = float(self._shm_cfg.get("min_capture_fps", 30) or 0)
+        except Exception:                          # noqa: BLE001
+            self._shm_min_fps = 30.0
+        self._boost_prio = True
+        self._prof_on = str(os.environ.get("KINGSMAN_CAP_PROF", "")).strip() in (
+            "1", "true", "yes")
+        self._prof = {"read_ms": 0.0, "pub_ms": 0.0, "gap_ms": 0.0,
+                      "target": None, "n": 0}
+        self._t_last_frame = 0.0
+
+    def _freeze_reopen_ok(self) -> bool:
+        """画面连续不变时, 要不要重开采集设备?
+
+        ⚠ 区分不了"采集卡冻帧"和"画面本来就是静态的"(登录/菜单/加载界面完全不动):
+        两者都表现为"帧时间戳在走、内容一模一样"。实测登录界面**零像素噪声** ->
+        每 1.5s 就误判一次冻帧并重开设备, 白白制造空档 (闭环点击找不到新帧)。
+        策略: 静态画面只重开**一次**; 重开后还是完全一样 -> 认为本来就是静态,
+        不再重开 (画面一旦变化会重新武装)。
+        """
+        if self._static_after_open:
+            return False
+        self._static_after_open = True
+        return True
+
+    def start(self) -> bool:
+        with self._life_lock:
+            # 已经在跑就不重复开设备 (重复 open 会抢同一个设备 -> 暖机失败)
+            th = getattr(self, "_thread", None)
+            if th is not None and th.is_alive():
+                if self._running:
+                    return True
+                # 线程还活着但已进入退出流程 (stop 超时留下的): 等它退, 不要当成在跑
+                th.join(timeout=1.5)
+                if th.is_alive():
+                    print("[capture] 旧采集线程仍未退出, 拒绝重复启动")
+                    return False
+            with _DEV_LOCK:
+                return self._start_locked()
+
+    def _start_locked(self) -> bool:
+        # ⚠ 这里**必须**走 _open(): 它带 KINGSMAN_NO_CAPTURE 守卫 + 多后端回退 +
+        #   "能读到帧才算打开"。以前直接 cv2.VideoCapture(0, CAP_MSMF) 会把自检
+        #   变成真抢设备 (实测 start() 返回 True 而设备已经到手)。
+        if not self._open():
+            return False
+        self._running = True
+        self._thread = threading.Thread(target=self._loop, daemon=True)
+        self._thread.start()
+        return True
+
+    def _warn_backend_for_shm(self, backend: str) -> None:
+        """DSHOW 在 1080p MJPG 下实测只有 ~9fps，共享内存输出会被一起拖慢"""
+        if not (self._shm_cfg or {}).get('enabled'):
+            return
+        name = str(backend or '').lower()
+        if name in ('dshow', 'vfw') and not getattr(self, '_backend_warned', False):
+            self._backend_warned = True
+            print(f'[shm] ⚠ 当前采集后端 = {name.upper()}（1080p MJPG 实测 ~9fps），'
+                  f'共享内存输出 FPS 会被它限制；'
+                  f'请把 device.yaml 的 capture.backend 设为 msmf 后重启')
+
+    def _open(self):
+        """(重)开设备 — USB 采集卡掉流时自愈用"""
+        # KINGSMAN_NO_CAPTURE=1: 自动化/自检时绝不抢采集卡
+        # (抢设备会把用户正在挂机的会话挤掉 -> 会话异常退出 -> 看护自动重启 -> 发键)
+        if str(os.environ.get("KINGSMAN_NO_CAPTURE", "")).lower() in (
+                "1", "true", "yes", "on"):
+            if not getattr(self, "_nocap_logged", False):
+                print("[capture] KINGSMAN_NO_CAPTURE=1: 不打开采集卡")
+                self._nocap_logged = True
+            return False
+        # 采集卡是**独占设备**: 必须先释放旧的才能开新的。
+        # 但旧代码释放后 self._cap 仍指着已释放的句柄 -> 开失败时 read() 拿到
+        # 野句柄 -> CAP_STALE 持续很久。这里先把 self._cap 置空(采集循环看到
+        # None 就走"重开"分支), 失败时也不会碰到已释放的句柄。
+        old = self._cap
+        self._cap = None
+        try:
+            if old is not None:
+                old.release()
+        except Exception:  # noqa: BLE001
+            pass
+        for name, api in self._api_order():
+            cap = self._try_backend(name, api)
+            if cap is None:
+                import time as _t2
+                _t2.sleep(0.35)          # 换后端前给驱动一点释放时间
+            if cap is not None:
+                self._cap = cap
+                if name != self._good_api:
+                    self._good_api = name
+                    self._warn_backend_for_shm(name)
+                    print(f"[capture] 采集后端 = {name} "
+                          f"({self._w}x{self._h}@{self._fps})")
+                return True
+        print("[capture] 重开设备失败 (采集卡被占用/掉线/没有信号?)")
+        return False
+
+    # ------------------------------------------------------------ 后端选择
+    def _api_order(self):
+        """先试上次成功的后端; auto 模式下 MSMF/DSHOW 都会试"""
+        import cv2 as _cv
+        table = {"msmf": ("msmf", _cv.CAP_MSMF), "dshow": ("dshow", _cv.CAP_DSHOW)}
+        forced = self._backend if self._backend in table else None
+        order = []
+        # 顺序: 上次成功的后端 > 配置里的 backend > 另一个
+        # ⚠ backend 只是"优先", 不是"只允许": MSMF 会"能打开但永远不出帧",
+        #    这时候必须还能退到 DSHOW, 否则预览全黑。
+        if self._good_api in table:
+            order.append(table[self._good_api])
+        if forced and table[forced] not in order:
+            order.append(table[forced])
+        for k in ("msmf", "dshow"):
+            if table[k] not in order:
+                order.append(table[k])
+        return order
+
+    def _try_backend(self, name, api):
+        """打开一个后端并试读暖机; 出帧才算成功 (MSMF 会"能打开但永远不出帧")"""
+        import time as _t
+        cap = None
+        try:
+            cap = cv2.VideoCapture(0, api)
+            if not cap.isOpened():
+                try:
+                    cap.release()
+                except Exception:  # noqa: BLE001
+                    pass
+                return None
+            try:
+                if api == cv2.CAP_MSMF:
+                    # 不设的话一次 grab 会卡 10 秒, 采集线程直接假死
+                    cap.set(cv2.CAP_PROP_OPEN_TIMEOUT_MSEC, 3000)
+                    cap.set(cv2.CAP_PROP_READ_TIMEOUT_MSEC, 1500)
+            except Exception:  # noqa: BLE001
+                pass
+            try:
+                # USB 采集卡默认在驱动里排好几帧 -> 延迟大、节拍抖
+                cap.set(cv2.CAP_PROP_BUFFERSIZE, 1)
+            except Exception:                      # noqa: BLE001
+                pass
+            cap.set(cv2.CAP_PROP_FOURCC, cv2.VideoWriter_fourcc(*"MJPG"))
+            cap.set(cv2.CAP_PROP_FRAME_WIDTH, self._w)
+            cap.set(cv2.CAP_PROP_FRAME_HEIGHT, self._h)
+            cap.set(cv2.CAP_PROP_FPS, self._fps)
+            # 暖机试读: 读到一帧才算这个后端可用
+            # MSMF 坏掉时一次 read 就要 ~10s -> 非"上次成功"的后端只试 1 次,
+            # 否则启动会白等 40 秒; 上次成功的后端多试几次 (偶发掉流能救回来)
+            _n = max(1, self._warm_tries) if name == self._good_api else 1
+            t0 = _t.monotonic()
+            for _ in range(_n):
+                try:
+                    ok, fr = cap.read()
+                except Exception:  # noqa: BLE001
+                    ok, fr = False, None
+                if ok and fr is not None:
+                    return cap
+                if _t.monotonic() - t0 > 6.0:      # 别把采集线程卡太久
+                    break
+            try:
+                cap.release()
+            except Exception:  # noqa: BLE001
+                pass
+            return None
+        except Exception as e:  # noqa: BLE001
+            print(f"[capture] 后端 {name} 打开异常: {e!r}")
+            try:
+                if cap is not None:
+                    cap.release()
+            except Exception:  # noqa: BLE001
+                pass
+            return None
+
+    def _loop(self) -> None:
+        self._boost_thread()
+        last = time.monotonic()
+        _fails0 = 0
+        while self._running:
+            if self._cap is None:            # 设备没打开 (开局失败/重开进行中)
+                if not self._open():
+                    time.sleep(0.3)
+                    continue
+            _t_read0 = time.monotonic()
+            _c0 = time.thread_time()
+            try:
+                ret, frame = self._cap.read()
+            except Exception as e:  # noqa: BLE001 — 采集线程绝不能因为一次 read 挂掉
+                print(f"[capture] read 异常: {e!r} -> 重开设备")
+                self._cap = None
+                time.sleep(0.2)
+                continue
+            try:
+                from core.perfprobe import perf as _perf
+                _perf.add("capture", time.thread_time() - _c0)
+            except Exception:  # noqa: BLE001
+                pass
+            now = time.monotonic()
+            if not ret:
+                self._fails += 1
+                # 掉流自愈: 连续读失败 -> 重开设备 (USB 采集卡常见, 否则画面永远停住,
+                # 门禁判 CAP_STALE 一直暂停注入 -> 挂机卡死不动)
+                if self._fails - _fails0 >= 20 and now - self._t_seq > 1.0:
+                    _fails0 = self._fails
+                    print(f"[capture] 连续读失败 {self._fails} 次 / "
+                          f"画面已停 {now - self._t_seq:.1f}s -> 重开采集设备…")
+                    if self._open():
+                        print("[capture] 设备已重开, 继续推流")
+                        last = time.monotonic()
+                time.sleep(0.05)
+                continue
+            # 目标帧率限速 (多个消费方时取最宽松的那个)
+            _tgt = self._effective_fps()
+            if _tgt:
+                # ⚠ 必须扣掉 read 的耗时: 以前只看 now(读完之后) -> 每帧多睡一整个周期,
+                #   目标 10fps 实际只有 ~5.7fps -> 门禁 min_fps=10 永远过不了 -> 原地不动。
+                _spend = time.monotonic() - _t_read0
+                _want = 1.0 / _tgt - _spend
+                if _want > 0.002:
+                    time.sleep(min(_want, 0.2))
+            inst = 1.0 / max(now - last, 1e-4)
+            last = now
+            self._fps_ema = inst if self._fps_ema == 0.0 else 0.9 * self._fps_ema + 0.1 * inst
+            # 内容冻结 / 无信号检测: read() 成功但画面一模一样
+            #   ① 纯黑(亮度<12 且零方差) = **HDMI 没信号**, 不是"采集卡冻帧" —
+            #     这时候疯重开设备只会让设备反复枚举, 预览/挂机一起废掉。
+            #     处理: 标记 nosignal, 每 5 秒才重试一次 open。
+            #   ② 非黑但不动 = 可能本来静止(登录/菜单), 维持旧策略(只重开一次)。
+            try:
+                # ⚠ 用 1/256 采样算亮度/方差: 直接对 1080p 全帧 mean/std 每帧要 ~20ms,
+                #   等于白送 20% CPU(实测把 10fps 限速打成 8.4fps)
+                _small = frame[::16, ::16]
+                _mean = float(_small.mean())
+                _std = float(_small.std())
+                if _mean < 12.0 and _std < 3.0:
+                    self._dark_n += 1
+                else:
+                    self._dark_n = 0
+                if self._dark_n >= 20:
+                    if self.state != "nosignal":
+                        print("[capture] 采集到纯黑画面 -> 判定**无 HDMI 信号**"
+                              " (游戏机没输出/线/分辨率不支持); 每 5 秒重试一次")
+                        self._set_state("nosignal", "无 HDMI 信号(黑屏)")
+                    if now >= self._next_open_try:
+                        self._next_open_try = now + 5.0
+                        self._reopens += 1
+                        if self._open():
+                            print("[capture] 设备已重开, 继续推流")
+                            self._dark_n = 0
+                            last = time.monotonic()
+                    time.sleep(0.2)
+                    continue
+                _smp = _small
+                if (self._last_smp is not None
+                        and _smp.shape == self._last_smp.shape
+                        and np.array_equal(_smp, self._last_smp)):
+                    self._same_n += 1
+                else:
+                    self._same_n = 0
+                    self._static_after_open = False   # 画面动了 -> 重新武装冻帧重开
+                    if self.state != "ok":
+                        self._set_state("ok", "采集正常")
+                self._last_smp = _smp
+                if self._same_n >= 90:          # ~1.5s 完全没变
+                    self._same_n = 0
+                    if self._freeze_reopen_ok():
+                        print(f"[capture] 画面连续 {90} 帧完全没变 -> 重开采集设备…")
+                        self._reopens += 1
+                        if self._open():
+                            print("[capture] 设备已重开, 继续推流")
+                        continue
+                    if self.state != "static":
+                        self._set_state("static", "画面静止(登录/菜单/加载)")
+            except Exception:  # noqa: BLE001
+                pass
+            with self._lock:
+                self._frame = frame
+                self._seq += 1
+                self._t_seq = now
+            _tp0 = time.monotonic()
+            self._shm_publish(frame)          # 共享内存输出（失败不影响采集）
+            _pub_ms = (time.monotonic() - _tp0) * 1000.0
+            _p = self._prof
+            _p["n"] += 1
+            _r_ms = (now - _t_read0) * 1000.0
+            _g_ms = (now - self._t_last_frame) * 1000.0 if self._t_last_frame else 0.0
+            self._t_last_frame = now
+            _k = 0.2
+            _p["read_ms"] = _r_ms if not _p["read_ms"] else _p["read_ms"] * (1 - _k) + _r_ms * _k
+            _p["pub_ms"] = _pub_ms if not _p["pub_ms"] else _p["pub_ms"] * (1 - _k) + _pub_ms * _k
+            _p["gap_ms"] = _g_ms if not _p["gap_ms"] else _p["gap_ms"] * (1 - _k) + _g_ms * _k
+            if self._prof_on and _p["n"] % 30 == 0:
+                print(f"[cap-prof] read={_p['read_ms']:.1f}ms "
+                      f"pub={_p['pub_ms']:.1f}ms gap={_p['gap_ms']:.1f}ms "
+                      f"fps={self._fps_ema:.1f}")
+
+    # ------------------------------------------------------------ LKVM 共享内存
+    def _shm_ensure(self, frame) -> bool:
+        """首次成功帧时创建共享内存；失败只提示一次，之后不再尝试"""
+        if self._shm_on:
+            return True
+        if not self._shm_cfg or not self._shm_cfg.get("enabled", False):
+            return False
+        if self._shm is None:
+            try:
+                from core.lkvm import LkvmWriter
+                name = str(self._shm_cfg.get("name") or "LocalKVM_Frame_v1")
+                self._shm = LkvmWriter(
+                    name, ts_mode=str(self._shm_cfg.get("ts") or "perf"),
+                    log=lambda m: print(m))
+            except Exception as e:                 # noqa: BLE001
+                self._shm_fail = f"初始化失败: {e!r}"
+                self._shm_cfg["enabled"] = False
+                print(f"[shm] {self._shm_fail} -> 关闭共享内存输出")
+                return False
+        h, w = frame.shape[:2]
+        force = bool(self._shm_cfg.get("force"))
+        if not self._shm.open(w, h, force=force):
+            # 段已存在但写入端是"残留/僵死"的 -> 自动接管（不必人工开 force）
+            if not force and self._shm_stale():
+                if self._shm.open(w, h, force=True):
+                    print(f"[shm] 检测到残留写入端（{self._shm.name}），已接管")
+                    self._shm_on = True
+                    return True
+            self._shm_fail = self._shm.error
+            self._shm_cfg["enabled"] = False   # 只尝试一次，避免每帧刷日志
+            print(f"[shm] 共享内存输出未开启: {self._shm_fail}")
+            return False
+        self._shm_on = True
+        return True
+
+    @staticmethod
+    def _pid_alive(pid: int) -> bool:
+        """写入端 pid 是否还活着（PROCESS_QUERY_LIMITED_INFORMATION）"""
+        try:
+            import ctypes
+            k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+            k32.OpenProcess.restype = ctypes.c_void_p
+            h = k32.OpenProcess(0x1000, False, int(pid))
+            if not h:
+                return False
+            k32.CloseHandle(ctypes.c_void_p(h))
+            return True
+        except Exception:                          # noqa: BLE001
+            return False
+
+    def _shm_stale(self) -> bool:
+        """已有同名段：写入端 pid 死了 / pid=0 / 帧停更 > 3s -> 认为可接管"""
+        try:
+            name = str(self._shm_cfg.get("name") or "LocalKVM_Frame_v1")
+            from core.lkvm import LkvmReader
+            r = LkvmReader(name)
+            if not r.open():
+                return False                       # 打不开就不是"残留"，别强占
+            info = dict(r.info or {})
+            r.close()
+            pid = int(info.get("writer_pid") or 0)
+            age = float(info.get("age_ms") or -1.0)
+            if pid <= 0:
+                return True
+            if not self._pid_alive(pid):
+                return True
+            if age > 3000.0:
+                return True                        # 进程活着但不写了（僵死）
+            return False
+        except Exception:                          # noqa: BLE001
+            return False
+
+    def _shm_publish(self, frame) -> None:
+        """每帧调用：写入失败不影响采集（只关掉开关并提示一次）"""
+        try:
+            if not self._shm_on and not self._shm_ensure(frame):
+                return
+            if not self._shm_logged and self._shm is not None:
+                self._shm_logged = True
+                h, w = frame.shape[:2]
+                print(f"[shm] 已开启 LKVM v1 共享内存输出: "
+                      f"{self._shm.name} ({w}x{h} "
+                      f"{'BGR' if frame.ndim == 3 and frame.shape[2] == 3 else 'BGRA'})")
+            self._shm.publish(frame)
+        except Exception as e:                     # noqa: BLE001
+            self._shm_fail = f"发布失败: {e!r}"
+            self._shm_on = False
+            self._shm_cfg["enabled"] = False
+            print(f"[shm] {self._shm_fail} -> 关闭共享内存输出")
+
+    def _shm_close(self) -> None:
+        try:
+            if self._shm is not None:
+                self._shm.close()
+        except Exception:                          # noqa: BLE001
+            pass
+        self._shm = None
+        self._shm_on = False
+
+    # ------------------------------------------------------------ 共享 / 状态
+    def acquire(self, consumer: str = "default") -> bool:
+        """登记一个消费方 (挂机/预览) 并确保采集已启动。失败返回 False。
+
+        注意: 预览和挂机会**同时**调它 —— 整个流程必须串行(见 _life_lock)。
+        """
+        try:
+            self._consumers.add(str(consumer))
+        except Exception:                             # noqa: BLE001
+            pass
+        with self._life_lock:
+            th = getattr(self, "_thread", None)
+            if self._running and th is not None and th.is_alive():
+                return True
+            ok = self.start()
+        if not ok:
+            self._set_state("open_failed",
+                            "采集卡打不开/无信号 (点「采集体检」看详情)")
+        return ok
+
+    def release(self, consumer: str = "default") -> None:
+        """注销消费方; 没人用了才真正停设备 (预览关掉不该把挂机的流掐了)"""
+        try:
+            self._consumers.discard(str(consumer))
+        except Exception:                             # noqa: BLE001
+            pass
+        try:
+            self._fps_want.pop(str(consumer), None)
+        except Exception:                             # noqa: BLE001
+            pass
+        if not self._consumers:
+            self.stop()
+
+    def _set_state(self, state: str, detail: str = "") -> None:
+        if state != self.state:
+            self.state = state
+        if detail:
+            self.detail = detail
+
+    def status(self) -> dict:
+        """给 UI 的健康快照 (state: ok/static/nosignal/open_failed/stuck/dead)"""
+        now = time.monotonic()
+        age = (now - self._t_seq) if self._t_seq else None
+        if self.dead:
+            st = "dead"
+        elif not self._running and self.state in ("ok", "static", "nosignal",
+                                                  "lost"):
+            # 没在跑就不该继续报"正常"; 但 open_failed/stuck 要如实报出来
+            st = "idle"
+        else:
+            st = self.state
+        if st in ("ok", "static", "nosignal") and age is not None and age > 3.0:
+            st = "lost"
+        return {"state": st, "detail": self.detail,
+                "age_s": None if age is None else round(age, 2),
+                "fps": round(self._fps_ema, 1), "backend": self._good_api,
+                "seq": self._seq, "reopens": self._reopens,
+                "consumers": sorted(self._consumers),
+                "shm": (self._shm.describe() if self._shm is not None
+                        else ("关闭" if not self._shm_cfg.get("enabled")
+                              else (self._shm_fail or "未开启"))),
+                "shm_frames": (self._shm.published
+                               if self._shm is not None else 0),
+                "prof": dict(getattr(self, "_prof", {}))}
+
+    def set_fps(self, fps: float, consumer: str = "default") -> None:
+        """运行期改目标帧率 (None/0 = 不限速)。
+
+        多个消费方时取**最宽松**的那个: 只要挂机要满速, 预览就不能把它压低;
+        只有所有消费方都要求降频 (例如预览页不可见) 才真降。
+        """
+        try:
+            key = str(consumer)
+            self._fps_want[key] = (None if not fps or fps <= 0 else float(fps))
+        except Exception:                             # noqa: BLE001
+            return
+
+    def _effective_fps(self):
+        vals = list(self._fps_want.values())
+        if not vals or any(v is None for v in vals):
+            return None
+        base = max(vals)
+        # 共享内存输出开启时，采集不能被 UI 预览的降频（10fps）拖住
+        if self._shm_cfg.get("enabled") and self._shm_min_fps > 0:
+            return max(base, self._shm_min_fps)
+        return base
+
+    def latest(self):
+        """-> (frame|None, seq, t_seq)  非阻塞"""
+        with self._lock:
+            return self._frame, self._seq, self._t_seq
+
+    def _boost_thread(self) -> None:
+        """采集线程提优先级：识别线程吃满 CPU 时避免采集被饿死"""
+        if not getattr(self, "_boost_prio", True):
+            return
+        try:
+            import ctypes
+            k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+            THREAD_PRIORITY_ABOVE_NORMAL = 1
+            k32.SetThreadPriority(k32.GetCurrentThread(),
+                                  THREAD_PRIORITY_ABOVE_NORMAL)
+        except Exception:                          # noqa: BLE001
+            pass
+
+    @property
+    def fps_ema(self) -> float:
+        return self._fps_ema
+
+    @property
+    def fails(self) -> int:
+        return self._fails
+
+    def _spawn_release_watchdog(self, th):
+        """线程卡住没退 -> 后台等它退出再 release 句柄, 同时把实例标记 dead。
+
+        为什么标记 dead: 采集卡是独占设备, 卡住的线程会把句柄占住最长 ~10s;
+        这段时间**必须**让 shared() 建新实例去接管, 而不是让 UI 一直等旧实例
+        (以前看门狗 join(120s) —— 用户看到的"有时能预览有时不能"就是这个窗口:
+         关预览/停挂机后设备被占 2 分钟, 谁再开都失败)。
+        """
+
+        def _watch():
+            try:
+                th.join(timeout=10)
+            except Exception:  # noqa: BLE001
+                pass
+            with _DEV_LOCK:
+                cap = self._cap
+                self._cap = None
+            if cap is not None:
+                try:
+                    cap.release()
+                    print("[capture] 看门狗已释放采集卡句柄")
+                except Exception:  # noqa: BLE001
+                    pass
+            if th.is_alive():
+                # 还卡着: 放弃这个实例, 让下一次 acquire/shared() 建新的
+                self.dead = True
+                self._set_state("dead", "采集线程卡死, 已放弃旧句柄")
+                print("[capture] 采集线程 10s 仍未退出 -> 实例作废, 下次将新建")
+            else:
+                self._shm_close()
+        self._set_state("idle", "已停止")
+
+        try:
+            threading.Thread(target=_watch, daemon=True,
+                             name="cap-release-watch").start()
+        except Exception as e:  # noqa: BLE001
+            print(f"[capture] 看门狗启动失败: {e!r}")
+
+    def stop(self) -> None:
+        with self._life_lock:
+            self._stop_locked()
+
+    def _stop_locked(self) -> None:
+        self._running = False
+        th = self._thread
+        self._thread = None
+        if th is not None:
+            th.join(timeout=1.5)
+            if th.is_alive():
+                # 线程还卡在 read(): 立刻 release 会让它抛 cv2 异常, 但也**不能**
+                # 一直占设备 (用户等的就是"预览按钮能不能用")。折中: 标记 stuck,
+                # 交给看门狗 10 秒内收尾; 期间 shared() 会另建实例接管设备。
+                print("[capture] 采集线程 1.5s 未退出 — 起看门狗(≤10s)等它退出后释放句柄")
+                self._set_state("stuck", "采集线程未退出")
+                self._spawn_release_watchdog(th)
+                return
+        with _DEV_LOCK:
+            if self._cap is not None:
+                try:
+                    self._cap.release()
+                except Exception:  # noqa: BLE001
+                    pass
+                self._cap = None
+        self._set_state("idle", "已停止")

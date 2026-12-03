@@ -1,0 +1,386 @@
+{
+ "name": "铁甲猪公园2",
+ "snap_dist": 10,
+ "walk_tol": 14,
+ "base_image": null,
+ "platforms": [
+  {
+   "id": 0,
+   "x_range": [
+    16,
+    57
+   ],
+   "y": 103
+  },
+  {
+   "id": 1,
+   "x_range": [
+    58,
+    63
+   ],
+   "y": 99
+  },
+  {
+   "id": 2,
+   "x_range": [
+    65,
+    107
+   ],
+   "y": 95
+  },
+  {
+   "id": 3,
+   "x_range": [
+    63,
+    71
+   ],
+   "y": 84
+  },
+  {
+   "id": 4,
+   "x_range": [
+    52,
+    61
+   ],
+   "y": 84
+  },
+  {
+   "id": 5,
+   "x_range": [
+    41,
+    50
+   ],
+   "y": 84
+  },
+  {
+   "id": 6,
+   "x_range": [
+    30,
+    38
+   ],
+   "y": 88
+  },
+  {
+   "id": 7,
+   "x_range": [
+    30,
+    73
+   ],
+   "y": 71
+  },
+  {
+   "id": 8,
+   "x_range": [
+    54,
+    105
+   ],
+   "y": 54
+  },
+  {
+   "id": 9,
+   "x_range": [
+    33,
+    78
+   ],
+   "y": 37
+  }
+ ],
+ "ladders": [
+  {
+   "id": 0,
+   "x": 33,
+   "y_range": [
+    71,
+    88
+   ],
+   "platform_ids": [
+    7,
+    6
+   ]
+  },
+  {
+   "id": 1,
+   "x": 71,
+   "y_range": [
+    54,
+    71
+   ],
+   "platform_ids": [
+    8,
+    7
+   ]
+  },
+  {
+   "id": 2,
+   "x": 54,
+   "y_range": [
+    37,
+    54
+   ],
+   "platform_ids": [
+    9,
+    8
+   ]
+  },
+  {
+   "id": 3,
+   "x": 67,
+   "y_range": [
+    84,
+    95
+   ],
+   "platform_ids": [
+    3,
+    2
+   ]
+  }
+ ],
+ "platform_links": [],
+ "jump_links": [
+  {
+   "id": 0,
+   "from_platform": 0,
+   "from_x": 56,
+   "to_platform": 1,
+   "to_x": 58
+  },
+  {
+   "id": 1,
+   "from_platform": 3,
+   "from_x": 63,
+   "to_platform": 4,
+   "to_x": 58
+  },
+  {
+   "id": 2,
+   "from_platform": 4,
+   "from_x": 52,
+   "to_platform": 5,
+   "to_x": 49
+  },
+  {
+   "id": 3,
+   "from_platform": 5,
+   "from_x": 41,
+   "to_platform": 6,
+   "to_x": 38
+  },
+  {
+   "id": 4,
+   "from_platform": 1,
+   "from_x": 62,
+   "to_platform": 2,
+   "to_x": 67
+  }
+ ],
+ "drop_links": [
+  {
+   "id": 0,
+   "from_platform": 8,
+   "from_x": 104,
+   "to_platform": 2,
+   "to_x": 105
+  },
+  {
+   "id": 1,
+   "from_platform": 9,
+   "from_x": 77,
+   "to_platform": 8,
+   "to_x": 78
+  }
+ ],
+ "portal_links": [],
+ "teleport_links": [],
+ "station_points": [],
+ "coord_size": [
+  126,
+  132
+ ],
+ "minimap_rect": [
+  5,
+  103,
+  126,
+  132
+ ],
+ "allow_implicit_down_jumps": false,
+ "match_threshold": 0.15,
+ "monster_color_corr_threshold": 0.55,
+ "attack_range_pixels": 250,
+ "attack_range_height_pixels": 70,
+ "minimap_rect_source": "manual",
+ "auto_sell": {
+  "enabled": false,
+  "interval_minutes": 60,
+  "sell_categories": {
+   "equip": true,
+   "consume": true,
+   "etc": true
+  },
+  "categories": {
+   "equip": {
+    "01002151": {
+     "keep": false,
+     "name": "褐魔道之帽",
+     "template": "equip/01002151.png",
+     "req_level": "40",
+     "req_job": "魔法师"
+    },
+    "01002179": {
+     "keep": false,
+     "name": "褐防风帽",
+     "template": "equip/01002179.png",
+     "req_level": "35",
+     "req_job": "飞侠"
+    },
+    "01050051": {
+     "keep": false,
+     "name": "赤仙白宫",
+     "template": "equip/01050051.png",
+     "req_level": "50",
+     "req_job": "弓箭手"
+    },
+    "01051034": {
+     "keep": false,
+     "name": "朱红妖精礼服",
+     "template": "equip/01051034.png",
+     "req_level": "48",
+     "req_job": "魔法师"
+    },
+    "01072114": {
+     "keep": false,
+     "name": "红月鞋",
+     "template": "equip/01072114.png",
+     "req_level": "40",
+     "req_job": "魔法师"
+    },
+    "01072121": {
+     "keep": false,
+     "name": "蓝精灵鞋",
+     "template": "equip/01072121.png",
+     "req_level": "40",
+     "req_job": "弓箭手"
+    },
+    "01082076": {
+     "keep": false,
+     "name": "黄金侠客手套",
+     "template": "equip/01082076.png",
+     "req_level": "40",
+     "req_job": "飞侠"
+    },
+    "01092014": {
+     "keep": false,
+     "name": "朱矿方盾",
+     "template": "equip/01092014.png",
+     "req_level": "40",
+     "req_job": "战士"
+    },
+    "01312006": {
+     "keep": false,
+     "name": "大斧",
+     "template": "equip/01312006.png",
+     "req_level": "35",
+     "req_job": "战士"
+    },
+    "01322017": {
+     "keep": false,
+     "name": "旋风锤",
+     "template": "equip/01322017.png",
+     "req_level": "50",
+     "req_job": "战士"
+    },
+    "01332001": {
+     "keep": false,
+     "name": "半月刃",
+     "template": "equip/01332001.png",
+     "req_level": "32",
+     "req_job": "飞侠"
+    },
+    "01452022": {
+     "keep": false,
+     "name": "枫叶弓",
+     "template": "equip/01452022.png",
+     "req_level": "43",
+     "req_job": "弓箭手"
+    },
+    "01472019": {
+     "keep": false,
+     "name": "赤红手甲",
+     "template": "equip/01472019.png",
+     "req_level": "50",
+     "req_job": "飞侠"
+    }
+   },
+   "consume": {
+    "02000002": {
+     "keep": false,
+     "name": "白色药水",
+     "template": "consume/02000002.png",
+     "req_level": "0"
+    },
+    "02000003": {
+     "keep": false,
+     "name": "蓝色药水",
+     "template": "consume/02000003.png",
+     "req_level": "0"
+    },
+    "02000004": {
+     "keep": false,
+     "name": "特殊药水",
+     "template": "consume/02000004.png",
+     "req_level": "0"
+    },
+    "02040027": {
+     "keep": false,
+     "name": "头盔敏捷卷轴",
+     "template": "consume/02040027.png",
+     "req_level": "0"
+    },
+    "02060000": {
+     "keep": false,
+     "name": "弓矢",
+     "template": "consume/02060000.png",
+     "req_level": "0"
+    },
+    "02061000": {
+     "keep": false,
+     "name": "弩矢",
+     "template": "consume/02061000.png",
+     "req_level": "0"
+    }
+   },
+   "etc": {
+    "04000039": {
+     "keep": false,
+     "name": "铁甲猪蹄",
+     "template": "etc/04000039.png",
+     "req_level": "0"
+    },
+    "04010003": {
+     "keep": false,
+     "name": "朱矿石母矿",
+     "template": "etc/04010003.png",
+     "req_level": "0"
+    },
+    "04020005": {
+     "keep": false,
+     "name": "蓝宝石母矿",
+     "template": "etc/04020005.png",
+     "req_level": "0"
+    },
+    "04130007": {
+     "keep": false,
+     "name": "双手钝器制作辅助剂",
+     "template": "etc/04130007.png",
+     "req_level": "0"
+    },
+    "04130008": {
+     "keep": false,
+     "name": "枪制作辅助剂",
+     "template": "etc/04130008.png",
+     "req_level": "0"
+    }
+   }
+  }
+ },
+ "saved_at": "2026-10-22 01:44:27"
+}

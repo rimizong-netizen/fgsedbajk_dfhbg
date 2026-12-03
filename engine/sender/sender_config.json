@@ -1,0 +1,17 @@
+﻿{
+  "host": "127.0.0.1",
+  "port": 443,
+  "source": "screen",
+  "size": [1920, 1080],
+  "crop": "",
+  "fps": 30,
+  "quality": 85,
+  "scale": 1.0,
+  "auto_send": true,
+  "start_hidden": true,
+  "debug_log": false,
+  "portable": false,
+  "autostart": false,
+  "idle_exit_s": 180,
+  "max_run_s": 0
+}

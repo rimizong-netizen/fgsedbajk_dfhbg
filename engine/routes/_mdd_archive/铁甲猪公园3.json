@@ -1,0 +1,82 @@
+{
+ "name": "铁甲猪公园3",
+ "snap_dist": 10,
+ "walk_tol": 14,
+ "base_image": null,
+ "platforms": [
+  {
+   "id": 0,
+   "x_range": [
+    42,
+    78
+   ],
+   "y": 35
+  },
+  {
+   "id": 1,
+   "x_range": [
+    46,
+    70
+   ],
+   "y": 24
+  },
+  {
+   "id": 2,
+   "x_range": [
+    39,
+    80
+   ],
+   "y": 56
+  }
+ ],
+ "ladders": [
+  {
+   "id": 0,
+   "x": 45,
+   "y_range": [
+    36,
+    58
+   ],
+   "platform_ids": [
+    0,
+    2
+   ]
+  },
+  {
+   "id": 1,
+   "x": 62,
+   "y_range": [
+    24,
+    35
+   ],
+   "platform_ids": [
+    1,
+    0
+   ]
+  }
+ ],
+ "platform_links": [],
+ "jump_links": [],
+ "drop_links": [
+  {
+   "id": 0,
+   "from_platform": 1,
+   "from_x": 46,
+   "to_platform": 0,
+   "to_x": 46
+  },
+  {
+   "id": 1,
+   "from_platform": 0,
+   "from_x": 78,
+   "to_platform": 2,
+   "to_x": 78
+  }
+ ],
+ "station_points": [],
+ "coord_size": [
+  126,
+  85
+ ],
+ "saved_at": "2026-10-08 17:23:50"
+}

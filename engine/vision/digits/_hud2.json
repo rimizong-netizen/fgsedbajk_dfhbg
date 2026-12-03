@@ -1,0 +1,12 @@
+{
+ "level_text": {
+  "recipe": "L",
+  "n": 2,
+  "kind": "orange"
+ },
+ "exp_text": {
+  "recipe": "A",
+  "n": 4,
+  "kind": "auto"
+ }
+}

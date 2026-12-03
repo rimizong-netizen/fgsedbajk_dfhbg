@@ -1,0 +1,166 @@
+{
+ "name": "射手训练场3",
+ "snap_dist": 10,
+ "walk_tol": 14,
+ "base_image": null,
+ "platforms": [
+  {
+   "id": 0,
+   "x_range": [
+    26,
+    99
+   ],
+   "y": 80
+  },
+  {
+   "id": 1,
+   "x_range": [
+    107,
+    116
+   ],
+   "y": 84
+  },
+  {
+   "id": 2,
+   "x_range": [
+    37,
+    105
+   ],
+   "y": 66
+  },
+  {
+   "id": 3,
+   "x_range": [
+    42,
+    100
+   ],
+   "y": 51
+  },
+  {
+   "id": 4,
+   "x_range": [
+    46,
+    95
+   ],
+   "y": 36
+  },
+  {
+   "id": 5,
+   "x_range": [
+    50,
+    91
+   ],
+   "y": 21
+  }
+ ],
+ "ladders": [
+  {
+   "id": 0,
+   "x": 52,
+   "y_range": [
+    66,
+    80
+   ],
+   "platform_ids": [
+    2,
+    0
+   ]
+  },
+  {
+   "id": 1,
+   "x": 76,
+   "y_range": [
+    49,
+    66
+   ],
+   "platform_ids": [
+    3,
+    2
+   ]
+  },
+  {
+   "id": 2,
+   "x": 63,
+   "y_range": [
+    36,
+    51
+   ],
+   "platform_ids": [
+    4,
+    3
+   ]
+  },
+  {
+   "id": 3,
+   "x": 79,
+   "y_range": [
+    20,
+    36
+   ],
+   "platform_ids": [
+    5,
+    4
+   ]
+  }
+ ],
+ "platform_links": [
+  {
+   "id": 0,
+   "from_platform": 0,
+   "from_x": 99,
+   "to_platform": 1,
+   "to_x": 107
+  }
+ ],
+ "jump_links": [],
+ "drop_links": [
+  {
+   "id": 0,
+   "from_platform": 5,
+   "from_x": 51,
+   "to_platform": 4,
+   "to_x": 52
+  },
+  {
+   "id": 1,
+   "from_platform": 4,
+   "from_x": 93,
+   "to_platform": 3,
+   "to_x": 93
+  },
+  {
+   "id": 2,
+   "from_platform": 3,
+   "from_x": 44,
+   "to_platform": 2,
+   "to_x": 44
+  },
+  {
+   "id": 3,
+   "from_platform": 2,
+   "from_x": 98,
+   "to_platform": 0,
+   "to_x": 98
+  }
+ ],
+ "portal_links": [],
+ "teleport_links": [],
+ "station_points": [],
+ "coord_size": [
+  138,
+  113
+ ],
+ "minimap_rect": [
+  5,
+  103,
+  138,
+  113
+ ],
+ "allow_implicit_down_jumps": false,
+ "match_threshold": 0.15,
+ "monster_color_corr_threshold": 0.45,
+ "attack_range_pixels": 250,
+ "attack_range_height_pixels": 70,
+ "minimap_rect_source": "auto",
+ "saved_at": "2026-10-22 01:44:27"
+}

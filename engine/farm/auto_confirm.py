@@ -1,0 +1,232 @@
+"""小游戏结算后自动点【确认】按钮（OpenCV 模板匹配 + KMBOX 精准点击）
+
+设计要点（对应用户文案）
+  · 触发：桥接收到 end（如 reason=minigame_ended）后、恢复挂机之前，进入检测窗口
+  · 防重复：本次接管内若已收到 UM 的 click（识别端自己点了），直接跳过兜底检测
+  · 超时兜底：最多等 confirm_timeout_ms，没检测到也一定正常收尾、恢复挂机
+  · 匹配：多模板（正常态/高亮态）灰度 TM_CCOEFF_NORMED，取最高分，阈值默认 0.82
+  · ROI：只搜 confirm_roi，防误匹配聊天框
+  · 防抖：连续 confirm_min_hits 帧命中才点
+  · 点击：abs_snap（短时长 move_auto，禁止裸 move 连发）→ 等落稳 → 左键单击 → 复检重试
+"""
+
+import os
+import time
+
+import cv2
+import numpy as np
+
+DEFAULTS = {
+    "auto_confirm_enabled": True,
+    "confirm_templates": ["assets/confirm/confirm_normal.png",
+                          "assets/confirm/confirm_hover.png"],
+    "confirm_threshold": 0.82,
+    "confirm_roi": [0, 0, 0, 0],          # 0 = 全画面
+    "confirm_timeout_ms": 2200,
+    "confirm_max_retries": 2,
+    "confirm_poll_ms": 60,
+    "confirm_min_hits": 2,
+    "confirm_click_hold_ms": 70,
+    "confirm_verify_ms": 260,
+}
+
+
+class ConfirmFinder:
+    """灰度模板匹配找按钮中心（画面坐标，含 ROI 还原）"""
+
+    def __init__(self, cfg: dict | None = None, log=print):
+        c = dict(DEFAULTS)
+        c.update(cfg or {})
+        self.log = log
+        self.threshold = float(c.get("confirm_threshold") or 0.82)
+        self.roi = list(c.get("confirm_roi") or [0, 0, 0, 0])
+        self.min_hits = max(1, int(c.get("confirm_min_hits") or 2))
+        self.tpls = []          # [(name, gray_img)]
+        paths = c.get("confirm_templates") or []
+        if isinstance(paths, str):
+            paths = [paths]
+        for p in paths:
+            try:
+                img = cv2.imread(p, cv2.IMREAD_GRAYSCALE)
+                if img is None:
+                    self.log(f"[confirm] 模板读不到（跳过）: {p}")
+                    continue
+                self.tpls.append((os.path.basename(p), img))
+            except Exception as e:                     # noqa: BLE001
+                self.log(f"[confirm] 模板读取异常 {p}: {e!r}")
+        if not self.tpls:
+            self.log("[confirm] ⚠ 没有可用模板（confirm_templates 全读不到）")
+
+    # ------------------------------------------------------------------
+    def _roi_of(self, frame):
+        h, w = frame.shape[:2]
+        x, y, rw, rh = [int(v) for v in (self.roi + [0, 0, 0, 0])[:4]]
+        if rw <= 0 or rh <= 0:
+            return 0, 0, w, h
+        x = max(0, min(x, w - 1))
+        y = max(0, min(y, h - 1))
+        rw = max(1, min(rw, w - x))
+        rh = max(1, min(rh, h - y))
+        return x, y, rw, rh
+
+    def find(self, frame):
+        """返回 dict(score, cx, cy, tpl) 或 None"""
+        if frame is None or not self.tpls:
+            return None
+        gray = frame if frame.ndim == 2 else cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
+        rx, ry, rw, rh = self._roi_of(gray)
+        roi = gray[ry:ry + rh, rx:rx + rw]
+        best = None
+        for name, tpl in self.tpls:
+            th, tw = tpl.shape[:2]
+            if th > roi.shape[0] or tw > roi.shape[1]:
+                continue
+            try:
+                res = cv2.matchTemplate(roi, tpl, cv2.TM_CCOEFF_NORMED)
+                _, mx, _, mloc = cv2.minMaxLoc(res)
+            except Exception as e:                     # noqa: BLE001
+                self.log(f"[confirm] 匹配异常 {name}: {e!r}")
+                continue
+            if best is None or mx > best["score"]:
+                best = {"score": float(mx), "ok": float(mx) >= self.threshold,
+                        "cx": rx + mloc[0] + tw // 2,
+                        "cy": ry + mloc[1] + th // 2,
+                        "tpl": name,
+                        "tw": tw, "th": th}
+        return best
+
+
+class AutoConfirmer:
+    """检测 + 点击 + 复检重试，全程有超时兜底"""
+
+    def __init__(self, cfg: dict | None = None, log=print):
+        c = dict(DEFAULTS)
+        c.update(cfg or {})
+        self.log = log
+        self.enabled = bool(c.get("auto_confirm_enabled", True))
+        self.timeout_ms = int(c.get("confirm_timeout_ms") or 2200)
+        self.max_retries = max(0, int(c.get("confirm_max_retries") or 2))
+        self.poll_ms = max(20, int(c.get("confirm_poll_ms") or 60))
+        self.click_hold_ms = max(20, int(c.get("confirm_click_hold_ms") or 70))
+        self.verify_ms = max(80, int(c.get("confirm_verify_ms") or 260))
+        self.finder = ConfirmFinder(c, log=log)
+        self.threshold = self.finder.threshold
+        self.min_hits = self.finder.min_hits
+
+    # ------------------------------------------------------------------
+    def run(self, *, get_frame, pointer, to_screen, deadline_ms=None,
+            um_clicked=False, sleep=time.sleep, now=time.monotonic,
+            click_fn=None, move_fn=None):
+        """返回 dict(clicked, reason, score, frame_pos, screen_pos, tries)
+
+        get_frame()      -> 最新帧 (np.ndarray) 或 None
+        pointer          -> InjectorPointer（用 absolute_frame / click_here）
+        to_screen(cx,cy) -> 屏幕坐标 (tx,ty)
+        """
+        res = {"clicked": False, "reason": "", "score": 0.0,
+               "frame_pos": None, "screen_pos": None, "tries": 0}
+        if not self.enabled:
+            res["reason"] = "disabled"
+            return res
+        if um_clicked:
+            res["reason"] = "um_already_clicked"
+            self.log("[confirm] 本次接管 UM 已点过确认 -> 跳过兜底检测")
+            return res
+        if not self.finder.tpls:
+            res["reason"] = "no_template"
+            self.log("[confirm] 无模板 -> 跳过")
+            return res
+        if pointer is None:
+            res["reason"] = "no_pointer"
+            return res
+
+        t_end = now() + (self.timeout_ms / 1000.0 if deadline_ms is None
+                         else deadline_ms / 1000.0)
+        hits = 0
+        best_seen = 0.0
+
+        # ---------- 1) 等按钮出现（连续 min_hits 帧命中） ----------
+        while now() < t_end:
+            f = get_frame()
+            if f is None:
+                sleep(self.poll_ms / 1000.0)
+                continue
+            hit = self.finder.find(f)
+            sc = hit["score"] if hit else 0.0
+            best_seen = max(best_seen, sc)
+            if hit and sc >= self.threshold:
+                hits += 1
+                if hits >= self.min_hits:
+                    break
+            else:
+                hits = 0
+            sleep(self.poll_ms / 1000.0)
+        res["score"] = round(best_seen, 3)
+        if hits < self.min_hits:
+            res["reason"] = "timeout"
+            self.log(f"[confirm] {self.timeout_ms}ms 内未稳定命中"
+                     f"（最高分 {best_seen:.3f}）-> 直接收尾")
+            return res
+
+        # ---------- 2) 点 + 复检重试 ----------
+        clicked_any = False
+        for attempt in range(1, self.max_retries + 2):
+            res["tries"] = attempt
+            f = get_frame()
+            hit = self.finder.find(f) if f is not None else None
+            if not hit or hit["score"] < self.threshold:
+                res["reason"] = "gone" if clicked_any else "gone_before_click"
+                res["clicked"] = clicked_any
+                self.log(f"[confirm] 第{attempt}次前按钮已消失 -> 收尾")
+                return res
+            cx, cy = hit["cx"], hit["cy"]
+            tx, ty = to_screen(cx, cy)
+            sw = int(getattr(pointer.inj, "screen_w", 1920) or 1920) \
+                if hasattr(pointer, "inj") else 1920
+            sh = int(getattr(pointer.inj, "screen_h", 1080) or 1080) \
+                if hasattr(pointer, "inj") else 1080
+            if not (0 <= tx < sw and 0 <= ty < sh):
+                res["reason"] = "out_of_screen"
+                self.log(f"[confirm] 目标越界 画面({cx},{cy}) -> 屏幕({tx},{ty})"
+                         f" 屏幕 {sw}x{sh} -> 拒绝点击")
+                return res
+            res["frame_pos"] = (cx, cy)
+            res["screen_pos"] = (tx, ty)
+            self.log(f"[confirm] 命中 {hit['tpl']} 分值 {hit['score']:.3f}"
+                     f" 画面({cx},{cy}) -> 屏幕({tx},{ty}) 第{attempt}次")
+
+            # 稳态定位：abs_snap（短时长 move_auto），绝不裸 move 连发
+            try:
+                if move_fn is not None:
+                    move_fn(tx, ty)
+                else:
+                    pointer.absolute_frame(tx, ty)
+            except Exception as e:                     # noqa: BLE001
+                res["reason"] = f"move_fail:{e!r}"
+                self.log(f"[confirm] 移动失败: {e!r}")
+                return res
+            sleep(0.09)                                  # 等 move_auto 落稳
+
+            try:
+                if click_fn is not None:
+                    click_fn()
+                else:
+                    pointer.click_here()
+            except Exception as e:                     # noqa: BLE001
+                res["reason"] = f"click_fail:{e!r}"
+                self.log(f"[confirm] 点击失败: {e!r}")
+                return res
+            clicked_any = True
+            res["clicked"] = True
+
+            sleep(self.verify_ms / 1000.0)
+            f2 = get_frame()
+            hit2 = self.finder.find(f2) if f2 is not None else None
+            if not hit2 or hit2["score"] < self.threshold:
+                res["reason"] = "ok"
+                self.log(f"[confirm] 第{attempt}次点击后按钮消失 -> 完成")
+                return res
+            self.log(f"[confirm] 第{attempt}次点击后按钮仍在（{hit2['score']:.3f}）"
+                     f"{'，重试' if attempt <= self.max_retries else '，放弃'}")
+        res["reason"] = "still_there"
+        return res

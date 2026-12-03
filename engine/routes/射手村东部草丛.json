@@ -1,0 +1,89 @@
+{
+ "name": "射手村东部草丛",
+ "snap_dist": 10,
+ "walk_tol": 14,
+ "base_image": "射手村东部草丛_base.png",
+ "platforms": [
+  {
+   "id": 1,
+   "x_range": [
+    54,
+    65
+   ],
+   "y": 51
+  },
+  {
+   "id": 2,
+   "x_range": [
+    68,
+    104
+   ],
+   "y": 47
+  },
+  {
+   "id": 3,
+   "x_range": [
+    104,
+    117
+   ],
+   "y": 51
+  },
+  {
+   "id": 4,
+   "x_range": [
+    7,
+    55
+   ],
+   "y": 45
+  },
+  {
+   "id": 5,
+   "x_range": [
+    119,
+    150
+   ],
+   "y": 46
+  }
+ ],
+ "ladders": [],
+ "platform_links": [],
+ "jump_links": [
+  {
+   "id": 0,
+   "from_platform": 1,
+   "from_x": 55,
+   "to_platform": 4,
+   "to_x": 53
+  },
+  {
+   "id": 1,
+   "from_platform": 1,
+   "from_x": 65,
+   "to_platform": 2,
+   "to_x": 70
+  },
+  {
+   "id": 2,
+   "from_platform": 3,
+   "from_x": 108,
+   "to_platform": 2,
+   "to_x": 102
+  },
+  {
+   "id": 3,
+   "from_platform": 3,
+   "from_x": 117,
+   "to_platform": 5,
+   "to_x": 121
+  }
+ ],
+ "drop_links": [],
+ "portal_links": [],
+ "teleport_links": [],
+ "station_points": [],
+ "coord_size": [
+  159,
+  81
+ ],
+ "saved_at": "2026-10-12 04:48:09"
+}

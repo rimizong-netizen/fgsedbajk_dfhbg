@@ -1,0 +1,63 @@
+{
+ "name": "东部岩山5",
+ "snap_dist": 10,
+ "walk_tol": 14,
+ "base_image": "东部岩山5_base.png",
+ "platforms": [
+  {
+   "id": 0,
+   "x_range": [
+    18,
+    90
+   ],
+   "y": 39
+  },
+  {
+   "id": 1,
+   "x_range": [
+    28,
+    97
+   ],
+   "y": 21
+  }
+ ],
+ "ladders": [
+  {
+   "id": 0,
+   "x": 75,
+   "y_range": [
+    21,
+    39
+   ],
+   "platform_ids": [
+    1,
+    0
+   ]
+  }
+ ],
+ "platform_links": [],
+ "jump_links": [],
+ "drop_links": [
+  {
+   "id": 0,
+   "from_platform": 1,
+   "from_x": 29,
+   "to_platform": 0,
+   "to_x": 28
+  }
+ ],
+ "portal_links": [],
+ "teleport_links": [],
+ "station_points": [],
+ "coord_size": [
+  132,
+  106
+ ],
+ "minimap_rect": [
+  6,
+  72,
+  132,
+  106
+ ],
+ "saved_at": "2026-10-17 14:41:08"
+}

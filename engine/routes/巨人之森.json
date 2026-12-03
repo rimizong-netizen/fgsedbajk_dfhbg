@@ -1,0 +1,717 @@
+{
+ "name": "巨人之森",
+ "snap_dist": 10,
+ "walk_tol": 14,
+ "base_image": null,
+ "platforms": [
+  {
+   "id": 0,
+   "x_range": [
+    54,
+    80
+   ],
+   "y": 41
+  },
+  {
+   "id": 1,
+   "x_range": [
+    35,
+    88
+   ],
+   "y": 64
+  },
+  {
+   "id": 2,
+   "x_range": [
+    25,
+    105
+   ],
+   "y": 86
+  },
+  {
+   "id": 3,
+   "x_range": [
+    13,
+    120
+   ],
+   "y": 113
+  }
+ ],
+ "ladders": [
+  {
+   "id": 0,
+   "x": 56,
+   "y_range": [
+    41,
+    63
+   ],
+   "platform_ids": [
+    0,
+    1
+   ]
+  },
+  {
+   "id": 1,
+   "x": 69,
+   "y_range": [
+    64,
+    86
+   ],
+   "platform_ids": [
+    1,
+    2
+   ]
+  },
+  {
+   "id": 2,
+   "x": 48,
+   "y_range": [
+    86,
+    113
+   ],
+   "platform_ids": [
+    2,
+    3
+   ]
+  }
+ ],
+ "platform_links": [],
+ "jump_links": [],
+ "drop_links": [
+  {
+   "id": 0,
+   "from_platform": 0,
+   "from_x": 80,
+   "to_platform": 1,
+   "to_x": 81
+  },
+  {
+   "id": 1,
+   "from_platform": 2,
+   "from_x": 104,
+   "to_platform": 3,
+   "to_x": 104
+  },
+  {
+   "id": 2,
+   "from_platform": 1,
+   "from_x": 35,
+   "to_platform": 2,
+   "to_x": 35
+  }
+ ],
+ "portal_links": [],
+ "teleport_links": [],
+ "station_points": [],
+ "coord_size": [
+  131,
+  141
+ ],
+ "minimap_rect": [
+  5,
+  103,
+  131,
+  141
+ ],
+ "allow_implicit_down_jumps": false,
+ "match_threshold": 0.15,
+ "monster_color_corr_threshold": 0.55,
+ "attack_range_pixels": 250,
+ "attack_range_height_pixels": 70,
+ "minimap_rect_source": "manual",
+ "auto_sell": {
+  "enabled": false,
+  "interval_minutes": 60,
+  "sell_categories": {
+   "equip": true,
+   "consume": true,
+   "etc": true
+  },
+  "categories": {
+   "equip": {
+    "01002022": {
+     "keep": false,
+     "name": "旧诺曼头盔",
+     "template": "equip/01002022.png",
+     "req_level": "55",
+     "req_job": "战士"
+    },
+    "01002025": {
+     "keep": false,
+     "name": "红铁头盔",
+     "template": "equip/01002025.png",
+     "req_level": "40",
+     "req_job": "战士"
+    },
+    "01002029": {
+     "keep": false,
+     "name": "将军的红头盔",
+     "template": "equip/01002029.png",
+     "req_level": "60",
+     "req_job": "战士"
+    },
+    "01002143": {
+     "keep": false,
+     "name": "绿星魔法帽",
+     "template": "equip/01002143.png",
+     "req_level": "35",
+     "req_job": "魔法师"
+    },
+    "01002180": {
+     "keep": false,
+     "name": "黑防风帽",
+     "template": "equip/01002180.png",
+     "req_level": "35",
+     "req_job": "飞侠"
+    },
+    "01002209": {
+     "keep": false,
+     "name": "绿黑太阳帽",
+     "template": "equip/01002209.png",
+     "req_level": "50",
+     "req_job": "飞侠"
+    },
+    "01002214": {
+     "keep": false,
+     "name": "黑贵族软帽",
+     "template": "equip/01002214.png",
+     "req_level": "50",
+     "req_job": "弓箭手"
+    },
+    "01002248": {
+     "keep": false,
+     "name": "银忍者头巾",
+     "template": "equip/01002248.png",
+     "req_level": "60",
+     "req_job": "飞侠"
+    },
+    "01002249": {
+     "keep": false,
+     "name": "黑忍者头巾",
+     "template": "equip/01002249.png",
+     "req_level": "60",
+     "req_job": "飞侠"
+    },
+    "01002269": {
+     "keep": false,
+     "name": "白弓羽",
+     "template": "equip/01002269.png",
+     "req_level": "60",
+     "req_job": "弓箭手"
+    },
+    "01032021": {
+     "keep": false,
+     "name": "圣十字耳环",
+     "template": "equip/01032021.png",
+     "req_level": "55",
+     "req_job": "新手 战士 魔法师 弓箭手 飞侠 海盗"
+    },
+    "01040021": {
+     "keep": false,
+     "name": "红龙服",
+     "template": "equip/01040021.png",
+     "req_level": "30",
+     "req_job": "战士"
+    },
+    "01040063": {
+     "keep": false,
+     "name": "黑暗影之服",
+     "template": "equip/01040063.png",
+     "req_level": "35",
+     "req_job": "飞侠"
+    },
+    "01040079": {
+     "keep": false,
+     "name": "褐贵族之服",
+     "template": "equip/01040079.png",
+     "req_level": "40",
+     "req_job": "弓箭手"
+    },
+    "01040085": {
+     "keep": false,
+     "name": "紫金铠甲",
+     "template": "equip/01040085.png",
+     "req_level": "40",
+     "req_job": "战士"
+    },
+    "01040091": {
+     "keep": false,
+     "name": "红钢玉铠甲",
+     "template": "equip/01040091.png",
+     "req_level": "60",
+     "req_job": "战士"
+    },
+    "01040092": {
+     "keep": false,
+     "name": "蓝钢玉铠甲",
+     "template": "equip/01040092.png",
+     "req_level": "60",
+     "req_job": "战士"
+    },
+    "01041074": {
+     "keep": false,
+     "name": "花精之影",
+     "template": "equip/01041074.png",
+     "req_level": "40",
+     "req_job": "飞侠"
+    },
+    "01041077": {
+     "keep": false,
+     "name": "紫月",
+     "template": "equip/01041077.png",
+     "req_level": "50",
+     "req_job": "飞侠"
+    },
+    "01041094": {
+     "keep": false,
+     "name": "灰飞影之服",
+     "template": "equip/01041094.png",
+     "req_level": "60",
+     "req_job": "飞侠"
+    },
+    "01050039": {
+     "keep": false,
+     "name": "黑星光长袍",
+     "template": "equip/01050039.png",
+     "req_level": "38",
+     "req_job": "魔法师"
+    },
+    "01050059": {
+     "keep": false,
+     "name": "青旋风甲",
+     "template": "equip/01050059.png",
+     "req_level": "60",
+     "req_job": "弓箭手"
+    },
+    "01051025": {
+     "keep": false,
+     "name": "蓝色月光服",
+     "template": "equip/01051025.png",
+     "req_level": "38",
+     "req_job": "魔法师"
+    },
+    "01051037": {
+     "keep": false,
+     "name": "蓝贵族礼服",
+     "template": "equip/01051037.png",
+     "req_level": "50",
+     "req_job": "弓箭手"
+    },
+    "01060016": {
+     "keep": false,
+     "name": "黑武裤",
+     "template": "equip/01060016.png",
+     "req_level": "30",
+     "req_job": "战士"
+    },
+    "01060052": {
+     "keep": false,
+     "name": "黑暗影之裤",
+     "template": "equip/01060052.png",
+     "req_level": "35",
+     "req_job": "飞侠"
+    },
+    "01060069": {
+     "keep": false,
+     "name": "褐贵族裤",
+     "template": "equip/01060069.png",
+     "req_level": "40",
+     "req_job": "弓箭手"
+    },
+    "01060074": {
+     "keep": false,
+     "name": "白金裤",
+     "template": "equip/01060074.png",
+     "req_level": "40",
+     "req_job": "战士"
+    },
+    "01060080": {
+     "keep": false,
+     "name": "红钢玉裤",
+     "template": "equip/01060080.png",
+     "req_level": "60",
+     "req_job": "战士"
+    },
+    "01060081": {
+     "keep": false,
+     "name": "蓝钢玉裤",
+     "template": "equip/01060081.png",
+     "req_level": "60",
+     "req_job": "战士"
+    },
+    "01061069": {
+     "keep": false,
+     "name": "树林之裤",
+     "template": "equip/01061069.png",
+     "req_level": "40",
+     "req_job": "飞侠"
+    },
+    "01061076": {
+     "keep": false,
+     "name": "紫月裤",
+     "template": "equip/01061076.png",
+     "req_level": "50",
+     "req_job": "飞侠"
+    },
+    "01061093": {
+     "keep": false,
+     "name": "灰飞影之裤",
+     "template": "equip/01061093.png",
+     "req_level": "60",
+     "req_job": "飞侠"
+    },
+    "01072120": {
+     "keep": false,
+     "name": "褐精灵鞋",
+     "template": "equip/01072120.png",
+     "req_level": "40",
+     "req_job": "弓箭手"
+    },
+    "01072139": {
+     "keep": false,
+     "name": "蓝天使鞋",
+     "template": "equip/01072139.png",
+     "req_level": "60",
+     "req_job": "魔法师"
+    },
+    "01072146": {
+     "keep": false,
+     "name": "绿花精鞋",
+     "template": "equip/01072146.png",
+     "req_level": "60",
+     "req_job": "弓箭手"
+    },
+    "01072306": {
+     "keep": false,
+     "name": "鲨鱼皮鞋",
+     "template": "equip/01072306.png",
+     "req_level": "60",
+     "req_job": "海盗"
+    },
+    "01082009": {
+     "keep": false,
+     "name": "钢铁合金手套",
+     "template": "equip/01082009.png",
+     "req_level": "50",
+     "req_job": "战士"
+    },
+    "01082066": {
+     "keep": false,
+     "name": "黄月手套",
+     "template": "equip/01082066.png",
+     "req_level": "50",
+     "req_job": "飞侠"
+    },
+    "01082087": {
+     "keep": false,
+     "name": "黄金封印手套",
+     "template": "equip/01082087.png",
+     "req_level": "60",
+     "req_job": "魔法师"
+    },
+    "01082088": {
+     "keep": false,
+     "name": "黑封印手套",
+     "template": "equip/01082088.png",
+     "req_level": "60",
+     "req_job": "魔法师"
+    },
+    "01102018": {
+     "keep": false,
+     "name": "黑色魔法披风",
+     "template": "equip/01102018.png",
+     "req_level": "60",
+     "req_job": "新手 战士 魔法师 弓箭手 飞侠 海盗"
+    },
+    "01322003": {
+     "keep": false,
+     "name": "棒棒果",
+     "template": "equip/01322003.png",
+     "req_level": "30",
+     "req_job": "新手 战士 魔法师 弓箭手 飞侠 海盗"
+    },
+    "01372014": {
+     "keep": false,
+     "name": "火焰之杖",
+     "template": "equip/01372014.png",
+     "req_level": "58",
+     "req_job": "魔法师"
+    },
+    "01382007": {
+     "keep": false,
+     "name": "魔灵之翼",
+     "template": "equip/01382007.png",
+     "req_level": "65",
+     "req_job": "魔法师"
+    },
+    "01432003": {
+     "keep": false,
+     "name": "刺枪",
+     "template": "equip/01432003.png",
+     "req_level": "35",
+     "req_job": "战士"
+    },
+    "01482005": {
+     "keep": false,
+     "name": "双翼拳甲",
+     "template": "equip/01482005.png",
+     "req_level": "35",
+     "req_job": "海盗"
+    },
+    "01492006": {
+     "keep": false,
+     "name": "黑郁金香",
+     "template": "equip/01492006.png",
+     "req_level": "40",
+     "req_job": "海盗"
+    },
+    "01492008": {
+     "keep": false,
+     "name": "速射手铳",
+     "template": "equip/01492008.png",
+     "req_level": "60",
+     "req_job": "海盗"
+    }
+   },
+   "consume": {
+    "02000002": {
+     "keep": false,
+     "name": "白色药水",
+     "template": "consume/02000002.png",
+     "req_level": "0"
+    },
+    "02000003": {
+     "keep": false,
+     "name": "蓝色药水",
+     "template": "consume/02000003.png",
+     "req_level": "0"
+    },
+    "02000004": {
+     "keep": false,
+     "name": "特殊药水",
+     "template": "consume/02000004.png",
+     "req_level": "0"
+    },
+    "02002005": {
+     "keep": false,
+     "name": "命中神水",
+     "template": "consume/02002005.png",
+     "req_level": "0"
+    },
+    "02040425": {
+     "keep": false,
+     "name": "上衣运气卷轴60%",
+     "template": "consume/02040425.png",
+     "req_level": "0"
+    },
+    "02040618": {
+     "keep": false,
+     "name": "裤裙跳跃卷轴60%",
+     "template": "consume/02040618.png",
+     "req_level": "0"
+    },
+    "02040804": {
+     "keep": false,
+     "name": "手套攻击卷轴60%",
+     "template": "consume/02040804.png",
+     "req_level": "0"
+    },
+    "02040824": {
+     "keep": false,
+     "name": "手套体力卷轴60%",
+     "template": "consume/02040824.png",
+     "req_level": "0"
+    },
+    "02040901": {
+     "keep": false,
+     "name": "盾牌防御卷轴60%",
+     "template": "consume/02040901.png",
+     "req_level": "0"
+    },
+    "02040928": {
+     "keep": false,
+     "name": "盾牌体力卷轴10%",
+     "template": "consume/02040928.png",
+     "req_level": "0"
+    },
+    "02044201": {
+     "keep": false,
+     "name": "双手钝器攻击卷轴60%",
+     "template": "consume/02044201.png",
+     "req_level": "0"
+    },
+    "02044502": {
+     "keep": false,
+     "name": "弓攻击卷轴10%",
+     "template": "consume/02044502.png",
+     "req_level": "0"
+    },
+    "02044802": {
+     "keep": false,
+     "name": "拳甲攻击卷轴10%",
+     "template": "consume/02044802.png",
+     "req_level": "0"
+    },
+    "02044902": {
+     "keep": false,
+     "name": "短枪攻击卷轴10%",
+     "template": "consume/02044902.png",
+     "req_level": "0"
+    },
+    "02060000": {
+     "keep": false,
+     "name": "弓矢",
+     "template": "consume/02060000.png",
+     "req_level": "0"
+    },
+    "02061000": {
+     "keep": false,
+     "name": "弩矢",
+     "template": "consume/02061000.png",
+     "req_level": "0"
+    },
+    "02070004": {
+     "keep": false,
+     "name": "黑色刺",
+     "template": "consume/02070004.png",
+     "req_level": "10"
+    },
+    "02330001": {
+     "keep": false,
+     "name": "手枪弹",
+     "template": "consume/02330001.png",
+     "req_level": "30"
+    },
+    "02383039": {
+     "keep": false,
+     "name": "黑石头人卡片",
+     "template": "consume/02383039.png",
+     "req_level": "0"
+    },
+    "02383043": {
+     "keep": false,
+     "name": "混种石头人卡片",
+     "template": "consume/02383043.png",
+     "req_level": "0"
+    }
+   },
+   "etc": {
+    "04000013": {
+     "keep": false,
+     "name": "风独眼兽之尾",
+     "template": "etc/04000013.png",
+     "req_level": "0"
+    },
+    "04000025": {
+     "keep": false,
+     "name": "黑石块",
+     "template": "etc/04000025.png",
+     "req_level": "0"
+    },
+    "04000177": {
+     "keep": false,
+     "name": "混种石块",
+     "template": "etc/04000177.png",
+     "req_level": "0"
+    },
+    "04001004": {
+     "keep": false,
+     "name": "酋长的地契",
+     "template": "etc/04001004.png",
+     "req_level": "0"
+    },
+    "04001005": {
+     "keep": false,
+     "name": "上古卷轴",
+     "template": "etc/04001005.png",
+     "req_level": "0"
+    },
+    "04004004": {
+     "keep": false,
+     "name": "黑暗水晶母矿",
+     "template": "etc/04004004.png",
+     "req_level": "0"
+    },
+    "04010005": {
+     "keep": false,
+     "name": "紫矿石母矿",
+     "template": "etc/04010005.png",
+     "req_level": "0"
+    },
+    "04010006": {
+     "keep": false,
+     "name": "黄金母矿",
+     "template": "etc/04010006.png",
+     "req_level": "0"
+    },
+    "04020006": {
+     "keep": false,
+     "name": "黄晶母矿",
+     "template": "etc/04020006.png",
+     "req_level": "0"
+    },
+    "04020008": {
+     "keep": false,
+     "name": "黑水晶母矿",
+     "template": "etc/04020008.png",
+     "req_level": "0"
+    },
+    "04030012": {
+     "keep": false,
+     "name": "怪物卡",
+     "template": "etc/04030012.png",
+     "req_level": "0"
+    },
+    "04031239": {
+     "keep": false,
+     "name": "寄给卡米拉的信",
+     "template": "etc/04031239.png",
+     "req_level": "0"
+    },
+    "04130000": {
+     "keep": false,
+     "name": "手套制作辅助剂",
+     "template": "etc/04130000.png",
+     "req_level": "0"
+    },
+    "04130005": {
+     "keep": false,
+     "name": "双手剑制作辅助剂",
+     "template": "etc/04130005.png",
+     "req_level": "0"
+    },
+    "04130006": {
+     "keep": false,
+     "name": "双手斧制作辅助剂",
+     "template": "etc/04130006.png",
+     "req_level": "0"
+    },
+    "04130007": {
+     "keep": false,
+     "name": "双手钝器制作辅助剂",
+     "template": "etc/04130007.png",
+     "req_level": "0"
+    },
+    "04130012": {
+     "keep": false,
+     "name": "弓制作辅助剂",
+     "template": "etc/04130012.png",
+     "req_level": "0"
+    },
+    "04130016": {
+     "keep": false,
+     "name": "拳甲制作促进剂",
+     "template": "etc/04130016.png",
+     "req_level": "0"
+    },
+    "04130017": {
+     "keep": false,
+     "name": "短枪制作促进剂",
+     "template": "etc/04130017.png",
+     "req_level": "0"
+    }
+   }
+  }
+ },
+ "saved_at": "2026-10-22 01:44:27"
+}

@@ -1,0 +1,40 @@
+{
+ "name": "射手训练场1第1层",
+ "snap_dist": 10,
+ "walk_tol": 14,
+ "base_image": null,
+ "platforms": [
+  {
+   "id": 0,
+   "x_range": [
+    16,
+    124
+   ],
+   "y": 90
+  }
+ ],
+ "ladders": [],
+ "platform_links": [],
+ "jump_links": [],
+ "drop_links": [],
+ "portal_links": [],
+ "teleport_links": [],
+ "station_points": [],
+ "coord_size": [
+  273,
+  125
+ ],
+ "minimap_rect": [
+  5,
+  103,
+  273,
+  125
+ ],
+ "allow_implicit_down_jumps": false,
+ "match_threshold": 0.15,
+ "monster_color_corr_threshold": 0.55,
+ "attack_range_pixels": 250,
+ "attack_range_height_pixels": 70,
+ "minimap_rect_source": "auto",
+ "saved_at": "2026-10-22 01:44:27"
+}

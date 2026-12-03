@@ -1,0 +1,258 @@
+{
+ "name": "青螃蟹海滩",
+ "snap_dist": 10,
+ "walk_tol": 14,
+ "base_image": null,
+ "platforms": [
+  {
+   "id": 0,
+   "x_range": [
+    10,
+    193
+   ],
+   "y": 76
+  },
+  {
+   "id": 1,
+   "x_range": [
+    116,
+    155
+   ],
+   "y": 63
+  },
+  {
+   "id": 2,
+   "x_range": [
+    110,
+    149
+   ],
+   "y": 48
+  },
+  {
+   "id": 3,
+   "x_range": [
+    127,
+    143
+   ],
+   "y": 14
+  },
+  {
+   "id": 4,
+   "x_range": [
+    139,
+    161
+   ],
+   "y": 33
+  },
+  {
+   "id": 5,
+   "x_range": [
+    155,
+    185
+   ],
+   "y": 22
+  },
+  {
+   "id": 6,
+   "x_range": [
+    46,
+    88
+   ],
+   "y": 63
+  },
+  {
+   "id": 7,
+   "x_range": [
+    43,
+    83
+   ],
+   "y": 48
+  },
+  {
+   "id": 8,
+   "x_range": [
+    60,
+    97
+   ],
+   "y": 33
+  },
+  {
+   "id": 9,
+   "x_range": [
+    84,
+    110
+   ],
+   "y": 22
+  },
+  {
+   "id": 10,
+   "x_range": [
+    42,
+    66
+   ],
+   "y": 18
+  }
+ ],
+ "ladders": [
+  {
+   "id": 0,
+   "x": 149,
+   "y_range": [
+    64,
+    76
+   ],
+   "platform_ids": [
+    1,
+    0
+   ]
+  },
+  {
+   "id": 1,
+   "x": 121,
+   "y_range": [
+    48,
+    63
+   ],
+   "platform_ids": [
+    2,
+    1
+   ]
+  },
+  {
+   "id": 2,
+   "x": 134,
+   "y_range": [
+    14,
+    47
+   ],
+   "platform_ids": [
+    3,
+    2
+   ]
+  },
+  {
+   "id": 3,
+   "x": 157,
+   "y_range": [
+    22,
+    33
+   ],
+   "platform_ids": [
+    5,
+    4
+   ]
+  },
+  {
+   "id": 4,
+   "x": 61,
+   "y_range": [
+    62,
+    77
+   ],
+   "platform_ids": [
+    6,
+    0
+   ]
+  },
+  {
+   "id": 5,
+   "x": 72,
+   "y_range": [
+    48,
+    64
+   ],
+   "platform_ids": [
+    7,
+    6
+   ]
+  },
+  {
+   "id": 6,
+   "x": 67,
+   "y_range": [
+    33,
+    48
+   ],
+   "platform_ids": [
+    8,
+    7
+   ]
+  },
+  {
+   "id": 7,
+   "x": 96,
+   "y_range": [
+    22,
+    33
+   ],
+   "platform_ids": [
+    9,
+    8
+   ]
+  },
+  {
+   "id": 8,
+   "x": 60,
+   "y_range": [
+    18,
+    33
+   ],
+   "platform_ids": [
+    10,
+    8
+   ]
+  }
+ ],
+ "platform_links": [],
+ "jump_links": [],
+ "drop_links": [
+  {
+   "id": 0,
+   "from_platform": 3,
+   "from_x": 143,
+   "to_platform": 4,
+   "to_x": 144
+  },
+  {
+   "id": 1,
+   "from_platform": 5,
+   "from_x": 185,
+   "to_platform": 0,
+   "to_x": 188
+  },
+  {
+   "id": 2,
+   "from_platform": 9,
+   "from_x": 84,
+   "to_platform": 8,
+   "to_x": 84
+  },
+  {
+   "id": 3,
+   "from_platform": 10,
+   "from_x": 45,
+   "to_platform": 7,
+   "to_x": 45
+  },
+  {
+   "id": 4,
+   "from_platform": 7,
+   "from_x": 82,
+   "to_platform": 6,
+   "to_x": 83
+  },
+  {
+   "id": 5,
+   "from_platform": 6,
+   "from_x": 46,
+   "to_platform": 0,
+   "to_x": 45
+  }
+ ],
+ "station_points": [],
+ "coord_size": [
+  214,
+  99
+ ],
+ "saved_at": "2026-10-08 17:23:50"
+}

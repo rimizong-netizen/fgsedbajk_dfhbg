@@ -1,0 +1,22 @@
+{
+  "note": "eval/ 下的两张基准图原本是用户 F12 抓的真实截图（40 橙牌 / 151365[51.45%]）。2026-11-24 清理 C 盘时被误删，现已用 logs/ocr_pick_*.png 重建（内容 40 / 155301[52.78%]）。",
+  "rebuilt_from_logs": true,
+  "files": {
+    "ocr_lv.png": {
+      "size": [
+        88,
+        132
+      ],
+      "content": "40",
+      "source": "logs/ocr_pick_level_text.png"
+    },
+    "ocr_exp.png": {
+      "size": [
+        64,
+        340
+      ],
+      "content": "155301[52.78%]",
+      "source": "logs/ocr_pick_exp_text.png"
+    }
+  }
+}

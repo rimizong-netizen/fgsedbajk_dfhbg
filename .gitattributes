@@ -1,0 +1,8 @@
+# 统一换行，避免 clone 后 diff 全是 CRLF
+* text=auto eol=lf
+*.bat text eol=crlf
+*.cmd text eol=crlf
+*.png binary
+*.onnx binary
+*.exe binary
+*.zip binary

@@ -1,0 +1,22 @@
+.venv/
+__pycache__/
+*.pyc
+logs/
+frames/
+*.log
+dist/
+build/
+*.spec
+debug_minimap*.png
+debug_minimap*.jpg
+debug_frame*.png
+debug_frame*.jpg
+kingsman.exe
+*.exe
+# exe 回滚备份 (kingsman.exe.V054 这种: 不以 .exe 结尾, 不会被上面的 *.exe 匹配!)
+*.exe.V*
+*.exe.old
+# 仓库根目录的界面截图 (应该在 docs/ 里)
+/docs_ui_*.png
+# 配置备份
+*.trimmed_bak

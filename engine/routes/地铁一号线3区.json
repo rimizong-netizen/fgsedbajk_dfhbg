@@ -1,0 +1,468 @@
+{
+ "name": "地铁一号线3区",
+ "snap_dist": 10,
+ "walk_tol": 14,
+ "base_image": "地铁一号线3区_base.png",
+ "platforms": [
+  {
+   "id": 0,
+   "x_range": [
+    28,
+    212
+   ],
+   "y": 48
+  },
+  {
+   "id": 1,
+   "x_range": [
+    45,
+    77
+   ],
+   "y": 40
+  },
+  {
+   "id": 2,
+   "x_range": [
+    55,
+    94
+   ],
+   "y": 33
+  },
+  {
+   "id": 3,
+   "x_range": [
+    33,
+    66
+   ],
+   "y": 25
+  },
+  {
+   "id": 4,
+   "x_range": [
+    97,
+    120
+   ],
+   "y": 40
+  },
+  {
+   "id": 5,
+   "x_range": [
+    84,
+    127
+   ],
+   "y": 25
+  },
+  {
+   "id": 6,
+   "x_range": [
+    114,
+    151
+   ],
+   "y": 35
+  },
+  {
+   "id": 7,
+   "x_range": [
+    163,
+    199
+   ],
+   "y": 40
+  },
+  {
+   "id": 8,
+   "x_range": [
+    145,
+    189
+   ],
+   "y": 25
+  }
+ ],
+ "ladders": [
+  {
+   "id": 0,
+   "x": 70,
+   "y_range": [
+    40,
+    48
+   ],
+   "platform_ids": [
+    1,
+    0
+   ]
+  },
+  {
+   "id": 1,
+   "x": 64,
+   "y_range": [
+    26,
+    33
+   ],
+   "platform_ids": [
+    3,
+    2
+   ]
+  },
+  {
+   "id": 2,
+   "x": 56,
+   "y_range": [
+    33,
+    40
+   ],
+   "platform_ids": [
+    2,
+    1
+   ]
+  },
+  {
+   "id": 3,
+   "x": 90,
+   "y_range": [
+    26,
+    33
+   ],
+   "platform_ids": [
+    5,
+    2
+   ]
+  },
+  {
+   "id": 4,
+   "x": 115,
+   "y_range": [
+    25,
+    35
+   ],
+   "platform_ids": [
+    5,
+    6
+   ]
+  },
+  {
+   "id": 5,
+   "x": 145,
+   "y_range": [
+    35,
+    48
+   ],
+   "platform_ids": [
+    6,
+    0
+   ]
+  },
+  {
+   "id": 6,
+   "x": 163,
+   "y_range": [
+    25,
+    40
+   ],
+   "platform_ids": [
+    8,
+    7
+   ]
+  },
+  {
+   "id": 7,
+   "x": 181,
+   "y_range": [
+    40,
+    48
+   ],
+   "platform_ids": [
+    7,
+    0
+   ]
+  }
+ ],
+ "platform_links": [],
+ "jump_links": [
+  {
+   "id": 0,
+   "from_platform": 5,
+   "from_x": 84,
+   "to_platform": 2,
+   "to_x": 81
+  }
+ ],
+ "drop_links": [
+  {
+   "id": 0,
+   "from_platform": 3,
+   "from_x": 60,
+   "to_platform": 2,
+   "to_x": 60
+  },
+  {
+   "id": 1,
+   "from_platform": 7,
+   "from_x": 198,
+   "to_platform": 0,
+   "to_x": 198
+  },
+  {
+   "id": 2,
+   "from_platform": 8,
+   "from_x": 189,
+   "to_platform": 7,
+   "to_x": 190
+  },
+  {
+   "id": 3,
+   "from_platform": 4,
+   "from_x": 110,
+   "to_platform": 0,
+   "to_x": 110
+  }
+ ],
+ "portal_links": [],
+ "teleport_links": [],
+ "station_points": [],
+ "coord_size": [
+  244,
+  74
+ ],
+ "minimap_rect": [
+  6,
+  74,
+  244,
+  74
+ ],
+ "allow_implicit_down_jumps": false,
+ "match_threshold": 0.15,
+ "monster_color_corr_threshold": 0.55,
+ "attack_range_pixels": 250,
+ "attack_range_height_pixels": 70,
+ "minimap_rect_source": "manual",
+ "auto_sell": {
+  "enabled": false,
+  "interval_minutes": 60,
+  "sell_categories": {
+   "equip": true,
+   "consume": true,
+   "etc": true
+  },
+  "categories": {
+   "equip": {
+    "01002099": {
+     "keep": false,
+     "name": "锂矿诺曼头盔",
+     "template": "equip/01002099.png",
+     "req_level": "40",
+     "req_job": "战士"
+    },
+    "01002207": {
+     "keep": false,
+     "name": "红黑太阳帽",
+     "template": "equip/01002207.png",
+     "req_level": "50",
+     "req_job": "飞侠"
+    },
+    "01002211": {
+     "keep": false,
+     "name": "蓝贵族软帽",
+     "template": "equip/01002211.png",
+     "req_level": "50",
+     "req_job": "弓箭手"
+    },
+    "01002212": {
+     "keep": false,
+     "name": "红贵族软帽",
+     "template": "equip/01002212.png",
+     "req_level": "50",
+     "req_job": "弓箭手"
+    },
+    "01002215": {
+     "keep": false,
+     "name": "火黃金法冠",
+     "template": "equip/01002215.png",
+     "req_level": "50",
+     "req_job": "魔法师"
+    },
+    "01032008": {
+     "keep": false,
+     "name": "猫眼耳环",
+     "template": "equip/01032008.png",
+     "req_level": "35",
+     "req_job": "新手 战士 魔法师 弓箭手 飞侠 海盗"
+    },
+    "01040061": {
+     "keep": false,
+     "name": "绿暗影之服",
+     "template": "equip/01040061.png",
+     "req_level": "35",
+     "req_job": "飞侠"
+    },
+    "01040085": {
+     "keep": false,
+     "name": "紫金铠甲",
+     "template": "equip/01040085.png",
+     "req_level": "40",
+     "req_job": "战士"
+    },
+    "01060050": {
+     "keep": false,
+     "name": "蓝暗影之裤",
+     "template": "equip/01060050.png",
+     "req_level": "35",
+     "req_job": "飞侠"
+    },
+    "01060074": {
+     "keep": false,
+     "name": "白金裤",
+     "template": "equip/01060074.png",
+     "req_level": "40",
+     "req_job": "战士"
+    },
+    "01072141": {
+     "keep": false,
+     "name": "蓝黄金风",
+     "template": "equip/01072141.png",
+     "req_level": "50",
+     "req_job": "魔法师"
+    },
+    "01072303": {
+     "keep": false,
+     "name": "头目靴",
+     "template": "equip/01072303.png",
+     "req_level": "50",
+     "req_job": "海盗"
+    },
+    "01082066": {
+     "keep": false,
+     "name": "黄月手套",
+     "template": "equip/01082066.png",
+     "req_level": "50",
+     "req_job": "飞侠"
+    },
+    "01302013": {
+     "keep": false,
+     "name": "红色鞭子",
+     "template": "equip/01302013.png",
+     "req_level": "35",
+     "req_job": "新手 战士 魔法师 弓箭手 飞侠 海盗"
+    },
+    "01472032": {
+     "keep": false,
+     "name": "枫叶拳",
+     "template": "equip/01472032.png",
+     "req_level": "43",
+     "req_job": "飞侠"
+    }
+   },
+   "consume": {
+    "02000002": {
+     "keep": false,
+     "name": "白色药水",
+     "template": "consume/02000002.png",
+     "req_level": "0"
+    },
+    "02000003": {
+     "keep": false,
+     "name": "蓝色药水",
+     "template": "consume/02000003.png",
+     "req_level": "0"
+    },
+    "02000004": {
+     "keep": false,
+     "name": "特殊药水",
+     "template": "consume/02000004.png",
+     "req_level": "0"
+    },
+    "02040026": {
+     "keep": false,
+     "name": "头盔智力卷轴",
+     "template": "consume/02040026.png",
+     "req_level": "0"
+    },
+    "02040817": {
+     "keep": false,
+     "name": "手套魔法攻擊卷軸60%",
+     "template": "consume/02040817.png",
+     "req_level": "0"
+    },
+    "02330002": {
+     "keep": false,
+     "name": "铜头子弹",
+     "template": "consume/02330002.png",
+     "req_level": "50"
+    },
+    "02383008": {
+     "keep": false,
+     "name": "大幽灵卡片",
+     "template": "consume/02383008.png",
+     "req_level": "0"
+    }
+   },
+   "etc": {
+    "04000036": {
+     "keep": false,
+     "name": "奇妙的药",
+     "template": "etc/04000036.png",
+     "req_level": "0"
+    },
+    "04004004": {
+     "keep": false,
+     "name": "黑暗水晶母矿",
+     "template": "etc/04004004.png",
+     "req_level": "0"
+    },
+    "04006001": {
+     "keep": false,
+     "name": "召回石",
+     "template": "etc/04006001.png",
+     "req_level": "0"
+    },
+    "04007000": {
+     "keep": false,
+     "name": "魔法粉末(褐色)",
+     "template": "etc/04007000.png",
+     "req_level": "0"
+    },
+    "04007003": {
+     "keep": false,
+     "name": "魔法粉末(绿色)",
+     "template": "etc/04007003.png",
+     "req_level": "0"
+    },
+    "04007006": {
+     "keep": false,
+     "name": "魔法粉末(红色)",
+     "template": "etc/04007006.png",
+     "req_level": "0"
+    },
+    "04010001": {
+     "keep": false,
+     "name": "钢铁母矿",
+     "template": "etc/04010001.png",
+     "req_level": "0"
+    },
+    "04020000": {
+     "keep": false,
+     "name": "石榴石母矿",
+     "template": "etc/04020000.png",
+     "req_level": "0"
+    },
+    "04030012": {
+     "keep": false,
+     "name": "怪物卡",
+     "template": "etc/04030012.png",
+     "req_level": "0"
+    },
+    "04130007": {
+     "keep": false,
+     "name": "双手钝器制作辅助剂",
+     "template": "etc/04130007.png",
+     "req_level": "0"
+    },
+    "04130008": {
+     "keep": false,
+     "name": "枪制作辅助剂",
+     "template": "etc/04130008.png",
+     "req_level": "0"
+    }
+   }
+  }
+ },
+ "saved_at": "2026-12-04 04:41:54"
+}

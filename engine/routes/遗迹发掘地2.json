@@ -1,0 +1,34 @@
+{
+ "name": "遗迹发掘地2",
+ "snap_dist": 10,
+ "walk_tol": 14,
+ "base_image": "遗迹发掘地2_base.png",
+ "platforms": [
+  {
+   "id": 0,
+   "x_range": [
+    25,
+    106
+   ],
+   "y": 26
+  }
+ ],
+ "ladders": [],
+ "platform_links": [],
+ "jump_links": [],
+ "drop_links": [],
+ "portal_links": [],
+ "teleport_links": [],
+ "station_points": [],
+ "coord_size": [
+  130,
+  114
+ ],
+ "minimap_rect": [
+  6,
+  72,
+  130,
+  114
+ ],
+ "saved_at": "2026-10-17 05:45:15"
+}

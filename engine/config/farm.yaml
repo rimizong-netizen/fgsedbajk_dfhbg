@@ -1,0 +1,494 @@
+potion:
+  hp_threshold: 0.55
+  mp_threshold: 0.35
+  cooldown_ms: 1000
+  rearm_hp: 0.6
+  rearm_mp: 0.4
+  hp_retry_ms: 2000
+  mp_retry_ms: 1500
+  warmup_reads: 6
+macro:
+  attack_interval_ms: 300
+  attack_on_mob: true
+  attack_jitter: 0.1
+  jump_every_s:
+  - 30.0
+  - 60.0
+  walk_every_s:
+  - 25
+  - 60
+  walk_ms: 550
+  break_every_s:
+  - 180
+  - 420
+  break_s:
+  - 2.0
+  - 5.0
+safety:
+  gate_bad_frames: 8
+  gate_good_frames: 3
+  resume_delay_s:
+  - 0.15
+  - 0.4
+  min_fps: 10
+  stale_s: 0.6
+  max_ack_fail: 5
+vision:
+  ema_alpha: 0.6
+  update_ms: 10
+mob:
+  enabled: true
+  map: 遗迹发掘地3
+  lib_dir: C:/Users/Administrator/Desktop/kingsman/mob/shots/_frames
+  mimi_max_per_mob: 0
+  detect_conf: 0.6
+  use_per_mob_thresholds: false
+  use_map_thresholds: false
+  engine: mimi
+  scan_cpu_budget: 3.0
+  scan_hz: 15
+  mimi_threshold: 0.6
+  mimi_canny_lo: 60
+  mimi_canny_hi: 140
+  mimi_scales:
+  - 1.0
+  mimi_lib_scale: 1.0
+  mimi_shot_scale: 1.0
+  mimi_expand_max: 6
+  mimi_color_corr_min: 0.5
+  mimi_palette_min: 0.0
+  mimi_grad_min: 0.0
+  mimi_vote_min: 1
+  mimi_vote_r: 14.0
+  mimi_use_mask: true
+  mimi_match_metric: gray_ccoeff
+  mimi_min_tpl: 6
+  mimi_skip_bottom: 0.0
+  mimi_max_per_tpl: 4
+  mimi_scale: 0.3
+  cv_threads: 4
+  mimi_workers: 6
+  detect_range: full
+  engage_range: 420.0
+  engage_band_y: 120.0
+  stand_band_y: 80
+  range_explicit: true
+  close_threat_px: 130
+  route_first_attack: true
+  face_first_attack: false
+  face_turn_ms: 140
+  face_settle_ms: 90
+  stand_and_attack: true
+  combat_nav_hold_s: 0.8
+  target_lock_radius_px: 160
+  target_acquire_frames: 2
+  target_lost_frames: 8
+  target_unreachable_timeout_s: 3.0
+  target_unreachable_cooldown_s: 2.0
+  combat_vertical_chase_enabled: false
+  target_facing_dead_zone_px: 24
+  target_turn_guard_ms: 280
+  approach_step_ms: 100
+  approach_step_interval_s: 0.35
+  color_dist: 40
+  flip: true
+  turn_gap_s: 1.5
+  edge_min: 0.5
+  direction_lock_s: 0.6
+  reverse_max_distance: 40.0
+  reverse_hold_ms: 300.0
+  reverse_cooldown_s: 0.5
+  post_observe_s: 0.4
+  attack_min_mobs: 1
+  aoe_key: ''
+  aoe_min_mobs: 3
+  aoe_cooldown_s: 1.5
+  mimi_local_search: false
+  mimi_full_every: 4
+  mimi_local_pad: 60
+  mimi_scan_split: 1
+  mimi_stale_ms: 120
+  min_color_spread: 0
+  hpbar_assist: false
+  travel_skill_keys: ''
+  travel_skill_gap_s: 0.6
+  yolo_model: weights/best.onnx
+  yolo_conf: 0.31
+  yolo_unlabeled_min: 0.65
+  yolo_iou: 0.45
+  yolo_imgsz: 320
+  yolo_tiles: 2
+  hpbar_bgr:
+  - 71
+  - 204
+  - 64
+  hpbar_tol: 38
+  yolo_persist: 3
+  yolo_min_w: 40
+  yolo_max_w: 220
+  yolo_min_h: 20
+  yolo_max_h: 130
+  confirm_frames: 2
+player:
+  enabled: true
+  job: ''
+  name_template: vision/templates/player/name.png
+  conf: 0.75
+  offset_y: -60
+  bulb_template: vision/templates/player/bulb.png
+  dot_stuck_seconds: 3.0
+  dot_max_jump_px: 0
+  bulb_conf: 0.8
+  bulb_offset_x: 0
+  bulb_offset_y: 0
+  anchor_tol_px: 80
+  anchor_hz: 15
+  miss_max: 45
+  offset_x: 0.0
+patrol:
+  enabled: false
+  range:
+  - 0.3
+  - 0.7
+  turn_thres: 2
+  max_leg_s: 5.0
+  stuck_s: 0
+  jump_every_s:
+  - 3.0
+  - 6.0
+features:
+  potion: true
+  attack: true
+  jump: false
+  walk: true
+  rest: false
+  mob: true
+  pickup: true
+  travel: false
+  stand_farm: false
+  pet: true
+  buff: true
+pet:
+  enabled: true
+  key: '0'
+  hold_ms: 120
+  interval_s: 500.0
+  jitter_s: 5.0
+pickup:
+  mode: hold
+  tap_every_s:
+  - 0.1
+  - 0.25
+  release_on_monster: false
+minimap:
+  enabled: true
+  enforce: false
+  threshold: 0.8
+  template: vision/templates/minimap_gate.png
+reconnect:
+  enabled: true
+  template: vision/templates/disconnect.png
+  conf: 0.72
+  freeze_s: 4.0
+  check_gap_s: 2.0
+  downscale: 2
+  auto_login: true
+  pwd_delay_s: 3.0
+  login_enter: false
+  login_timeout_s: 90.0
+  record_login: false
+  connect_template: vision/templates/reconnect_connect.png
+  connect_thres: 0.8
+  connect_click:
+  - 1138
+  - 558
+  connect_tries: 3
+  login_input: auto
+  cursor_tol_px: 6
+  cursor_tries: 6
+  click_settle_s: 1.0
+  home_each_click: true
+  cursor_fix: false
+  channel_cols: 0
+  hp_back_min: 0.005
+  login_when_at_login: true
+  server_idx: 4
+  channel_idx: 15
+  char_idx: 1
+  server_key: right
+  channel_key: down
+  char_key: down
+  step_wait_s: 3.0
+  server_click:
+  - - 688
+    - 241
+  - - 846
+    - 241
+  - - 1004
+    - 241
+  - - 1162
+    - 241
+  - - 1320
+    - 241
+  - - 688
+    - 279
+  channel_click:
+  - - 786
+    - 550
+  - - 916
+    - 550
+  - - 1047
+    - 550
+  - - 1178
+    - 550
+  - - 786
+    - 593
+  - - 916
+    - 593
+  - - 1047
+    - 593
+  - - 1178
+    - 593
+  - - 786
+    - 637
+  - - 916
+    - 637
+  - - 1047
+    - 637
+  - - 1178
+    - 637
+  - - 786
+    - 680
+  - - 916
+    - 680
+  - - 1047
+    - 680
+  - - 1178
+    - 680
+  - - 786
+    - 724
+  - - 916
+    - 724
+  - - 1047
+    - 724
+  - - 1178
+    - 724
+  channel_confirm_click:
+  - 1182
+  - 469
+  server_confirm_click:
+  - 0
+  - 0
+  char_click:
+  - - 815
+    - 615
+  - - 980
+    - 615
+  - - 1165
+    - 615
+  char_confirm_click:
+  - 1434
+  - 388
+route_point:
+  enabled: true
+  hsv_lo:
+  - 20
+  - 170
+  - 200
+  hsv_hi:
+  - 38
+  - 255
+  - 255
+  min_area: 1
+  max_area: 400
+  confirm_frames: 1
+  tol_px: 16
+route:
+  enabled: true
+  file: 地铁一号线3区
+  snap_dist: 10
+  portal_key: up
+  teleport_key: teleport
+  walk_tol: 14
+  station_order: auto
+  patrol_order: id
+  burst_ms: 100
+  jump_hold_ms: 320
+  air_ms: 520
+  air_grace_s: 0.5
+  tol_px: 5
+  step_timeout_s: 3.0
+  max_retries: 2
+  max_edge_fails: 3
+  monster_clear: true
+  clear_wait_s: 3.0
+  transition_suppress_px: 40
+  hit_retry_suppress_s: 0.9
+  use_route_attack_range: true
+  use_route_minimap_rect: true
+  penalty_cost: 400
+  hit_recent_s: 1.5
+  hit_settle_s: 0.2
+  stuck_jump: true
+  debug: false
+  debug_img: false
+  auto_map: true
+autosell:
+  enabled: false
+  interval_minutes: 60
+  keep: []
+  item_threshold: 0.9
+  button_threshold: 0.9
+  shop_sub:
+  - shop
+task:
+  enabled: false
+  bring_window_front: false
+  dialog_threshold: 0.5
+  button_threshold: 0.9
+  npc_threshold: 0.82
+  click_cd_s: 0.6
+  rules:
+  - tpl:
+    - buttons
+    - 确定
+    thr: 0.9
+  - tpl:
+    - buttons
+    - 结束对话
+    thr: 0.9
+  - tpl:
+    - buttons
+    - 下一页
+    thr: 0.9
+safety_watch:
+  enabled: true
+  threshold: 0.95
+  downscale: 2
+buff:
+  hold_ms: 1000
+  slots:
+  - key: '9'
+    interval_s: 300.0
+  - key: ''
+    interval_s: 120.0
+  - key: ''
+    interval_s: 180.0
+  - key: ''
+    interval_s: 240.0
+  - key: ''
+    interval_s: 300.0
+  keys: []
+  cooldown: []
+  default_cooldown: 60
+  enabled: true
+watchdog:
+  enable: true
+  range: 10
+  timeout: 6
+observer:
+  hp_bar_above_px: 16
+  hp_bar_height_px: 6
+  hp_bar_x_pad_px: 4
+  hp_bar_min_sat: 90
+  hp_bar_min_val: 110
+  hp_bar_min_fill_ratio: 0.45
+  death_confirm_frames: 6
+  damage_above_px: 70
+  damage_min_val: 235
+  damage_min_pixel_ratio: 0.006
+  damage_hold_sec: 0.6
+  damage_x_pad_px: 140
+nav:
+  mode: graph
+  search_range: 10
+  rescue_range: 40
+input:
+  backend: kmbox
+  note: 双机+KMBox 用 kmbox; 游戏在本机可改 auto(优先 Interception, <1ms)
+supervisor:
+  auto_restart: false
+  max_attempts: 3
+  window_s: 1800
+  delays:
+  - 5
+  - 15
+  - 30
+  stable_s: 300
+stats:
+  enabled: true
+  level: 40
+  meso_per_pickup: 100.0
+  hp_pot_price: 300
+  mp_pot_price: 250
+ui:
+  overlay:
+    box_th: 2
+    range_th: 2
+    range_th_hot: 3
+    roi_th: 1
+    line_th: 2
+    marker_th: 2
+    font: 0.55
+    font_roi: 0.5
+    font_hud: 0.75
+  preview_fps_farm: 25
+lkvm:
+  auto_discover: true
+  name: LocalKVM_Frame_v1
+  listen: 0.0.0.0:443
+  capture_fps: 60
+um_bridge:
+  enabled: true
+  listen: 0.0.0.0:24910
+  dry: false
+  resync_on_start: true
+  panel_box:
+  - 0
+  - 0
+  - 1920
+  - 1080
+  screen:
+  - 1920
+  - 1080
+  panel_fit: stretch
+  auto_confirm_enabled: true
+  confirm_templates:
+  - assets/confirm/confirm_normal.png
+  - assets/confirm/confirm_hover.png
+  confirm_threshold: 0.82
+  confirm_roi:
+  - 560
+  - 520
+  - 800
+  - 460
+  confirm_timeout_ms: 2200
+  confirm_max_retries: 2
+  confirm_poll_ms: 60
+  confirm_min_hits: 2
+lie:
+  enabled: false
+  model: assets/minigame/shapes_yolo11s.onnx
+  imgsz:
+  - 512
+  - 768
+  conf: 0.35
+  iou: 0.45
+  max_det: 8
+  target_class: 0
+  aim_mode: center
+  aim_offset:
+  - 0
+  - 0
+  poll_ms: 40
+  deadband_px: 3
+  click_enabled: false
+  phase_templates:
+  - assets/lie/lieDetector__gameEffect__start__0.png
+  - assets/lie/lieDetector__gameEffect__ready__2.png
+  phase_threshold: 0.8
+  phase_roi:
+  - 0
+  - 0
+  - 0
+  - 0
