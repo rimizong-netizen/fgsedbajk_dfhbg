@@ -59,6 +59,7 @@ class ShapesStateMachine:
         self.confirm_fn = None          # () -> bool  结算确认（内部自带超时/复检）
         self.home_fn = None             # () -> bool  撞角归零（默认走 pointer.resync）
         self.trigger = None             # farm.minigame.trigger.TriggerDetector
+        self.on_state = None            # (old, new) -> None  状态切换通知（UI/视觉层用）
 
         self.state = IDLE
         self.stats = {"trigger": 0, "tracked": 0, "moved": 0, "homes": 0,
@@ -77,7 +78,7 @@ class ShapesStateMachine:
     # ------------------------------------------------------------ 装配
     def bind(self, *, frame_fn=None, detect_fn=None, pointer=None,
              host_pause=None, host_resume=None, confirm_fn=None,
-             home_fn=None, trigger=None):
+             home_fn=None, trigger=None, on_state=None):
         if frame_fn is not None:
             self.frame_fn = frame_fn
         if detect_fn is not None:
@@ -94,6 +95,8 @@ class ShapesStateMachine:
             self.home_fn = home_fn
         if trigger is not None:
             self.trigger = trigger
+        if on_state is not None:
+            self.on_state = on_state
         return self
 
     # ------------------------------------------------------------ 状态迁移
@@ -102,6 +105,12 @@ class ShapesStateMachine:
             return
         old, self.state, self._t_state = self.state, state, self.now()
         self.log(f"[lie] {old} -> {state}" + (f"（{why}）" if why else ""))
+        try:
+            if self.on_state is not None:
+                self.on_state(old, state)
+        except Exception as e:                      # noqa: BLE001
+            self.stats["errors"] += 1
+            self.log(f"[lie] ⚠ on_state 回调异常: {e!r}")
 
         if state == PREPARE:
             self._t_takeover = self.now()

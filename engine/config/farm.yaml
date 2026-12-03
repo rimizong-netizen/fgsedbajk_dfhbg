@@ -470,9 +470,9 @@ lie:
   enabled: false
   model: assets/minigame/shapes_yolo11s.onnx
   imgsz:
-  - 512
-  - 768
-  conf: 0.35
+  - 256
+  - 384
+  conf: 0.45
   iou: 0.45
   max_det: 8
   target_class: 0
@@ -511,3 +511,24 @@ lie:
   max_takeover_sec: 45.0
   track_hz: 30
   auto_start_monitor: true
+  providers:
+  - dml
+  - cuda
+  - cpu
+  warmup: 3
+  roi_lock: true
+  roi_pad: 20
+  panel_roi:
+  - 0
+  - 0
+  - 0
+  - 0
+  max_jump_px: 220
+  lost_ttl_ms: 180
+  iou_penalty: 0.65
+  smooth_slow: 0.55
+  smooth_fast: 0.1
+  speed_split_px_s: 900
+  imgsz_native:
+  - 512
+  - 768

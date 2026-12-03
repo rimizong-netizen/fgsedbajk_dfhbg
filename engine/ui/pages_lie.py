@@ -156,13 +156,17 @@ class LiePageMixin:
         if ptr is None:
             self._lie_log("⚠ 拿不到 KMBOX（挂机没启动 / 盒子没连上）")
             return
-        from farm.minigame.shapes import LieEngine
+        from farm.minigame.detector import ShapesDetector
+        from farm.minigame.tracker import ShapeTracker
         from farm.minigame.trigger import TriggerDetector
         from farm.minigame.shapes_flow import ShapesStateMachine
-        eng = LieEngine(cfg, log=self._lie_log)
-        if eng.model.sess is None:
+        det = ShapesDetector(cfg, log=self._lie_log)
+        if det.sess is None:
             self._lie_log("⚠ 模型没加载成功（检查 lie.model）")
             return
+        trk = ShapeTracker(cfg, log=self._lie_log)
+        self._det = det
+        self._trk = trk
 
         cap = getattr(getattr(self, "session", None), "cap", None)
         last_seq = {"n": 0}
@@ -177,10 +181,14 @@ class LiePageMixin:
             return fr
 
         def _detect(fr):
-            dets = eng.model.detect(fr)
-            for d in dets:
-                d["true"] = True                   # 单类别模型：检出即真图形
-            return dets
+            # 识别 → 追踪（防切错/外推/平滑）→ 交回状态机一个目标
+            dets = det.detect(fr)
+            r = trk.update(dets)
+            if r.get("out"):
+                x, y = r["out"]
+                return [{"cx": x, "cy": y, "conf": 1.0, "true": True,
+                         "state": r.get("state")}]
+            return []
 
         def _confirm():
             try:
@@ -197,7 +205,17 @@ class LiePageMixin:
                 return False
 
         sm = ShapesStateMachine(cfg, log=self._lie_log)
+        def _on_state(old_st, new_st):
+            if new_st in ("PREPARE", "IDLE"):
+                det.reset_roi()                     # 下一局重新锁 panel ROI
+            if new_st in ("RECOVER", "IDLE"):
+                trk.reset()                         # 清轨迹/速度/锁定
+            if new_st == "TRACKING":
+                self._lie_log(f"[lie] 视觉层: provider={det.provider_used} "
+                              f"预热{det.warm_ms:.0f}ms 轨迹={trk.stats}")
+
         sm.bind(frame_fn=_frame, detect_fn=_detect, pointer=ptr,
+                on_state=_on_state,
                 trigger=TriggerDetector(cfg, log=self._lie_log),
                 host_pause=self._lie_host_pause,
                 host_resume=self._lie_host_resume,
@@ -367,7 +385,10 @@ class LiePageMixin:
             self.lbl_lie_stat.config(text=(
                 f"状态 {sm.state}   触发 {st['trigger']}   跟随 {st['moved']} 条"
                 f"   撞角 {st['homes']}   确认 {st['confirm_ok']}"
-                f"   恢复 {st['recover']}   超时 {st['timeouts']}   错误 {st['errors']}"))
+                f"   恢复 {st['recover']}   超时 {st['timeouts']}   错误 {st['errors']}"
+                f"\n视觉 provider={getattr(getattr(self, '_det', None), 'provider_used', '')}"
+                f" ROI={getattr(getattr(self, '_det', None), 'roi', None)}"
+                f" 轨迹={getattr(getattr(self, '_trk', None), 'stats', {})}"))
             self.lbl_lie.config(text=f"监控中（{sm.state}）")
         except Exception:                          # noqa: BLE001
             pass
