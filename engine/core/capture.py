@@ -131,6 +131,13 @@ class CaptureThread:
             self._shm_min_fps = float(self._shm_cfg.get("min_capture_fps", 30) or 0)
         except Exception:                          # noqa: BLE001
             self._shm_min_fps = 30.0
+        # 静帧自动重开：默认 0 = 关闭。>0 = "画面完全不变超过这么多秒"才重开。
+        try:
+            self._static_reopen_s = float(
+                (yaml.safe_load(open(cfg_path, encoding="utf-8")) or {})
+                .get("capture", {}).get("static_reopen_s", 0) or 0)
+        except Exception:                          # noqa: BLE001
+            self._static_reopen_s = 0.0
         self._boost_prio = True
         self._prof_on = str(os.environ.get("KINGSMAN_CAP_PROF", "")).strip() in (
             "1", "true", "yes")
@@ -266,7 +273,17 @@ class CaptureThread:
                 pass
             try:
                 # USB 采集卡默认在驱动里排好几帧 -> 延迟大、节拍抖
-                cap.set(cv2.CAP_PROP_BUFFERSIZE, 1)
+                if cap.set(cv2.CAP_PROP_BUFFERSIZE, 1):
+                    self._buffersize_set = 1
+                elif not getattr(self, "_bufwarned", False):
+                    self._bufwarned = True
+                    print("[capture] 驱动不支持 CAP_PROP_BUFFERSIZE -> 依赖"
+                          " read 阻塞 + 帧龄检查(实测帧龄 <5ms，无积压)")
+                try:
+                    self._cap_fps_reported = float(
+                        cap.get(cv2.CAP_PROP_FPS) or 0.0)
+                except Exception:                  # noqa: BLE001
+                    self._cap_fps_reported = 0.0
             except Exception:                      # noqa: BLE001
                 pass
             cap.set(cv2.CAP_PROP_FOURCC, cv2.VideoWriter_fourcc(*"MJPG"))
@@ -390,10 +407,13 @@ class CaptureThread:
                     if self.state != "ok":
                         self._set_state("ok", "采集正常")
                 self._last_smp = _smp
-                if self._same_n >= 90:          # ~1.5s 完全没变
+                _srs = float(getattr(self, "_static_reopen_s", 0.0) or 0.0)
+                _need = int(max(1, _srs * 30)) if _srs > 0 else 10 ** 9
+                if self._same_n >= _need:
                     self._same_n = 0
                     if self._freeze_reopen_ok():
-                        print(f"[capture] 画面连续 {90} 帧完全没变 -> 重开采集设备…")
+                        print(f"[capture] 画面已连续 {_need} 帧不变"
+                              f"(>={_srs:.0f}s) -> 重开采集设备…")
                         self._reopens += 1
                         if self._open():
                             print("[capture] 设备已重开, 继续推流")
@@ -585,7 +605,14 @@ class CaptureThread:
                               else (self._shm_fail or "未开启"))),
                 "shm_frames": (self._shm.published
                                if self._shm is not None else 0),
-                "prof": dict(getattr(self, "_prof", {}))}
+                "prof": dict(getattr(self, "_prof", {})),
+                # ---- 采集契约（零拷贝 / 限速 / 帧龄）----
+                "age_ms": round(self.age_ms(), 1),
+                "fps_want": dict(getattr(self, "_fps_want", {}) or {}),
+                "eff_fps": self._effective_fps(),
+                "shm_on": bool(getattr(self, "_shm_on", False)),
+                "backend_fps": round(float(getattr(self, "_cap_fps_reported", 0.0) or 0.0), 1),
+                "buffersize": getattr(self, "_buffersize_set", 0)}
 
     def set_fps(self, fps: float, consumer: str = "default") -> None:
         """运行期改目标帧率 (None/0 = 不限速)。
@@ -610,9 +637,41 @@ class CaptureThread:
         return base
 
     def latest(self):
-        """-> (frame|None, seq, t_seq)  非阻塞"""
+        """-> (frame|None, seq, t_seq)  非阻塞
+
+        零拷贝契约：返回的是采集线程内部同一份 ndarray 的**引用**（不复制）。
+        调用方只读；需要改写或长期持有请用 latest_copy()。
+        """
         with self._lock:
             return self._frame, self._seq, self._t_seq
+
+    def latest_copy(self):
+        """显式拷贝版（要长时间持有 / 要改帧时用）"""
+        with self._lock:
+            f, seq, t = self._frame, self._seq, self._t_seq
+        return (None if f is None else f.copy()), seq, t
+
+    def age_ms(self) -> float:
+        """最新帧的年龄（毫秒）：越大说明消费方越落后"""
+        with self._lock:
+            t = self._t_seq
+        if not t:
+            return 999999.0
+        return max(0.0, (time.monotonic() - t) * 1000.0)
+
+    def wait_new(self, last_seq: int, timeout_ms: float = 50.0):
+        """等到比 last_seq 更新的帧；超时返回当前帧
+
+        -> (frame|None, seq, t_seq)
+        视觉主循环用它：既不重复推理同一帧，也不空转烧 CPU。
+        """
+        t_end = time.monotonic() + max(0.0, float(timeout_ms)) / 1000.0
+        while True:
+            with self._lock:
+                f, seq, t = self._frame, self._seq, self._t_seq
+            if seq != last_seq or time.monotonic() >= t_end:
+                return f, seq, t
+            time.sleep(0.002)
 
     def _boost_thread(self) -> None:
         """采集线程提优先级：识别线程吃满 CPU 时避免采集被饿死"""
