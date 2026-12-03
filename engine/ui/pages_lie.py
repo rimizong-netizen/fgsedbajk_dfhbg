@@ -38,6 +38,10 @@ class LiePageMixin:
                    width=90).pack(side="left", padx=(8, 0))
         PillButton(row, "\U0001F50D  检测一帧", command=self._lie_probe,
                    kind="ghost", width=120).pack(side="left", padx=(8, 0))
+        PillButton(row, "\U0001F441  开始监视", command=self._mon_start,
+                   kind="ghost", width=120).pack(side="left", padx=(8, 0))
+        PillButton(row, "\u25A0  停止监视", command=self._mon_stop,
+                   kind="ghost", width=110).pack(side="left", padx=(8, 0))
         self.lbl_lie = tk.Label(row, text="未启动", bg=T.BG_CARD, fg=T.TEXT_MUTED,
                                 font=T.F_SM)
         self.lbl_lie.pack(side="left", padx=(12, 0))
@@ -66,6 +70,11 @@ class LiePageMixin:
         self.lbl_lie_stat = tk.Label(c2.body, text="—", justify="left", anchor="w",
                                      bg=T.BG_CARD, fg=T.TEXT_DIM, font=("Consolas", 9))
         self.lbl_lie_stat.pack(fill="x")
+
+        c_mon = Card(wrap, "共享内存画面（LKVM · LocalKVM_Frame_v1）", pad=12)
+        c_mon.pack(fill="both", expand=False, pady=(10, 0))
+        from ui.lkvm_monitor import LkvmMonitorPanel
+        self.mon = LkvmMonitorPanel(c_mon.body, log=self._lie_log)
 
         c3 = Card(wrap, "日志", pad=12)
         c3.pack(fill="both", expand=True, pady=(10, 0))
@@ -230,6 +239,31 @@ class LiePageMixin:
             pass
         self.lbl_lie.config(text="已停止")
         self._lie_log("已停止")
+
+    # ------------------------------------------------------------ 共享内存监视
+    def _mon_start(self):
+        mon = getattr(self, "mon", None)
+        if mon is None:
+            return
+        if mon.start():
+            self._mon_tick()
+            self.lbl_lie.config(text="监视中")
+
+    def _mon_stop(self):
+        mon = getattr(self, "mon", None)
+        if mon is not None:
+            mon.stop()
+
+    def _mon_tick(self):
+        mon = getattr(self, "mon", None)
+        if mon is None:
+            return
+        mon.tick()
+        if mon.running():
+            try:
+                self.root.after(33, self._mon_tick)      # ~30Hz
+            except Exception:                            # noqa: BLE001
+                pass
 
     def _lie_probe(self):
         """只用一帧做检测并打印结果，不动鼠标"""
