@@ -296,13 +296,46 @@ class LiePageMixin:
         self._det = det
         self._trk = trk
 
+        # ---- 采集源解析：挂机会话 -> 预览采集 -> 自建（否则会一直"没有采集帧"）----
         cap = getattr(getattr(self, "session", None), "cap", None)
+        src = "挂机会话"
+        if not getattr(cap, "state", None) or cap.status().get("state") in ("idle", "dead"):
+            cap = None
+        if cap is None:
+            cap = getattr(self, "preview_cap", None)
+            src = "预览采集"
+            if cap is not None:
+                try:
+                    if not cap.acquire("lie"):
+                        cap = None
+                except Exception:                   # noqa: BLE001
+                    cap = None
+        if cap is None:
+            try:
+                from core.capture import CaptureThread
+                cap = CaptureThread(os.path.join(ROOT, "config", "device.yaml"))
+                if cap.acquire("lie"):
+                    self._lie_cap = cap
+                    src = "自建采集"
+                else:
+                    cap = None
+            except Exception as e:                  # noqa: BLE001
+                self._lie_log(f"[lie] 自建采集失败: {e!r}")
+                cap = None
+        if cap is None:
+            self._lie_log("⚠ 没有可用采集源（挂机没启动、也没开预览/接收端）→ 无法触发")
+            return
+        self._lie_log(f"[lie] 采集源：{src}  state={cap.status().get('state')} "
+                      f"fps={cap.status().get('fps')}")
         last_seq = {"n": 0}
 
         def _frame():
             if cap is None:
                 return None
-            fr, seq, _t = cap.wait_new(last_seq["n"], timeout_ms=30)   # 零拷贝
+            try:
+                fr, seq, _t = cap.wait_new(last_seq["n"], timeout_ms=30)   # 零拷贝
+            except AttributeError:
+                fr, seq, _t = cap.latest()
             if seq == last_seq["n"]:
                 return None
             last_seq["n"] = seq
@@ -568,24 +601,28 @@ class LiePageMixin:
                 pass
 
     def _lie_probe(self):
-        """只用一帧做检测并打印结果，不动鼠标"""
+        """检测一帧并打印结果，不动鼠标（复用已加载的 detector，不重复载模型）"""
         cfg = self._lie_cfg()
         cfg["conf"] = float(self.var_lie_conf.get() or 0.35)
-        from farm.minigame.shapes import LieEngine, pick_aim
-        eng = LieEngine(cfg, log=self._lie_log)
+        det = getattr(self, "_det", None)
+        if det is None or det.sess is None:
+            from farm.minigame.detector import ShapesDetector
+            det = self._det = ShapesDetector(cfg, log=self._lie_log)
         fr = self._lie_frame()
         if fr is None:
-            self._lie_log("⚠ 没有采集帧")
+            self._lie_log("⚠ 没有采集帧（先启动挂机或点「开始监视」所在采集）")
             return
-        dets = eng.model.detect(fr)
-        ph = eng.phase.score(fr)
+        dets = det.detect(fr)
+        # 触发模板也给一下分，方便排查"为什么没触发"
+        trig = getattr(self, "_trig", None)
+        tscore, tname = (trig.score(fr) if trig is not None else (0.0, ""))
         if not dets:
-            self._lie_log(f"本帧无目标（阶段分 {ph:.3f}）")
+            self._lie_log(f"本帧无目标；触发分 {tscore:.2f}（{tname or '无模板命中'}）")
             return
         d = max(dets, key=lambda x: x["conf"])
-        ax, ay = pick_aim(d, eng.aim_mode, eng.aim_offset)
+        ax, ay = d["cx"], d["cy"]
         self._lie_log(f"目标 conf={d['conf']:.3f} 框=({d['x']},{d['y']},{d['w']},{d['h']}) "
-                      f"瞄准点=({ax},{ay}) 阶段分={ph:.3f} 检出={len(dets)}")
+                      f"中心=({ax},{ay}) 触发分={tscore:.2f}（{tname or '-'}）检出={len(dets)}")
 
     # ------------------------------------------------------------ 周期刷新
     def _lie_tick(self):

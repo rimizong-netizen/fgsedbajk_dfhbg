@@ -493,6 +493,10 @@ lie:
   - 0
   - 0
   trigger_templates:
+  - assets/trigger/tm_live_title.png
+  - assets/trigger/tm_live_head3s.png
+  - assets/trigger/tm_live_thumbs.png
+  - assets/trigger/tm_live_movehint.png
   - assets/trigger/tm_countdown_1_raw.png
   - assets/trigger/tm_countdown_2_raw.png
   - assets/trigger/tm_countdown_3_raw.png
