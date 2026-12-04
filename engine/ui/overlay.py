@@ -1,0 +1,41 @@
+"""画面标注绘制（预览用，不影响算法）
+
+  · 真目标框：绿色
+  · 假目标候选框（未选中的候选）：青色
+  · 锁定目标：黄点 + 十字
+  · 开关：show_boxes（全部识别框） / show_false（假目标候选框）
+"""
+import cv2
+
+GREEN = (90, 220, 90)
+CYAN = (230, 220, 60)
+YELLOW = (40, 210, 240)
+
+
+def draw_boxes(frame, dets, target=None, *, show_boxes=True, show_false=True):
+    """在 frame 副本上画框；返回新帧（不修改入参）"""
+    if frame is None:
+        return None
+    out = frame.copy()
+    if show_boxes and dets:
+        for d in dets:
+            kind = d.get("kind", "true_shape")
+            if kind == "false_shape":
+                if not show_false:
+                    continue
+                color, tag, thick = CYAN, "fake", 1
+            elif kind == "game_panel":
+                color, tag, thick = (150, 150, 150), "panel", 1
+            else:
+                color, tag, thick = GREEN, "true", 2
+            x, y, w, h = int(d["x"]), int(d["y"]), int(d["w"]), int(d["h"])
+            cv2.rectangle(out, (x, y), (x + w, y + h), color, thick)
+            conf = float(d.get("conf") or 0.0)
+            cv2.putText(out, f"{tag} {conf:.2f}", (x + 2, max(12, y - 4)),
+                        cv2.FONT_HERSHEY_SIMPLEX, 0.42, color, 1, cv2.LINE_AA)
+    if target is not None:
+        tx, ty = int(target[0]), int(target[1])
+        cv2.circle(out, (tx, ty), 5, YELLOW, -1)
+        cv2.line(out, (tx - 12, ty), (tx + 12, ty), YELLOW, 1)
+        cv2.line(out, (tx, ty - 12), (tx, ty + 12), YELLOW, 1)
+    return out

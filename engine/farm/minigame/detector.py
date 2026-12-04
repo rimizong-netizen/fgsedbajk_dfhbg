@@ -105,7 +105,24 @@ class ShapesDetector:
         try:
             so = ort.SessionOptions()
             so.intra_op_num_threads = max(1, min(4, (os.cpu_count() or 4) // 2))
-            self.sess = ort.InferenceSession(self.model_path, so, providers=providers)
+            dev_id = int(self.cfg.get("device_id") or 0)
+            want_dml = bool(providers) and providers[0] == "DmlExecutionProvider"
+            made = None
+            if want_dml and dev_id:
+                try:
+                    made = ort.InferenceSession(
+                        self.model_path, so, providers=providers,
+                        provider_options=[{"device_id": dev_id}]
+                        + [{} for _ in providers[1:]])
+                    if "Dml" not in made.get_providers()[0]:
+                        made = None            # 被静默降级 -> 走默认设备
+                        self.log(f"[det] ⚠ DML device_id={dev_id} 被降级，改用默认设备")
+                except Exception as e:         # noqa: BLE001
+                    self.log(f"[det] ⚠ DML device_id={dev_id} 建会话失败: {e!r}")
+                    made = None
+            if made is None:
+                made = ort.InferenceSession(self.model_path, so, providers=providers)
+            self.sess = made
             self.provider_used = self.sess.get_providers()[0]
             meta = self.sess.get_modelmeta().custom_metadata_map or {}
             nm = meta.get("names") or {}

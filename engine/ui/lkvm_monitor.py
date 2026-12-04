@@ -38,6 +38,7 @@ class LkvmMonitorPanel:
                       "size": (0, 0), "fmt": "", "age_ms": 0.0}
         self._t0 = 0.0
         self._last_seq = 0
+        self.overlay_fn = None       # (frame)->frame 预览标注（可选）
         self._surface = None
         self._photo = None
         self._tk_img = None
@@ -187,6 +188,12 @@ class LkvmMonitorPanel:
             st = dict(self.stats)
         if item is not None:
             fr, w, h = item
+            if self.overlay_fn is not None:
+                try:
+                    fr = self.overlay_fn(fr)
+                    h, w = fr.shape[:2]
+                except Exception:                  # noqa: BLE001
+                    pass
             self._blit(fr, w, h)
         self.lbl.config(text=(
             f"共享内存 {self.shm_name}  {st['size'][0]}x{st['size'][1]}  "
