@@ -7,9 +7,10 @@
 """
 import cv2
 
-GREEN = (90, 220, 90)
-CYAN = (230, 220, 60)
-YELLOW = (40, 210, 240)
+RED = (40, 40, 230)        # 真目标：红框
+GREEN = (60, 200, 60)      # 假目标候选：绿框
+GREY = (150, 150, 150)     # 弹窗框
+YELLOW = (40, 210, 240)    # 锁定点
 
 
 def draw_boxes(frame, dets, target=None, *, show_boxes=True, show_false=True):
@@ -23,11 +24,11 @@ def draw_boxes(frame, dets, target=None, *, show_boxes=True, show_false=True):
             if kind == "false_shape":
                 if not show_false:
                     continue
-                color, tag, thick = CYAN, "fake", 1
+                color, tag, thick = GREEN, "fake", 2       # 假目标 = 绿色
             elif kind == "game_panel":
-                color, tag, thick = (150, 150, 150), "panel", 1
+                color, tag, thick = GREY, "panel", 1
             else:
-                color, tag, thick = GREEN, "true", 2
+                color, tag, thick = RED, "true", 2         # 真目标 = 红色
             x, y, w, h = int(d["x"]), int(d["y"]), int(d["w"]), int(d["h"])
             cv2.rectangle(out, (x, y), (x + w, y + h), color, thick)
             conf = float(d.get("conf") or 0.0)

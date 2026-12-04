@@ -71,23 +71,22 @@ class LiePageMixin:
         c1.grid(row=0, column=0, sticky="ew")
         row = tk.Frame(c1.body, bg=T.BG_CARD)
         row.pack(fill="x")
-        self.btn_lie = PillButton(row, "\u25B6  开始过测谎", command=self._lie_start,
-                                  width=132)
+        self.btn_lie = PillButton(row, "\U0001F441  开始自动监控", command=self._mon_start,
+                                  width=150)
         self.btn_lie.pack(side="left")
-        PillButton(row, "\u25A0  停止", command=self._lie_stop, kind="ghost",
+        PillButton(row, "\u25A0  停止", command=self._mon_stop, kind="ghost",
                    width=86).pack(side="left", padx=(8, 0))
+        PillButton(row, "\U0001F50D  检测一帧", command=self._lie_probe,
+                   kind="ghost", width=120).pack(side="left", padx=(8, 0))
         self.lbl_lie = tk.Label(row, text="未启动", bg=T.BG_CARD, fg=T.TEXT_MUTED,
                                 font=T.F_SM)
         self.lbl_lie.pack(side="left", padx=(10, 0))
 
-        row1b = tk.Frame(c1.body, bg=T.BG_CARD)
-        row1b.pack(fill="x", pady=(8, 0))
-        PillButton(row1b, "\U0001F50D  检测一帧", command=self._lie_probe,
-                   kind="ghost", width=126).pack(side="left")
-        PillButton(row1b, "\U0001F441  开始监视", command=self._mon_start,
-                   kind="ghost", width=122).pack(side="left", padx=(8, 0))
-        PillButton(row1b, "\u25A0  停止监视", command=self._mon_stop,
-                   kind="ghost", width=116).pack(side="left", padx=(8, 0))
+        hint = tk.Label(c1.body, text="点「开始自动监控」即全自动：等弹窗 → 让渡算力 → "
+                                      "YOLO 跟随 → 自动点确认 → 恢复挂机 → 继续监控",
+                        bg=T.BG_CARD, fg=T.TEXT_MUTED, font=T.F_SM, anchor="w",
+                        justify="left", wraplength=440)
+        hint.pack(fill="x", pady=(8, 0))
 
         # 参数行（紧凑两列）
         row2 = tk.Frame(c1.body, bg=T.BG_CARD)
@@ -157,7 +156,7 @@ class LiePageMixin:
         _ann_row("显示识别框", "仅控制画面预览，不影响算法", self.var_show_boxes)
         sep = tk.Frame(c_ann.body, bg="#22282f", height=1)
         sep.pack(fill="x", pady=4)
-        _ann_row("显示假目标候选框", "未选中的候选框（青色）", self.var_show_false)
+        _ann_row("显示假目标候选框", "未选中的候选框（绿色）", self.var_show_false)
 
         # ================= 左4：状态 =================
         c2 = Card(left, "状态", pad=12)
@@ -171,12 +170,12 @@ class LiePageMixin:
         # ================= 左5：使用提示 =================
         c_tip = Card(left, "\U0001F4A1 使用提示", pad=12)
         c_tip.grid(row=4, column=0, sticky="ew", pady=(10, 0))
-        tips = ("1. 点「开始过测谎」→ 进入 IDLE 低频监控（8Hz）\n"
-                "2. 弹窗出现连续 2 帧命中 → PREPARE 让渡算力（挂机键鼠暂停、放键）\n"
-                "3. 首次检出目标 → TRACKING：先撞角一次，再按追踪点跟随\n"
-                "4. 结算 → CONFIRM 自动点【确认】（≤2.5s），随后 RECOVER 恢复挂机\n"
-                "5. 45s 硬超时 / 任何异常都会强制 RECOVER，不会卡住挂机\n"
-                "6. 「开始监视」只看共享内存画面；两个标注开关只影响预览")
+        tips = ("1. 点「开始自动监控」→ 共享内存画面 + 触发监控一起启动（全自动）\n"
+                "2. 弹窗连续 2 帧命中触发模板 → PREPARE 让渡算力（停键鼠、放键、挂起视觉）\n"
+                "3. 首次检出真目标 → TRACKING：先撞角一次，再按追踪点跟随\n"
+                "4. 目标消失/卡住不动/结算出现 → CONFIRM 自动点【确认】（≤2.5s）\n"
+                "5. 之后 RECOVER 恢复挂机 → 冷却 → 回到 IDLE 继续等下一局\n"
+                "6. 45s 硬超时或任何异常都强制 RECOVER；标注框只在预览里画（真=红 假=绿）")
         tk.Label(c_tip.body, text=tips, justify="left", anchor="nw", bg=T.BG_CARD,
                  fg=T.TEXT_MUTED, font=T.F_SM, wraplength=402).pack(fill="x")
 
@@ -561,17 +560,24 @@ class LiePageMixin:
 
     # ------------------------------------------------------------ 共享内存监视
     def _mon_start(self):
+        """开始自动监控：共享内存画面 + 触发监控状态机（全自动，无需第二个按钮）"""
         mon = getattr(self, "mon", None)
-        if mon is None:
-            return
-        if mon.start():
+        if mon is not None:
+            mon.start()
             self._mon_tick()
-            self.lbl_lie.config(text="监视中")
+        # 状态机（若已在跑则不重复启动）
+        if getattr(self, "_sm", None) is None:
+            self._lie_start()
+        self.lbl_lie.config(text="自动监控中")
 
     def _mon_stop(self):
+        """停止自动监控：先停状态机（安全收尾），再停画面"""
+        if getattr(self, "_sm", None) is not None:
+            self._lie_stop()
         mon = getattr(self, "mon", None)
         if mon is not None:
             mon.stop()
+        self.lbl_lie.config(text="未启动")
 
     def _mon_tick(self):
         mon = getattr(self, "mon", None)

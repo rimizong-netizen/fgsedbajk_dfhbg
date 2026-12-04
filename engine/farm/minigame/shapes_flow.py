@@ -22,6 +22,9 @@ DEFAULTS = {
     "track_hz": 30,                # TRACKING 跟随帧率上限
     "min_conf": 0.35,              # 认作有效图形的最低置信度
     "aim_deadband_px": 3,
+    "target_roi": [0, 0, 0, 0],   # 只接受落在这个区域内的目标（0 宽高=全屏）
+    "stuck_ms": 2500,          # 目标几乎不动超过这么久 -> 判为假阳性（HUD/固定图标）
+    "stuck_px": 6,             # "几乎不动"的阈值（像素）
 }
 
 IDLE, PREPARE, TRACKING, CONFIRM, RECOVER = (
@@ -48,6 +51,9 @@ class ShapesStateMachine:
         self.track_period = 1.0 / max(1.0, float(c.get("track_hz") or 30))
         self.min_conf = float(c.get("min_conf") or 0.35)
         self.aim_deadband = int(c.get("aim_deadband_px") or 3)
+        self.stuck_ms = float(c.get("stuck_ms") or 2500)
+        self.stuck_px = int(c.get("stuck_px") or 6)
+        self.target_roi = [int(v) for v in (list(c.get("target_roi") or [0, 0, 0, 0]) + [0, 0, 0, 0])[:4]]
         self.cooldown_s = float(c.get("cooldown_s") or 2.5)
 
         # 注入点
@@ -74,6 +80,8 @@ class ShapesStateMachine:
         self._last_seen = 0.0
         self._home_done = False
         self._pause_ok = False
+        self._anchor = None        # 卡死判定的锚点 (x, y)
+        self._anchor_t = 0.0       # 锚点建立时刻
 
     # ------------------------------------------------------------ 装配
     def bind(self, *, frame_fn=None, detect_fn=None, pointer=None,
@@ -122,6 +130,8 @@ class ShapesStateMachine:
         elif state == TRACKING:
             self._last_seen = self.now()
             self._next_track_tick = 0.0
+            self._anchor = None
+            self._anchor_t = 0.0
         elif state == CONFIRM:
             self._do_confirm()
         elif state == RECOVER:
@@ -212,13 +222,20 @@ class ShapesStateMachine:
         return list(self.detect_fn(frame) or [])
 
     def _pick(self, dets):
-        """挑一个有效真图形（置信度最高）"""
+        """挑一个有效真图形（置信度最高，且落在 target_roi 内）"""
         best = None
+        rx, ry, rw, rh = self.target_roi
         for d in dets:
             if d.get("true") is False:
                 continue
             if float(d.get("conf") or 0) < self.min_conf:
                 continue
+            if rw > 0 and rh > 0:                    # ROI 外的一律当假阳性
+                cx, cy = float(d.get("cx") or 0), float(d.get("cy") or 0)
+                if not (rx <= cx < rx + rw and ry <= cy < ry + rh):
+                    self.stats.setdefault("roi_reject", 0)
+                    self.stats["roi_reject"] = int(self.stats.get("roi_reject", 0)) + 1
+                    continue
             if best is None or float(d["conf"]) > float(best["conf"]):
                 best = d
         return best
@@ -277,6 +294,20 @@ class ShapesStateMachine:
 
             self._last_seen = now
             ax, ay = int(hit["cx"]), int(hit["cy"])
+
+            # ---- 卡死判定：目标长时间几乎不动 -> 假阳性（HUD/任务框/固定图标）----
+            if self._anchor is None:
+                self._anchor, self._anchor_t = (ax, ay), now
+            else:
+                moved = abs(ax - self._anchor[0]) + abs(ay - self._anchor[1])
+                if moved > self.stuck_px:
+                    self._anchor, self._anchor_t = (ax, ay), now
+                elif self.stuck_ms > 0 and (now - self._anchor_t) * 1000.0 >= self.stuck_ms:
+                    self.log(f"[lie] 目标卡在 ({ax},{ay}) "
+                             f"{(now - self._anchor_t)*1000:.0f}ms 没动 -> 判为假阳性，收尾")
+                    self._anchor, self._anchor_t = None, 0.0
+                    self._enter(CONFIRM, "stuck-target")
+                    return self.state
 
             # 首帧：撞角一次（不在 PREPARE 做，避免弹窗把光标重置）
             if not self._home_done:

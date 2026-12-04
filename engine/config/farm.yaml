@@ -544,3 +544,10 @@ lie:
   - 768
   trigger_threshold_mask: 0.9
   trigger_use_mask: true
+  target_roi:
+  - 640
+  - 240
+  - 640
+  - 560
+  stuck_ms: 2500
+  stuck_px: 6
