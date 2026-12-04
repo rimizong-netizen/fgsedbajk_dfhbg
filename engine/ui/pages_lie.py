@@ -226,13 +226,38 @@ class LiePageMixin:
             pass
 
     # ------------------------------------------------------------ 取依赖
+    @staticmethod
+    def _cfg_file() -> str:
+        """配置文件的真实位置：优先 cwd（冻结后就是 exe 同级的 engine 目录），再退回 ROOT"""
+        import sys as _sys
+        exe_dir = os.path.dirname(os.path.abspath(_sys.executable or ""))
+        cand = [
+            os.path.join(os.getcwd(), "config", "farm.yaml"),
+            os.path.join(os.getcwd(), "engine", "config", "farm.yaml"),
+            os.path.join(exe_dir, "config", "farm.yaml"),
+            os.path.join(exe_dir, "engine", "config", "farm.yaml"),
+            os.path.join(ROOT, "config", "farm.yaml"),
+            os.path.join("config", "farm.yaml"),
+        ]
+        for p in cand:
+            try:
+                if os.path.exists(p):
+                    return p
+            except Exception:                      # noqa: BLE001
+                continue
+        return cand[-1]
+
     def _lie_cfg(self) -> dict:
         try:
             import yaml
-            with open(os.path.join(ROOT, "config", "farm.yaml"), encoding="utf-8") as f:
+            p = self._cfg_file()
+            with open(p, encoding="utf-8") as f:
                 doc = yaml.safe_load(f) or {}
-            return dict(doc.get("lie") or {})
-        except Exception:                          # noqa: BLE001
+            cfg = dict(doc.get("lie") or {})
+            cfg["_cfg_file"] = p                    # 便于日志里核对读的是哪份
+            return cfg
+        except Exception as e:                     # noqa: BLE001
+            self._lie_log(f"[lie] ⚠ 读配置失败: {e!r}")
             return {}
 
     def _lie_pointer(self):
@@ -261,10 +286,25 @@ class LiePageMixin:
         except Exception:                          # noqa: BLE001
             return None
 
+    def _lie_capture(self):
+        """当前可用的采集源：启动时解析的 > 挂机会话 > 预览采集 > app 级采集"""
+        cap = getattr(self, "_lie_cap", None)
+        if cap is not None:
+            return cap
+        for getter in (lambda: getattr(getattr(self, "session", None), "cap", None),
+                       lambda: getattr(self, "preview_cap", None),
+                       lambda: getattr(self, "cap", None)):
+            try:
+                c = getter()
+                if c is not None:
+                    return c
+            except Exception:                      # noqa: BLE001
+                continue
+        return None
+
     def _lie_frame(self):
         try:
-            sess = getattr(self, "session", None)
-            cap = getattr(sess, "cap", None) if sess is not None else None
+            cap = self._lie_capture()
             if cap is None:
                 return None
             fr = cap.latest()[0]
@@ -324,6 +364,7 @@ class LiePageMixin:
         if cap is None:
             self._lie_log("⚠ 没有可用采集源（挂机没启动、也没开预览/接收端）→ 无法触发")
             return
+        self._lie_cap = cap                                # 供「检测一帧」复用
         self._lie_log(f"[lie] 采集源：{src}  state={cap.status().get('state')} "
                       f"fps={cap.status().get('fps')}")
         last_seq = {"n": 0}
@@ -393,6 +434,9 @@ class LiePageMixin:
         self._sm = sm
         self._sm_stop = threading.Event()
         self.lbl_lie.config(text=f"监控中（{sm.state}）")
+        self._lie_log(f"[lie] 配置：{cfg.get('_cfg_file', '?')} "
+                      f"imgsz={cfg.get('imgsz')} 触发阈值={cfg.get('trigger_threshold')} "
+                      f"多模板闸={cfg.get('trigger_min_templates')}")
         self._lie_log("开始测谎监控：IDLE 低频触发 → PREPARE 让渡 → TRACKING 跟随 "
                       "→ CONFIRM 结算 → RECOVER")
         self._lie_log(f"触发阈值 {cfg.get('trigger_threshold', 0.82)} · "
@@ -560,7 +604,7 @@ class LiePageMixin:
             # 保存到配置（下次启动沿用）
             try:
                 import yaml
-                p = os.path.join(ROOT, "config", "farm.yaml")
+                p = self._cfg_file()
                 with open(p, encoding="utf-8") as f:
                     doc = yaml.safe_load(f) or {}
                 lie = doc.setdefault("lie", {})
@@ -635,7 +679,10 @@ class LiePageMixin:
             det = self._det = ShapesDetector(cfg, log=self._lie_log)
         fr = self._lie_frame()
         if fr is None:
-            self._lie_log("⚠ 没有采集帧（先启动挂机或点「开始监视」所在采集）")
+            now = time.monotonic()
+            if now - float(getattr(self, "_lie_warn_t", 0.0)) > 3.0:
+                self._lie_warn_t = now
+                self._lie_log("⚠ 没有采集帧（先启动挂机，或先点一次「开始自动监控」让采集跑起来）")
             return
         dets = det.detect(fr)
         # 触发模板也给一下分，方便排查"为什么没触发"

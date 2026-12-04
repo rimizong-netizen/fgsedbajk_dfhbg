@@ -38,6 +38,18 @@ def _lie_selftest() -> int:
     out = []
     rc = 0
     try:
+        try:
+            from ui.pages_lie import LiePageMixin
+            _cf = LiePageMixin._cfg_file()
+            import yaml as _y
+            with open(_cf, encoding="utf-8") as _f:
+                _lie = (_y.safe_load(_f) or {}).get("lie") or {}
+            out.append(f"配置: {_cf}")
+            out.append(f"  imgsz={_lie.get('imgsz')} 触发阈值={_lie.get('trigger_threshold')} "
+                       f"多模板闸={_lie.get('trigger_min_templates')}")
+        except Exception as _e2:                   # noqa: BLE001
+            out.append(f"配置自检失败: {_e2!r}")
+
         from farm.minigame.shapes import LieEngine
         t0 = _t.monotonic()
         eng = LieEngine({"conf": 0.35}, log=lambda m: out.append(str(m)))
