@@ -497,15 +497,6 @@ lie:
   - assets/trigger/tm_live_head3s.png
   - assets/trigger/tm_live_thumbs.png
   - assets/trigger/tm_live_movehint.png
-  - assets/trigger/tm_countdown_1_raw.png
-  - assets/trigger/tm_countdown_2_raw.png
-  - assets/trigger/tm_countdown_3_raw.png
-  - assets/trigger/tm_countdown_5_raw.png
-  - assets/trigger/tm_countdown_start_raw.png
-  - assets/trigger/tm_Lie_detector_bg_tile_0.png
-  - assets/trigger/tm_cover.png
-  - assets/trigger/tm_guide_backgrndM_mobile.png
-  - assets/trigger/tm_guide_backgrnd_3thumbs.png
   trigger_roi:
   - 640
   - 230
@@ -559,3 +550,4 @@ lie:
   home_delay_ms: 250
   suppress_px: 35
   success_moves: 20
+  trigger_early_exit: true

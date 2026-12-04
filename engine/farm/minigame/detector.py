@@ -218,19 +218,22 @@ class ShapesDetector:
         if pred.size == 0:
             return []
         nc = pred.shape[1] - 4
-        boxes, scores, clss = [], [], []
-        for row in pred:
-            cs = row[4:4 + nc]
-            ci = int(np.argmax(cs)) if nc else 0
-            cf = float(cs[ci]) if nc else float(row[4])
-            if cf < self.conf:
-                continue
-            cx, cy, bw, bh = row[0], row[1], row[2], row[3]
-            boxes.append([float(cx - bw / 2), float(cy - bh / 2), float(bw), float(bh)])
-            scores.append(cf)
-            clss.append(ci)
-        if not boxes:
+        # ---- 向量化：一次算完 argmax/置信度，再布尔索引过滤 ----
+        if nc > 0:
+            cls_all = np.argmax(pred[:, 4:4 + nc], axis=1)
+            conf_all = pred[np.arange(pred.shape[0]), 4 + cls_all]
+        else:
+            cls_all = np.zeros(pred.shape[0], dtype=np.int64)
+            conf_all = pred[:, 4]
+        keep_mask = conf_all >= self.conf
+        if not bool(keep_mask.any()):
             return []
+        sel = pred[keep_mask]
+        cxv, cyv, bwv, bhv = sel[:, 0], sel[:, 1], sel[:, 2], sel[:, 3]
+        boxes = np.stack([cxv - bwv / 2.0, cyv - bhv / 2.0, bwv, bhv], axis=1)
+        boxes = boxes.astype(np.float32).tolist()
+        scores = conf_all[keep_mask].astype(np.float32).tolist()
+        clss = cls_all[keep_mask].astype(int).tolist()
         keep = cv2.dnn.NMSBoxes(boxes, scores, self.conf, self.iou)
         out = []
         for i in np.array(keep).flatten().tolist() if len(keep) else []:

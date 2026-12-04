@@ -286,6 +286,40 @@ class LiePageMixin:
         except Exception:                          # noqa: BLE001
             return None
 
+    def _lie_resolve_cap(self):
+        """解析采集源：挂机会话 -> 预览采集 -> 自建；返回 (cap, 来源名)"""
+        cap = getattr(getattr(self, "session", None), "cap", None)
+        src = "挂机会话"
+        try:
+            if cap is None or not getattr(cap, "state", None) \
+                    or cap.status().get("state") in ("idle", "dead"):
+                cap = None
+        except Exception:                          # noqa: BLE001
+            cap = None
+        if cap is None:
+            cap = getattr(self, "preview_cap", None)
+            src = "预览采集"
+            if cap is not None:
+                try:
+                    if not cap.acquire("lie"):
+                        cap = None
+                except Exception:                  # noqa: BLE001
+                    cap = None
+        if cap is None:
+            try:
+                from core.capture import CaptureThread
+                cfgp = self._cfg_file()
+                cap = CaptureThread(os.path.join(os.path.dirname(cfgp),
+                                                 "device.yaml"))
+                if cap.acquire("lie"):
+                    src = "自建采集"
+                else:
+                    cap = None
+            except Exception as e:                 # noqa: BLE001
+                self._lie_log(f"[lie] 自建采集失败: {e!r}")
+                cap = None
+        return cap, src
+
     def _lie_capture(self):
         """当前可用的采集源：启动时解析的 > 挂机会话 > 预览采集 > app 级采集"""
         cap = getattr(self, "_lie_cap", None)
@@ -335,36 +369,13 @@ class LiePageMixin:
         self._det = det
         self._trk = trk
 
-        # ---- 采集源解析：挂机会话 -> 预览采集 -> 自建（否则会一直"没有采集帧"）----
-        cap = getattr(getattr(self, "session", None), "cap", None)
-        src = "挂机会话"
-        if not getattr(cap, "state", None) or cap.status().get("state") in ("idle", "dead"):
-            cap = None
-        if cap is None:
-            cap = getattr(self, "preview_cap", None)
-            src = "预览采集"
-            if cap is not None:
-                try:
-                    if not cap.acquire("lie"):
-                        cap = None
-                except Exception:                   # noqa: BLE001
-                    cap = None
-        if cap is None:
-            try:
-                from core.capture import CaptureThread
-                cap = CaptureThread(os.path.join(ROOT, "config", "device.yaml"))
-                if cap.acquire("lie"):
-                    self._lie_cap = cap
-                    src = "自建采集"
-                else:
-                    cap = None
-            except Exception as e:                  # noqa: BLE001
-                self._lie_log(f"[lie] 自建采集失败: {e!r}")
-                cap = None
+        # ---- 采集源解析（抽成方法，便于测试覆写）----
+        cap, src = self._lie_resolve_cap()
         if cap is None:
             self._lie_log("⚠ 没有可用采集源（挂机没启动、也没开预览/接收端）→ 无法触发")
             return
         self._lie_cap = cap                                # 供「检测一帧」复用
+        self._lie_cap_acquired = True                      # 需要在 stop 时配对 release
         self._lie_log(f"[lie] 采集源：{src}  state={cap.status().get('state')} "
                       f"fps={cap.status().get('fps')}")
         last_seq = {"n": 0}
@@ -391,6 +402,10 @@ class LiePageMixin:
             return (box, label)
 
         def _detect(fr):
+            try:
+                self._lie_frame_size = (int(fr.shape[1]), int(fr.shape[0]))
+            except Exception:                      # noqa: BLE001
+                pass
             # 识别 → 追踪（防切错/外推/平滑）→ 交回状态机一个目标
             dets = det.detect(fr)
             r = trk.update(dets)
@@ -425,9 +440,11 @@ class LiePageMixin:
                 self._lie_log(f"[lie] 视觉层: provider={det.provider_used} "
                               f"预热{det.warm_ms:.0f}ms 轨迹={trk.stats}")
 
+        trig = TriggerDetector(cfg, log=self._lie_log)
+        self._trig = trig                       # 供预览叠加框 / 检测一帧读取
         sm.bind(frame_fn=_frame, detect_fn=_detect, pointer=ptr,
                 on_state=_on_state,
-                trigger=TriggerDetector(cfg, log=self._lie_log),
+                trigger=trig,
                 host_pause=self._lie_host_pause,
                 host_resume=self._lie_host_resume,
                 confirm_fn=_confirm)
@@ -498,12 +515,36 @@ class LiePageMixin:
             pass
         self._lie_log(f"[lie] 恢复挂机（{reason}）")
 
-    def _lie_to_screen(self, cx, cy):
-        """确认弹窗坐标 -> 屏幕坐标（复用桥接 panel 映射），失败原样返回"""
+    def _lie_umb_cfg(self) -> dict:
+        """farm.yaml 里的 um_bridge 段（含 panel_box / screen / panel_fit）"""
         try:
-            from farm.um_bridge import UmBridgeServer
-            ub = UmBridgeServer({}, log=lambda m: None)
-            tx, ty = ub.to_screen(cx, cy, 1920, 1080)
+            import yaml
+            with open(self._cfg_file(), encoding="utf-8") as f:
+                doc = yaml.safe_load(f) or {}
+            return dict(doc.get("um_bridge") or {})
+        except Exception:                          # noqa: BLE001
+            return {}
+
+    def _lie_to_screen(self, cx, cy):
+        """确认弹窗坐标 -> 屏幕坐标
+
+        同一坐标系原则：采集是**整屏**时（帧尺寸 == 屏幕尺寸）模板匹配坐标
+        本来就是屏幕坐标，直接原样返回；只有帧是裁剪面板时才用 panel_box 换算。
+        """
+        try:
+            umb = self._lie_umb_cfg()
+            sw, sh = [int(v) for v in (umb.get("screen") or [1920, 1080])[:2]]
+            fw, fh = getattr(self, "_lie_frame_size", (0, 0))
+            if fw and fh and (fw, fh) == (sw, sh):
+                return int(cx), int(cy)              # 整屏采集：已同坐标系
+            ub = getattr(self, "_lie_ub_map", None)
+            if ub is None:
+                from farm.um_bridge import UmBridgeServer
+                ub = UmBridgeServer(umb, log=lambda m: None)
+                self._lie_ub_map = ub
+            wx = fw or sw
+            wy = fh or sh
+            tx, ty = ub.to_screen(cx, cy, wx, wy)
             return int(tx), int(ty)
         except Exception:                          # noqa: BLE001
             return int(cx), int(cy)
@@ -541,6 +582,17 @@ class LiePageMixin:
             except Exception as e:                 # noqa: BLE001
                 self._lie_log(f"[lie] force_recover 异常: {e!r}")
         self._sm = None
+        self._trig = None                        # 清掉触发句柄（预览不再叠加旧框）
+        # 成对释放采集消费方，避免反复启停导致线程引用泄漏
+        cap = getattr(self, "_lie_cap", None)
+        if cap is not None and getattr(self, "_lie_cap_acquired", False):
+            try:
+                cap.release("lie")
+            except Exception as e:                 # noqa: BLE001
+                self._lie_log(f"[lie] 释放采集异常: {e!r}")
+        self._lie_cap = None
+        self._lie_cap_acquired = False
+        self._lie_ub_map = None
         self.lbl_lie.config(text="已停止（挂机已恢复）")
         self._lie_log("已停止测谎接管（挂机已恢复）")
 

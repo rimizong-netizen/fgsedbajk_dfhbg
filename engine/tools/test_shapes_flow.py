@@ -317,10 +317,34 @@ def t9_backoff_and_suppress():
     chk(sm2._suppress_pos is None, "抑制点已清空")
 
 
+
+def t11_jitter_no_home():
+    print("⑪ 原地 ±3px 抖动不撞角（净位移判定）")
+    sm, st, ptr, trig, ck = make({"home_after_move_px": 15, "home_delay_ms": 50,
+                                  "stuck_ms": 60000})
+    seq = [0, 3, -3, 3, -3, 2, -2, 3, -3]
+    idx = {"i": 0}
+
+    def det(_f):
+        dx = seq[idx["i"] % len(seq)]; idx["i"] += 1
+        return [{"cx": 1270 + dx, "cy": 123 + dx, "conf": 0.9, "true": True}]
+    st["frame"] = {"trigger": True}
+    sm.detect_fn = det
+    to_prepare(sm, st, ck)
+    sm.step()
+    for _ in range(40):
+        tick(sm, ck, 0.033)
+        if sm.state != TRACKING:
+            break
+    chk(sm.state == TRACKING, f"仍在 TRACKING（{sm.state}）")
+    chk(ptr.homes == 0, f"抖动 40 帧不撞角（homes={ptr.homes}）")
+    chk(not ptr.moves, f"也不下发 move（{len(ptr.moves)}）")
+    chk(sm._cum_move < 15, f"净位移 {sm._cum_move:.1f}px < 15")
+
 def main():
     for fn in (t1_idle_trigger, t2_prepare_timeout, t3_prepare_to_tracking,
                t4_tracking, t5_exception_guard, t6_hard_timeout,
-               t7_recover_cooldown, t8_deferred_home, t9_backoff_and_suppress):
+               t7_recover_cooldown, t8_deferred_home, t9_backoff_and_suppress, t11_jitter_no_home):
         fn()
     print()
     if fail:

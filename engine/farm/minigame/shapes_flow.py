@@ -8,6 +8,7 @@
   · RECOVER 一定：释放所有键 → 重置 tracker/缓存 → host_resume → 冷却 → IDLE
 """
 
+import math
 import time
 
 DEFAULTS = {
@@ -158,6 +159,8 @@ class ShapesStateMachine:
             self._next_track_tick = 0.0
             self._anchor = None
             self._anchor_t = 0.0
+            self._first_pos = None          # 首帧锚点（净位移的基准）
+            self._cum_move = 0.0
         elif state == CONFIRM:
             self._do_confirm()
         elif state == RECOVER:
@@ -313,11 +316,12 @@ class ShapesStateMachine:
 
         # ---------------- TRACKING：先验证"真动"再撞角，然后跟随 ----------------
         if self.state == TRACKING:
-            if now < self._next_track_tick:
-                return self.state
-            self._next_track_tick = now + self.track_period
+            # 不做 rate 门控（track_hz 只作为上限保护）：有帧就处理，没帧极短休眠
             fr = self._frame()
-            dets = self._detect(fr) if fr is not None else []
+            if fr is None:
+                self.sleep(0.002)                     # 2ms 兜底，防止空转占满 CPU
+                return self.state
+            dets = self._detect(fr)
             hit = self._pick(dets)
             if hit is None:
                 if (now - self._last_seen) * 1000.0 >= self.end_grace * 1000.0:
@@ -328,13 +332,14 @@ class ShapesStateMachine:
             self._last_seen = now
             ax, ay = int(hit["cx"]), int(hit["cy"])
 
-            # ---- ① 真动验证（撞角前）：累计位移不够就当静态 UI，一个 move 都不发 ----
+            # ---- ① 真动验证：用"相对首帧锚点的净位移"，原地抖动不累计 ----
             if self._first_pos is None:
+                # 首次检出：钉死锚点，记录时刻
                 self._first_pos, self._t_first = (ax, ay), now
+                self._cum_move = 0.0
                 self.stats["homes_skipped"] = int(self.stats.get("homes_skipped", 0)) + 1
-            else:
-                self._cum_move += abs(ax - self._first_pos[0]) + abs(ay - self._first_pos[1])
-                self._first_pos = (ax, ay)
+            ox, oy = self._first_pos
+            self._cum_move = float(math.hypot(ax - ox, ay - oy))   # 净位移（欧氏）
             verified = (self._cum_move >= self.home_after_move and
                         (now - self._t_first) >= self.home_delay)
             if not verified:
@@ -342,7 +347,7 @@ class ShapesStateMachine:
                 if self._anchor is None:
                     self._anchor, self._anchor_t = (ax, ay), now
                 elif (now - self._anchor_t) * 1000.0 >= self.stuck_ms:
-                    self.log(f"[lie] 目标 ({ax},{ay}) 累计位移仅 {self._cum_move:.0f}px "
+                    self.log(f"[lie] 目标 ({ax},{ay}) 净位移仅 {self._cum_move:.0f}px "
                              f"且 {self.stuck_ms:.0f}ms 未动 -> 静态假阳性，直接 RECOVER")
                     self._on_false_positive((ax, ay), "stuck-before-home")
                 return self.state
@@ -357,7 +362,7 @@ class ShapesStateMachine:
                 except Exception as e:              # noqa: BLE001
                     self.log(f"[lie] home_cursor 异常: {e!r}")
                 self.stats["homes"] += 1
-                self.log(f"[lie] 真动已验证（累计 {self._cum_move:.0f}px）-> 撞角: "
+                self.log(f"[lie] 真动已验证（净位移 {self._cum_move:.0f}px）-> 撞角: "
                          f"{'OK' if ok else '失败(继续跟随)'}")
                 self._anchor, self._anchor_t = None, 0.0
 
@@ -450,7 +455,9 @@ class ShapesStateMachine:
             if st == IDLE:
                 self.sleep(self.idle_period)
             elif st == TRACKING:
-                self.sleep(self.track_period)
+                # 节拍由 _frame() 里的 cap.wait_new() 阻塞驱动，这里不再 sleep，
+                # 否则 "固定 sleep + 等新帧 + 推理" 叠加，等于把帧率砍半。
+                pass
             elif st in (PREPARE, CONFIRM):
                 self.sleep(0.01)
             else:

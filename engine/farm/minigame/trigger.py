@@ -29,6 +29,9 @@ DEFAULTS = {
     "trigger_min_templates": 2,     # 一帧里至少几张模板同时命中
     "cooldown_s": 2.5,
     "trigger_debug": True,          # 命中时打印模板/分值/位置
+    "trigger_early_exit": True,     # 攒够 min_templates 个命中就停止扫描剩余模板
+    "trigger_scale": 0.5,           # 扫描降采样比例（命中后用全分辨率细化框）
+    "trigger_refine_pad": 16,       # 细化时在命中点周围搜索的像素半径（全分辨率）
 }
 
 
@@ -46,6 +49,13 @@ class TriggerDetector:
         self.min_tpls = max(1, int(c.get("trigger_min_templates") or 2))
         self.cooldown_s = max(0.0, float(c.get("cooldown_s") or 0))
         self.debug = bool(c.get("trigger_debug", True))
+        self.early_exit = bool(c.get("trigger_early_exit", True))
+        try:
+            self.scale = max(0.2, min(1.0, float(c.get("trigger_scale", 0.5) or 1.0)))
+        except Exception:                          # noqa: BLE001
+            self.scale = 1.0
+        self.refine_pad = int(c.get("trigger_refine_pad", 16) or 0)
+        self._tpl_small = []                        # 降采样后的模板缓存
         self.roi = [int(v) for v in (list(c.get("trigger_roi") or [0, 0, 0, 0]) + [0, 0, 0, 0])[:4]]
         self.tpls = []
         paths = c.get("trigger_templates") or []
@@ -109,6 +119,48 @@ class TriggerDetector:
         rh = max(1, min(rh, h - y))
         return x, y, rw, rh
 
+    def _scaled_tpls(self):
+        """惰性构建降采样模板缓存（比例变了才重建）"""
+        if getattr(self, "_tpl_scale", None) == self.scale and len(self._tpl_small) == len(self.tpls):
+            return self._tpl_small
+        out = []
+        for item in self.tpls:
+            nm, t = item[0], item[1]
+            mask = item[2] if len(item) > 2 else None
+            ts = cv2.resize(t, None, fx=self.scale, fy=self.scale,
+                            interpolation=cv2.INTER_AREA)
+            ms = None
+            if mask is not None:
+                ms = cv2.resize(mask, (ts.shape[1], ts.shape[0]),
+                                interpolation=cv2.INTER_NEAREST)
+            if ts.shape[0] < 6 or ts.shape[1] < 6:
+                ts, ms = t, mask                     # 太小就不降采样
+            out.append((nm, ts, ms))
+        self._tpl_small = out
+        self._tpl_scale = self.scale
+        return out
+
+    def _refine(self, sub, tpl, mask, cx, cy):
+        """在 (cx, cy) 周围用全分辨率模板重新定位，返回 (score, loc)"""
+        th, tw = tpl.shape[:2]
+        pad = self.refine_pad
+        x0 = max(0, int(cx) - pad)
+        y0 = max(0, int(cy) - pad)
+        x1 = min(sub.shape[1], int(cx) + pad + tw)
+        y1 = min(sub.shape[0], int(cy) + pad + th)
+        win = sub[y0:y1, x0:x1]
+        if win.shape[0] < th or win.shape[1] < tw:
+            return None
+        try:
+            if self.use_mask and mask is not None:
+                r = cv2.matchTemplate(win, tpl, cv2.TM_CCORR_NORMED, mask=mask)
+            else:
+                r = cv2.matchTemplate(win, tpl, cv2.TM_CCOEFF_NORMED)
+            _, s, _, loc = cv2.minMaxLoc(r)
+            return max(0.0, min(1.0, float(s))), (x0 + loc[0], y0 + loc[1])
+        except Exception:                          # noqa: BLE001
+            return None
+
     def score(self, frame) -> tuple:
         """-> (最高分, 模板名)"""
         if frame is None or not self.tpls:
@@ -118,26 +170,58 @@ class TriggerDetector:
         sub = g[y:y + rh, x:x + rw]
         best, name, best_box, best_raw = 0.0, "", None, ("", 0.0, 0.0)
         hits_now = []
-        for item in self.tpls:
+        scaled = self._scaled_tpls()
+        sub_s = sub
+        if self.scale < 1.0:
+            sub_s = cv2.resize(sub, None, fx=self.scale, fy=self.scale,
+                               interpolation=cv2.INTER_AREA)
+        for idx, item in enumerate(self.tpls):
             nm, t = item[0], item[1]
             mask = item[2] if len(item) > 2 else None
-            th, tw = t.shape[:2]
-            if th > sub.shape[0] or tw > sub.shape[1]:
+            _, ts, ms = scaled[idx]
+            th, tw = ts.shape[:2]
+            if th > sub_s.shape[0] or tw > sub_s.shape[1]:
                 continue
             try:
-                if self.use_mask and mask is not None:
-                    r = cv2.matchTemplate(sub, t, cv2.TM_CCORR_NORMED, mask=mask)
+                if self.use_mask and ms is not None:
+                    r = cv2.matchTemplate(sub_s, ts, cv2.TM_CCORR_NORMED, mask=ms)
                     _, s, _, loc = cv2.minMaxLoc(r)
                     lim = self.threshold_mask
                 else:
-                    r = cv2.matchTemplate(sub, t, cv2.TM_CCOEFF_NORMED)
+                    r = cv2.matchTemplate(sub_s, ts, cv2.TM_CCOEFF_NORMED)
                     _, s, _, loc = cv2.minMaxLoc(r)
                     lim = self.threshold
             except Exception:                      # noqa: BLE001
                 continue
-            s = max(0.0, min(1.0, float(s)))        # CCOEFF 可能为负 -> 钳到 [0,1]
-            if lim > 0 and s >= lim:
-                hits_now.append(nm)                # 这张模板单独达标
+            s = max(0.0, min(1.0, float(s)))
+            hit = lim > 0 and s >= lim
+            # 命中（或接近）时用全分辨率细化，保证框与分数精度
+            if (hit or s >= lim * 0.96) and self.scale < 1.0 and self.refine_pad > 0:
+                ref = self._refine(sub, t, mask,
+                                   loc[0] / self.scale, loc[1] / self.scale)
+                if ref is not None:
+                    s_ref, loc_ref = ref
+                    if s_ref >= s * 0.9:           # 细化不应明显变差
+                        s = max(s, s_ref)
+                        loc = loc_ref
+                        hit = lim > 0 and s >= lim
+                    th, tw = t.shape[:2]
+                else:
+                    loc = (loc[0] / self.scale, loc[1] / self.scale)
+                    th, tw = t.shape[:2]
+            elif self.scale < 1.0:
+                loc = (loc[0] / self.scale, loc[1] / self.scale)
+                th, tw = t.shape[:2]
+
+            if hit:
+                hits_now.append(nm)
+                if s > best:
+                    best, name = s, nm
+                    best_box = (int(x + loc[0]), int(y + loc[1]), int(tw), int(th))
+                    best_raw = (nm, s, float(lim))
+                if self.early_exit and len(hits_now) >= self.min_tpls:
+                    break
+                continue
             if s > best:
                 best, name = s, nm
                 best_box = (int(x + loc[0]), int(y + loc[1]), int(tw), int(th))

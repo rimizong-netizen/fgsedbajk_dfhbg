@@ -194,6 +194,43 @@ def t9_real_model_smoke():
     chk(isinstance(dets, list), f"空帧返回列表（{len(dets)} 个）")
 
 
+
+def t10_vector_post():
+    print("⑩ 后处理向量化：与旧逐行逻辑逐字段一致")
+    import numpy as np
+    import cv2
+    rng = np.random.default_rng(7)
+    pred = rng.normal(0, 1, (400, 5)).astype(np.float32)
+    pred[:, 2:4] = np.abs(pred[:, 2:4]) * 30 + 10
+    conf_thr, iou_thr = 0.45, 0.45
+
+    boxes, scores, clss = [], [], []
+    for row in pred:
+        cs = row[4:5]
+        ci = int(np.argmax(cs))
+        cf = float(cs[ci])
+        if cf < conf_thr:
+            continue
+        cx, cy, bw, bh = row[0], row[1], row[2], row[3]
+        boxes.append([float(cx - bw / 2), float(cy - bh / 2), float(bw), float(bh)])
+        scores.append(cf); clss.append(ci)
+    keep = cv2.dnn.NMSBoxes(boxes, scores, conf_thr, iou_thr) if boxes else []
+    old = [(boxes[i], round(scores[i], 6), clss[i])
+           for i in (np.array(keep).flatten().tolist() if len(keep) else [])]
+
+    cls_all = np.argmax(pred[:, 4:5], axis=1)
+    conf_all = pred[np.arange(pred.shape[0]), 4 + cls_all]
+    mask = conf_all >= conf_thr
+    sel = pred[mask]
+    nb = np.stack([sel[:, 0] - sel[:, 2] / 2, sel[:, 1] - sel[:, 3] / 2,
+                   sel[:, 2], sel[:, 3]], axis=1).astype(np.float32).tolist()
+    ns = conf_all[mask].astype(np.float32).tolist()
+    nc = cls_all[mask].astype(int).tolist()
+    keep2 = cv2.dnn.NMSBoxes(nb, ns, conf_thr, iou_thr) if nb else []
+    new = [(nb[i], round(ns[i], 6), nc[i])
+           for i in (np.array(keep2).flatten().tolist() if len(keep2) else [])]
+    chk(old == new, f"{len(old)} 框完全一致")
+
 def main():
     for fn in (t1_semantic_and_providers, t2_letterbox_restore, t3_detect_fake_session,
                t4_roi_lock, t5_tracker_association, t7_tracker_jump_and_lost,
