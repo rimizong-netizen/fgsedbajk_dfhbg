@@ -140,7 +140,13 @@ class LkvmMonitorPanel:
     # ------------------------------------------------------------ 刷图（UI 线程调）
     def _blit(self, fr, w, h) -> bool:
         """GDI 优先；不行就 Tk PhotoImage"""
-        scale = min(self.max_w / max(1, w), self.max_h / max(1, h), 1.0)
+        # 按画布当前实际大小缩放（布局变了也能自适应）
+        try:
+            cw = max(80, self.canvas.winfo_width())
+            ch = max(60, self.canvas.winfo_height())
+        except Exception:                          # noqa: BLE001
+            cw, ch = self.max_w, self.max_h
+        scale = min(cw / max(1, w), ch / max(1, h), 1.0)
         dw, dh = max(1, int(w * scale)), max(1, int(h * scale))
         img = fr
         if scale < 1.0 and _CV:

@@ -24,121 +24,197 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 class LiePageMixin:
     # ------------------------------------------------------------ 页
     def _page_lie(self, parent):
+        from ui.widgets import Card, PillButton
         wrap = parent
 
-        c1 = Card(wrap, "过测谎（内置：YOLO11s camo_target + KMBOX 精准跟随）", pad=12)
-        c1.pack(fill="x")
+        # ================= 两栏布局 =================
+        root = tk.Frame(wrap, bg=T.BG_APP)
+        root.pack(fill="both", expand=True)
+        root.grid_columnconfigure(0, minsize=500, weight=0)
+        root.grid_columnconfigure(1, weight=1)
+        root.grid_rowconfigure(0, weight=1)
 
+        # ---- 左栏：可滚动（窗口矮的时候能滚）----
+        left_outer = tk.Frame(root, bg=T.BG_APP)
+        left_outer.grid(row=0, column=0, sticky="nsew", padx=(0, 10))
+        cv = tk.Canvas(left_outer, bg=T.BG_APP, highlightthickness=0, bd=0)
+        sb = tk.Scrollbar(left_outer, orient="vertical", command=cv.yview)
+        cv.configure(yscrollcommand=sb.set)
+        sb.pack(side="right", fill="y")
+        cv.pack(side="left", fill="both", expand=True)
+        left = tk.Frame(cv, bg=T.BG_APP)
+        left.grid_columnconfigure(0, weight=1)
+        for _r in range(4):
+            left.grid_rowconfigure(_r, weight=0)
+        # 行高按内容（canvas 内不适合用权重拉伸）
+        win = cv.create_window((0, 0), window=left, anchor="nw")
+        left.bind("<Configure>",
+                  lambda _e: cv.configure(scrollregion=cv.bbox("all")))
+        cv.bind("<Configure>",
+                lambda e: cv.itemconfigure(win, width=e.width))
+        try:
+            if not hasattr(self, "_scrollables"):
+                self._scrollables = []
+            self._scrollables.append(cv)
+        except Exception:                          # noqa: BLE001
+            pass
+
+        # ---- 右栏 ----
+        right = tk.Frame(root, bg=T.BG_APP)
+        right.grid(row=0, column=1, sticky="nsew")
+        right.grid_columnconfigure(0, weight=1)
+        right.grid_rowconfigure(0, weight=3, minsize=300)
+        right.grid_rowconfigure(1, weight=2, minsize=170)
+
+        # ================= 左1：控制 =================
+        c1 = Card(left, "过测谎（YOLO11s camo_target · KMBOX 跟随）", pad=12)
+        c1.grid(row=0, column=0, sticky="ew")
         row = tk.Frame(c1.body, bg=T.BG_CARD)
         row.pack(fill="x")
         self.btn_lie = PillButton(row, "\u25B6  开始过测谎", command=self._lie_start,
-                                  width=150)
+                                  width=132)
         self.btn_lie.pack(side="left")
         PillButton(row, "\u25A0  停止", command=self._lie_stop, kind="ghost",
-                   width=90).pack(side="left", padx=(8, 0))
-        PillButton(row, "\U0001F50D  检测一帧", command=self._lie_probe,
-                   kind="ghost", width=120).pack(side="left", padx=(8, 0))
-        PillButton(row, "\U0001F441  开始监视", command=self._mon_start,
-                   kind="ghost", width=120).pack(side="left", padx=(8, 0))
-        PillButton(row, "\u25A0  停止监视", command=self._mon_stop,
-                   kind="ghost", width=110).pack(side="left", padx=(8, 0))
+                   width=86).pack(side="left", padx=(8, 0))
         self.lbl_lie = tk.Label(row, text="未启动", bg=T.BG_CARD, fg=T.TEXT_MUTED,
                                 font=T.F_SM)
-        self.lbl_lie.pack(side="left", padx=(12, 0))
+        self.lbl_lie.pack(side="left", padx=(10, 0))
 
-        # 参数行
+        row1b = tk.Frame(c1.body, bg=T.BG_CARD)
+        row1b.pack(fill="x", pady=(8, 0))
+        PillButton(row1b, "\U0001F50D  检测一帧", command=self._lie_probe,
+                   kind="ghost", width=126).pack(side="left")
+        PillButton(row1b, "\U0001F441  开始监视", command=self._mon_start,
+                   kind="ghost", width=122).pack(side="left", padx=(8, 0))
+        PillButton(row1b, "\u25A0  停止监视", command=self._mon_stop,
+                   kind="ghost", width=116).pack(side="left", padx=(8, 0))
+
+        # 参数行（紧凑两列）
         row2 = tk.Frame(c1.body, bg=T.BG_CARD)
-        row2.pack(fill="x", pady=(8, 0))
+        row2.pack(fill="x", pady=(10, 0))
         self.var_lie_conf = tk.DoubleVar(value=0.35)
         self.var_lie_click = tk.BooleanVar(value=False)
         self.var_lie_phase = tk.BooleanVar(value=True)
         tk.Label(row2, text="置信度", bg=T.BG_CARD, fg=T.TEXT_DIM,
                  font=T.F_SM).pack(side="left")
-        tk.Spinbox(row2, from_=0.05, to=0.95, increment=0.05, width=6,
-                   textvariable=self.var_lie_conf).pack(side="left", padx=(4, 14))
+        tk.Spinbox(row2, from_=0.05, to=0.95, increment=0.05, width=5,
+                   textvariable=self.var_lie_conf).pack(side="left", padx=(4, 16))
         tk.Checkbutton(row2, text="到位后点击", variable=self.var_lie_click,
                        bg=T.BG_CARD, fg=T.TEXT_DIM, selectcolor=T.BG_CARD,
                        activebackground=T.BG_CARD,
-                       font=T.F_SM).pack(side="left", padx=(0, 14))
-        tk.Checkbutton(row2, text="只在测谎阶段动作", variable=self.var_lie_phase,
+                       font=T.F_SM).pack(side="left", padx=(0, 16))
+        tk.Checkbutton(row2, text="仅测谎阶段动作", variable=self.var_lie_phase,
                        bg=T.BG_CARD, fg=T.TEXT_DIM, selectcolor=T.BG_CARD,
                        activebackground=T.BG_CARD,
                        font=T.F_SM).pack(side="left")
 
-        # ---------- 推理计算后端 ----------
-        c_gpu = Card(wrap, "\u26A1 推理计算后端", pad=12)
-        c_gpu.pack(fill="x", pady=(10, 0))
+        # ================= 左2：推理计算后端 =================
+        c_gpu = Card(left, "\u26A1 推理计算后端", pad=12)
+        c_gpu.grid(row=1, column=0, sticky="ew", pady=(10, 0))
         r_gpu = tk.Frame(c_gpu.body, bg=T.BG_CARD)
         r_gpu.pack(fill="x")
         self.lbl_gpu_chip = tk.Label(
             r_gpu, text="检测中…", bg="#12351f", fg="#8ef0a8",
             font=("Microsoft YaHei UI", 9, "bold"), padx=10, pady=3)
         self.lbl_gpu_chip.pack(side="left")
+
+        r_gpu1 = tk.Frame(c_gpu.body, bg=T.BG_CARD)
+        r_gpu1.pack(fill="x", pady=(8, 0))
         self.var_gpu = tk.StringVar(value="")
-        self.cmb_gpu = tk.ttk.Combobox(r_gpu, textvariable=self.var_gpu, width=52,
-                                       state="readonly")
-        self.cmb_gpu.pack(side="left", padx=(10, 0), fill="x", expand=True)
+        self.cmb_gpu = tk.ttk.Combobox(r_gpu1, textvariable=self.var_gpu,
+                                       state="readonly", height=8)
+        self.cmb_gpu.pack(fill="x", expand=True)
 
         r_gpu2 = tk.Frame(c_gpu.body, bg=T.BG_CARD)
         r_gpu2.pack(fill="x", pady=(8, 0))
         PillButton(r_gpu2, "\U0001F50D  检测显卡", command=self._gpu_rescan,
-                   kind="ghost", width=130).pack(side="left")
+                   kind="ghost", width=126).pack(side="left")
         PillButton(r_gpu2, "\u26A1  切换并重载", command=self._gpu_switch,
-                   width=150).pack(side="left", padx=(8, 0))
-        self.lbl_gpu_stat = tk.Label(c_gpu.body, text="", bg=T.BG_CARD,
-                                     fg=T.TEXT_DIM, font=("Consolas", 9), anchor="w",
-                                     justify="left")
-        self.lbl_gpu_stat.pack(fill="x", pady=(6, 0))
+                   width=142).pack(side="left", padx=(8, 0))
 
-        # ---------- 画面标注显示 ----------
-        c_ann = Card(wrap, "\U0001F5BC 画面标注显示", pad=12)
-        c_ann.pack(fill="x", pady=(10, 0))
+        self.lbl_gpu_stat = tk.Label(c_gpu.body, text="", bg=T.BG_CARD,
+                                     fg="#8ef0a8", font=("Consolas", 9),
+                                     anchor="w", justify="left", wraplength=402)
+        self.lbl_gpu_stat.pack(fill="x", pady=(8, 0))
+
+        # ================= 左3：画面标注显示 =================
+        c_ann = Card(left, "\U0001F5BC 画面标注显示", pad=12)
+        c_ann.grid(row=2, column=0, sticky="ew", pady=(10, 0))
         self.var_show_boxes = tk.BooleanVar(value=True)
         self.var_show_false = tk.BooleanVar(value=True)
-        row_a = tk.Frame(c_ann.body, bg=T.BG_CARD)
-        row_a.pack(fill="x")
-        tk.Checkbutton(row_a, text="显示识别框", variable=self.var_show_boxes,
-                       bg=T.BG_CARD, fg=T.TEXT_DIM, selectcolor=T.BG_CARD,
-                       activebackground=T.BG_CARD, font=T.F_SM).pack(side="left")
-        tk.Label(row_a, text="仅控制画面预览，不影响算法", bg=T.BG_CARD,
-                 fg=T.TEXT_MUTED, font=T.F_SM).pack(side="left", padx=(10, 0))
-        row_b = tk.Frame(c_ann.body, bg=T.BG_CARD)
-        row_b.pack(fill="x", pady=(4, 0))
-        tk.Checkbutton(row_b, text="显示假目标候选框", variable=self.var_show_false,
-                       bg=T.BG_CARD, fg=T.TEXT_DIM, selectcolor=T.BG_CARD,
-                       activebackground=T.BG_CARD, font=T.F_SM).pack(side="left")
-        tk.Label(row_b, text="未选中的候选框（青色）", bg=T.BG_CARD,
-                 fg=T.TEXT_MUTED, font=T.F_SM).pack(side="left", padx=(10, 0))
 
-        c2 = Card(wrap, "状态", pad=12)
-        c2.pack(fill="x", pady=(10, 0))
-        self.lbl_lie_stat = tk.Label(c2.body, text="—", justify="left", anchor="w",
-                                     bg=T.BG_CARD, fg=T.TEXT_DIM, font=("Consolas", 9))
+        def _ann_row(txt, hint, var):
+            fr = tk.Frame(c_ann.body, bg=T.BG_CARD)
+            fr.pack(fill="x", pady=2)
+            tk.Checkbutton(fr, text=txt, variable=var, bg=T.BG_CARD,
+                           fg=T.TEXT_DIM, selectcolor=T.BG_CARD,
+                           activebackground=T.BG_CARD,
+                           font=T.F_SM).pack(side="left")
+            tk.Label(fr, text=hint, bg=T.BG_CARD, fg=T.TEXT_MUTED,
+                     font=T.F_SM).pack(side="right")
+            return fr
+
+        _ann_row("显示识别框", "仅控制画面预览，不影响算法", self.var_show_boxes)
+        sep = tk.Frame(c_ann.body, bg="#22282f", height=1)
+        sep.pack(fill="x", pady=4)
+        _ann_row("显示假目标候选框", "未选中的候选框（青色）", self.var_show_false)
+
+        # ================= 左4：状态 =================
+        c2 = Card(left, "状态", pad=12)
+        c2.grid(row=3, column=0, sticky="ew", pady=(10, 0))
+        self.lbl_lie_stat = tk.Label(c2.body, text="—", justify="left", anchor="nw",
+                                     bg=T.BG_CARD, fg=T.TEXT_DIM,
+                                     font=("Consolas", 9), wraplength=402,
+                                     height=5)
         self.lbl_lie_stat.pack(fill="x")
 
-        c_mon = Card(wrap, "共享内存画面（LKVM · LocalKVM_Frame_v1）", pad=12)
-        c_mon.pack(fill="both", expand=False, pady=(10, 0))
+        # ================= 左5：使用提示 =================
+        c_tip = Card(left, "\U0001F4A1 使用提示", pad=12)
+        c_tip.grid(row=4, column=0, sticky="ew", pady=(10, 0))
+        tips = ("1. 点「开始过测谎」→ 进入 IDLE 低频监控（8Hz）\n"
+                "2. 弹窗出现连续 2 帧命中 → PREPARE 让渡算力（挂机键鼠暂停、放键）\n"
+                "3. 首次检出目标 → TRACKING：先撞角一次，再按追踪点跟随\n"
+                "4. 结算 → CONFIRM 自动点【确认】（≤2.5s），随后 RECOVER 恢复挂机\n"
+                "5. 45s 硬超时 / 任何异常都会强制 RECOVER，不会卡住挂机\n"
+                "6. 「开始监视」只看共享内存画面；两个标注开关只影响预览")
+        tk.Label(c_tip.body, text=tips, justify="left", anchor="nw", bg=T.BG_CARD,
+                 fg=T.TEXT_MUTED, font=T.F_SM, wraplength=402).pack(fill="x")
+
+        # ================= 右1：共享内存画面 =================
+        c_mon = Card(right, "共享内存画面（LKVM · LocalKVM_Frame_v1）", pad=12,
+                     autosize=False)
+        c_mon.grid(row=0, column=0, sticky="nsew")
         from ui.lkvm_monitor import LkvmMonitorPanel
-        self.mon = LkvmMonitorPanel(c_mon.body, log=self._lie_log)
+        self.mon = LkvmMonitorPanel(c_mon.body, log=self._lie_log,
+                                    max_w=780, max_h=520)
 
-        c3 = Card(wrap, "日志", pad=12)
-        c3.pack(fill="both", expand=True, pady=(10, 0))
-        self.txt_lie = tk.Text(c3.body, height=10, bg="#0b0d10", fg="#cfd6dd",
+        # ================= 右2：日志 =================
+        c3 = Card(right, "日志", pad=12, autosize=False)
+        c3.grid(row=1, column=0, sticky="nsew", pady=(10, 0))
+        _logwrap = tk.Frame(c3.body, bg=T.BG_CARD)
+        _logwrap.pack(fill="both", expand=True)
+        self.txt_lie = tk.Text(_logwrap, height=7, bg="#0b0d10", fg="#cfd6dd",
                                font=("Consolas", 9), relief="flat", wrap="none")
-        self.txt_lie.pack(fill="both", expand=True)
+        _sbx = tk.Scrollbar(_logwrap, orient="horizontal",
+                            command=self.txt_lie.xview)
+        self.txt_lie.configure(xscrollcommand=_sbx.set)
+        _sbx.pack(side="bottom", fill="x")
+        self.txt_lie.pack(side="top", fill="both", expand=True)
+        self.txt_lie.configure(state="normal")
 
+        # ---- 运行期状态 ----
         self._lie_th = None
-        try:
-            self.root.after(200, self._gpu_rescan)
-        except Exception:                          # noqa: BLE001
-            pass
-        self._devices = []
-        self._gpu_choice = None
-        self._det_overlay = None       # 最近一帧的检测结果（画在监视画面上）
         self._lie_stop_evt = threading.Event()
         self._lie_engine = None
         self._lie_frames = 0
         self._lie_t0 = 0.0
+        self._devices = []
+        self._gpu_choice = None
+        self._det_overlay = None
+        try:
+            self.root.after(200, self._gpu_rescan)
+        except Exception:                          # noqa: BLE001
+            pass
 
     # ------------------------------------------------------------ 日志
     def _lie_log(self, msg: str) -> None:
