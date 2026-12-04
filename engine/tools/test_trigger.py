@@ -1,0 +1,101 @@
+"""触发监控（TriggerDetector）验收：连续命中 / 阈值 / alpha 掩码 / 冷却"""
+import os
+import sys
+
+import cv2
+import numpy as np
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, ROOT)
+os.chdir(ROOT)
+
+from farm.minigame.trigger import TriggerDetector  # noqa: E402
+
+fail = []
+
+
+def chk(c, m):
+    print(("  [OK] " if c else "  [!!] ") + m)
+    if not c:
+        fail.append(m)
+
+
+def make_tpl(bgra=False, w=160, h=90):
+    """画一个"弹窗一角"：深色底 + 亮边框 + 白块"""
+    img = np.full((h, w, 3), 40, np.uint8)
+    cv2.rectangle(img, (0, 0), (w - 1, h - 1), (200, 200, 200), 3)
+    cv2.rectangle(img, (20, 20), (w - 30, 45), (240, 240, 240), -1)
+    if bgra:
+        alpha = np.full((h, w, 1), 255, np.uint8)
+        alpha[:3, :, 0] = 0                      # 上边透明，验证掩码
+        return np.dstack([img, alpha])
+    return img
+
+
+def write(path, img):
+    ok, buf = cv2.imencode(".png", img)
+    open(path, "wb").write(buf.tobytes())
+    return path
+
+
+def main():
+    os.makedirs("logs/_trig", exist_ok=True)
+    tpl_rgb = write("logs/_trig/t_rgb.png", make_tpl(False))
+    tpl_a = write("logs/_trig/t_alpha.png", make_tpl(True))
+
+    print("① 无弹窗的帧不该触发")
+    td = TriggerDetector({"trigger_templates": [tpl_rgb], "trigger_hits": 2,
+                          "trigger_threshold": 0.82}, log=lambda m: None)
+    blank = np.full((600, 800, 3), 30, np.uint8)
+    for _ in range(4):
+        td.update(blank)
+    chk(not td.update(blank), f"连续空白帧不触发（末次分 {td.last_raw[1]:.3f}）")
+
+    print("② 连续 2 帧命中才触发")
+    td = TriggerDetector({"trigger_templates": [tpl_rgb], "trigger_hits": 2,
+                          "trigger_threshold": 0.82}, log=lambda m: None)
+    frame = blank.copy()
+    frame[200:290, 300:460] = make_tpl(False)
+    chk(td.update(frame) is False, "第 1 帧命中还不够（hits=1）")
+    chk(td.update(frame) is True, "第 2 帧命中 -> 触发")
+
+    print("③ alpha 掩码模板")
+    td = TriggerDetector({"trigger_templates": [tpl_a], "trigger_hits": 2,
+                          "trigger_threshold_mask": 0.86, "trigger_use_mask": True},
+                         log=lambda m: None)
+    chk(len(td.tpls) == 1 and td.tpls[0][2] is not None, "模板带掩码已加载")
+    f2 = blank.copy()
+    f2[200:290, 300:460] = make_tpl(True)[:, :, :3]
+    s, nm = td.score(f2)
+    chk(s >= 1.0, f"掩码命中（归一化 {s:.3f}, 原分 {td.last_raw[1]:.3f})")
+
+    print("④ 冷却窗口")
+    td = TriggerDetector({"trigger_templates": [tpl_rgb], "trigger_hits": 1,
+                          "trigger_threshold": 0.82, "cooldown_s": 5.0},
+                         log=lambda m: None)
+    chk(td.update(frame) is True, "命中 1 帧即触发（hits=1）")
+    td.cool_down()
+    chk(td.cooling(), "冷却已武装")
+    chk(td.update(frame) is False, "冷却中不再触发")
+
+    print("⑤ 真实模板（assets/trigger）能加载并给出分数")
+    import glob
+    real = sorted(glob.glob("assets/trigger/*.png"))
+    if real:
+        td = TriggerDetector({"trigger_templates": real[:5]}, log=lambda m: None)
+        chk(len(td.tpls) >= 1, f"加载 {len(td.tpls)}/{len(real[:5])} 个")
+        s, nm = td.score(blank)
+        chk(s < 1.0, f"空白帧上归一化分 {s:.3f} < 1.0（不误触）")
+    else:
+        print("  [skip] 没有导入的模板")
+
+    print()
+    if fail:
+        print(f"触发监控验收 FAIL ({len(fail)} 项)")
+        return 1
+    print("触发监控验收 PASS（防抖/2帧/alpha掩码/冷却/真实模板）")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

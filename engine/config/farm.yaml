@@ -493,15 +493,21 @@ lie:
   - 0
   - 0
   trigger_templates:
-  - assets/lie/lieDetector__gameEffect__start__0.png
-  - assets/lie/lieDetector__gameEffect__ready__2.png
-  - assets/lie/lieDetectorStandBy__back.png
+  - assets/trigger/tm_countdown_1_raw.png
+  - assets/trigger/tm_countdown_2_raw.png
+  - assets/trigger/tm_countdown_3_raw.png
+  - assets/trigger/tm_countdown_5_raw.png
+  - assets/trigger/tm_countdown_start_raw.png
+  - assets/trigger/tm_Lie_detector_bg_tile_0.png
+  - assets/trigger/tm_cover.png
+  - assets/trigger/tm_guide_backgrndM_mobile.png
+  - assets/trigger/tm_guide_backgrnd_3thumbs.png
   trigger_roi:
   - 0
   - 0
   - 0
   - 0
-  trigger_threshold: 0.82
+  trigger_threshold: 0.85
   trigger_hits: 2
   idle_hz: 8
   cooldown_s: 2.5
@@ -532,3 +538,5 @@ lie:
   imgsz_native:
   - 512
   - 768
+  trigger_threshold_mask: 0.9
+  trigger_use_mask: true

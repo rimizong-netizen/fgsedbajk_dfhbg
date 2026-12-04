@@ -14,6 +14,7 @@ import os
 import time
 
 import cv2
+from core.imgio import imread_u, imwrite_u
 import numpy as np
 
 DEFAULTS = {
@@ -47,7 +48,7 @@ class ConfirmFinder:
             paths = [paths]
         for p in paths:
             try:
-                img = cv2.imread(p, cv2.IMREAD_GRAYSCALE)
+                img = imread_u(p, cv2.IMREAD_GRAYSCALE)
                 if img is None:
                     self.log(f"[confirm] 模板读不到（跳过）: {p}")
                     continue
