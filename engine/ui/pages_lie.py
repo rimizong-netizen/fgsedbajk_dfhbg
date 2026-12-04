@@ -510,9 +510,15 @@ class LiePageMixin:
             self.cmb_gpu["values"] = labels
             cur = getattr(self, "_gpu_choice", None)
             if not cur:
-                disc = [d for d in self._devices if d["kind"] == "独显"]
-                cur = (disc[0]["label"] if disc
-                       else (labels[0] if labels else ""))
+                try:
+                    from farm.minigame.backend import best_device
+                    bd = best_device(self._devices)
+                    cur = bd["label"] if bd else (labels[0] if labels else "")
+                except Exception:                  # noqa: BLE001
+                    disc = [d for d in self._devices if not d.get("virtual")
+                            and d["id"] != "cpu"]
+                    cur = (disc[0]["label"] if disc
+                           else (labels[0] if labels else ""))
                 self._gpu_choice = cur
             pick = cur
             self.var_gpu.set(pick)

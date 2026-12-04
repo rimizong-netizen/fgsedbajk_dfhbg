@@ -507,11 +507,11 @@ lie:
   - assets/trigger/tm_guide_backgrndM_mobile.png
   - assets/trigger/tm_guide_backgrnd_3thumbs.png
   trigger_roi:
-  - 0
-  - 0
-  - 0
-  - 0
-  trigger_threshold: 0.85
+  - 640
+  - 230
+  - 640
+  - 580
+  trigger_threshold: 0.9
   trigger_hits: 2
   idle_hz: 8
   cooldown_s: 2.5
@@ -542,7 +542,7 @@ lie:
   imgsz_native:
   - 512
   - 768
-  trigger_threshold_mask: 0.9
+  trigger_threshold_mask: 0.92
   trigger_use_mask: true
   target_roi:
   - 640
@@ -551,3 +551,11 @@ lie:
   - 560
   stuck_ms: 2500
   stuck_px: 6
+  trigger_min_templates: 2
+  backoff_base_s: 10.0
+  backoff_max_s: 30.0
+  backoff_factor: 2.0
+  home_after_move_px: 15
+  home_delay_ms: 250
+  suppress_px: 35
+  success_moves: 20

@@ -23,6 +23,13 @@ DEFAULTS = {
     "min_conf": 0.35,              # 认作有效图形的最低置信度
     "aim_deadband_px": 3,
     "target_roi": [0, 0, 0, 0],   # 只接受落在这个区域内的目标（0 宽高=全屏）
+    "home_after_move_px": 15,  # 目标累计位移超过它（且 ROI 内）才撞角，避免为静态 UI 白拉鼠标
+    "home_delay_ms": 250,      # 攒位移的最小观测时间
+    "suppress_px": 35,         # 静态误检抑制半径（以上次 stuck 点为中心）
+    "backoff_base_s": 10.0,    # 假阳性退避起始
+    "backoff_max_s": 30.0,     # 退避封顶
+    "backoff_factor": 2.0,     # 每多一次假阳性乘它
+    "success_moves": 20,       # TRACKING 里输出这么多条 move 视为"有效跟随"，清零退避
     "stuck_ms": 2500,          # 目标几乎不动超过这么久 -> 判为假阳性（HUD/固定图标）
     "stuck_px": 6,             # "几乎不动"的阈值（像素）
 }
@@ -53,6 +60,13 @@ class ShapesStateMachine:
         self.aim_deadband = int(c.get("aim_deadband_px") or 3)
         self.stuck_ms = float(c.get("stuck_ms") or 2500)
         self.stuck_px = int(c.get("stuck_px") or 6)
+        self.home_after_move = max(0, int(c.get("home_after_move_px", 15) or 0))
+        self.home_delay = max(0.0, float(c.get("home_delay_ms", 250) or 0)) / 1000.0
+        self.suppress_px = int(c.get("suppress_px") or 35)
+        self.backoff_base = float(c.get("backoff_base_s") or 10.0)
+        self.backoff_max = float(c.get("backoff_max_s") or 30.0)
+        self.backoff_factor = float(c.get("backoff_factor") or 2.0)
+        self.success_moves = int(c.get("success_moves") or 20)
         self.target_roi = [int(v) for v in (list(c.get("target_roi") or [0, 0, 0, 0]) + [0, 0, 0, 0])[:4]]
         self.cooldown_s = float(c.get("cooldown_s") or 2.5)
 
@@ -82,6 +96,15 @@ class ShapesStateMachine:
         self._pause_ok = False
         self._anchor = None        # 卡死判定的锚点 (x, y)
         self._anchor_t = 0.0       # 锚点建立时刻
+        self._cum_move = 0.0       # 本局 TRACKING 累计真实位移（判"真动"）
+        self._first_pos = None
+        self._t_first = 0.0
+        self._moves_n = 0          # TRACKING 里真正下发的 move 条数
+        self._false_streak = 0     # 连续假阳性次数（退避用）
+        self._suppress_pos = None  # 静态误检点
+        self._suppress_until = 0.0
+        self.stats.update({"false_exits": 0, "backoffs": 0, "suppress_hits": 0,
+                           "homes_skipped": 0})
 
     # ------------------------------------------------------------ 装配
     def bind(self, *, frame_fn=None, detect_fn=None, pointer=None,
@@ -123,6 +146,9 @@ class ShapesStateMachine:
         if state == PREPARE:
             self._t_takeover = self.now()
             self._home_done = False
+            self._cum_move = 0.0
+            self._first_pos = None
+            self._moves_n = 0
             self.last_aim = None
             self._pause_ok = False
             self.stats["trigger"] += 1
@@ -225,11 +251,18 @@ class ShapesStateMachine:
         """挑一个有效真图形（置信度最高，且落在 target_roi 内）"""
         best = None
         rx, ry, rw, rh = self.target_roi
+        now = self.now()
         for d in dets:
             if d.get("true") is False:
                 continue
             if float(d.get("conf") or 0) < self.min_conf:
                 continue
+            if (self._suppress_pos is not None and now < self._suppress_until):
+                sx, sy = self._suppress_pos
+                if (abs(float(d.get("cx") or 0) - sx) <= self.suppress_px
+                        and abs(float(d.get("cy") or 0) - sy) <= self.suppress_px):
+                    self.stats["suppress_hits"] = int(self.stats.get("suppress_hits", 0)) + 1
+                    continue                       # 已知静态误检点，忽略
             if rw > 0 and rh > 0:                    # ROI 外的一律当假阳性
                 cx, cy = float(d.get("cx") or 0), float(d.get("cy") or 0)
                 if not (rx <= cx < rx + rw and ry <= cy < ry + rh):
@@ -278,7 +311,7 @@ class ShapesStateMachine:
                 self._enter(CONFIRM, "prepare-timeout")
             return self.state
 
-        # ---------------- TRACKING：首帧撞角 + 实时跟随 ----------------
+        # ---------------- TRACKING：先验证"真动"再撞角，然后跟随 ----------------
         if self.state == TRACKING:
             if now < self._next_track_tick:
                 return self.state
@@ -295,21 +328,26 @@ class ShapesStateMachine:
             self._last_seen = now
             ax, ay = int(hit["cx"]), int(hit["cy"])
 
-            # ---- 卡死判定：目标长时间几乎不动 -> 假阳性（HUD/任务框/固定图标）----
-            if self._anchor is None:
-                self._anchor, self._anchor_t = (ax, ay), now
+            # ---- ① 真动验证（撞角前）：累计位移不够就当静态 UI，一个 move 都不发 ----
+            if self._first_pos is None:
+                self._first_pos, self._t_first = (ax, ay), now
+                self.stats["homes_skipped"] = int(self.stats.get("homes_skipped", 0)) + 1
             else:
-                moved = abs(ax - self._anchor[0]) + abs(ay - self._anchor[1])
-                if moved > self.stuck_px:
+                self._cum_move += abs(ax - self._first_pos[0]) + abs(ay - self._first_pos[1])
+                self._first_pos = (ax, ay)
+            verified = (self._cum_move >= self.home_after_move and
+                        (now - self._t_first) >= self.home_delay)
+            if not verified:
+                # 还没证明"真动"：不撞角、不下发；但同时用卡死判定兜底
+                if self._anchor is None:
                     self._anchor, self._anchor_t = (ax, ay), now
-                elif self.stuck_ms > 0 and (now - self._anchor_t) * 1000.0 >= self.stuck_ms:
-                    self.log(f"[lie] 目标卡在 ({ax},{ay}) "
-                             f"{(now - self._anchor_t)*1000:.0f}ms 没动 -> 判为假阳性，收尾")
-                    self._anchor, self._anchor_t = None, 0.0
-                    self._enter(CONFIRM, "stuck-target")
-                    return self.state
+                elif (now - self._anchor_t) * 1000.0 >= self.stuck_ms:
+                    self.log(f"[lie] 目标 ({ax},{ay}) 累计位移仅 {self._cum_move:.0f}px "
+                             f"且 {self.stuck_ms:.0f}ms 未动 -> 静态假阳性，直接 RECOVER")
+                    self._on_false_positive((ax, ay), "stuck-before-home")
+                return self.state
 
-            # 首帧：撞角一次（不在 PREPARE 做，避免弹窗把光标重置）
+            # ---- ② 通过验证：撞角一次（真正接管鼠标）----
             if not self._home_done:
                 self._home_done = True
                 ok = False
@@ -319,9 +357,24 @@ class ShapesStateMachine:
                 except Exception as e:              # noqa: BLE001
                     self.log(f"[lie] home_cursor 异常: {e!r}")
                 self.stats["homes"] += 1
-                self.log(f"[lie] 首帧延迟撞角: {'OK' if ok else '失败(继续跟随)'}")
+                self.log(f"[lie] 真动已验证（累计 {self._cum_move:.0f}px）-> 撞角: "
+                         f"{'OK' if ok else '失败(继续跟随)'}")
+                self._anchor, self._anchor_t = None, 0.0
 
-            # 死区：目标没动就少发一条
+            # ---- ③ 卡死判定（撞角之后）----
+            if self._anchor is None:
+                self._anchor, self._anchor_t = (ax, ay), now
+            else:
+                moved = abs(ax - self._anchor[0]) + abs(ay - self._anchor[1])
+                if moved > self.stuck_px:
+                    self._anchor, self._anchor_t = (ax, ay), now
+                elif self.stuck_ms > 0 and (now - self._anchor_t) * 1000.0 >= self.stuck_ms:
+                    self.log(f"[lie] 目标卡在 ({ax},{ay}) "
+                             f"{(now - self._anchor_t)*1000:.0f}ms 没动 -> 判为假阳性")
+                    self._on_false_positive((ax, ay), "stuck-target")
+                    return self.state
+
+            # ---- ④ 跟随（死区）----
             last = self.last_aim
             if last is not None and abs(last[0] - ax) <= self.aim_deadband \
                     and abs(last[1] - ay) <= self.aim_deadband:
@@ -334,6 +387,9 @@ class ShapesStateMachine:
                     fn(ax, ay)
                     self.stats["moved"] += 1
                     self.stats["tracked"] += 1
+                    self._moves_n += 1
+                    if self._moves_n >= self.success_moves:      # 有效跟随 -> 清零退避
+                        self._on_success()
             except Exception as e:                  # noqa: BLE001
                 self.stats["errors"] += 1
                 self.last_error = f"absolute_frame 失败: {e!r}"
@@ -359,6 +415,32 @@ class ShapesStateMachine:
             self._enter(RECOVER, why)
         else:
             self._do_recover()
+
+    # ------------------------------------------------------------ 假阳性 / 成功
+    def _on_false_positive(self, pos=None, why: str = "false-positive") -> None:
+        """假阳性退出：不进 CONFIRM，直接 RECOVER + 指数退避 + 记住静态点做抑制"""
+        self._false_streak += 1
+        self.stats["false_exits"] = int(self.stats.get("false_exits", 0)) + 1
+        cool = min(self.backoff_max,
+                   self.backoff_base * (self.backoff_factor ** (self._false_streak - 1)))
+        self.cooldown_s = max(self.cooldown_s, cool)
+        if pos is not None:
+            self._suppress_pos = (float(pos[0]), float(pos[1]))
+            self._suppress_until = self.now() + cool
+        self.stats["backoffs"] = int(self.stats.get("backoffs", 0)) + 1
+        self.log(f"[lie] 假阳性 #{self._false_streak}（{why}）-> 跳过 CONFIRM，"
+                 f"退避 {cool:.0f}s" + (f"，抑制点 ({pos[0]},{pos[1]}) ±{self.suppress_px}px"
+                                       if pos else ""))
+        self._enter(RECOVER, why)
+
+    def _on_success(self) -> None:
+        """真正完成一次跟随 -> 退避与抑制都清零"""
+        if self._false_streak or self._suppress_pos is not None:
+            self.log(f"[lie] 有效跟随 {self._moves_n} 条 -> 清零退避/抑制")
+        self._false_streak = 0
+        self._suppress_pos = None
+        self._suppress_until = 0.0
+        self.cooldown_s = float(self.cfg.get("cooldown_s") or 2.5)
 
     # ------------------------------------------------------------ 线程封装
     def run(self, should_stop=None) -> None:

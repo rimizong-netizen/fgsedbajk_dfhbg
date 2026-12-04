@@ -84,6 +84,7 @@ def main():
         print("  [skip] 缺少真实模板（先跑 tools/crop_trigger_template.py）")
         return 0
     cfg = {"trigger_templates": TEMPLATES, "trigger_threshold": 0.85,
+           "trigger_roi": [0, 0, 0, 0],
            "trigger_hits": 2, "idle_hz": 8, "cooldown_s": 2.5,
            "prepare_timeout_sec": 8, "max_takeover_sec": 45}
 
@@ -94,7 +95,8 @@ def main():
         ck.t += 0.15
         states.append(sm.step())
     chk(all(s == IDLE for s in states), f"始终 IDLE（{set(states)}）")
-    chk(td.last_score < 1.0, f"触发分 {td.last_score:.2f} < 1.0")
+    chk(td.last_score < (td.last_limit or 0.85),
+        f"触发分 {td.last_score:.3f} < 阈值 {td.last_limit:.2f}")
 
     print("② 有弹窗：2 帧内 IDLE → PREPARE 并让渡")
     sm2, td2, ck2, st2, log2 = make(cfg, build_frame(True))
@@ -105,7 +107,9 @@ def main():
     chk(s1 == IDLE, f"第 1 帧仍 IDLE（hits=1）")
     chk(s2 == PREPARE, f"第 2 帧进入 PREPARE（{s2}）")
     chk(st2["pause"] == 1, f"让渡被调用 {st2['pause']} 次")
-    chk(td2.last_score >= 1.0, f"归一化触发分 {td2.last_score:.2f} ≥ 1.0")
+    chk(0.0 <= td2.last_score <= 1.0, f"触发原始分 {td2.last_score:.3f} ∈[0,1]")
+    chk(td2.last_limit > 0 and td2.last_score >= td2.last_limit,
+        f"原始分 {td2.last_score:.3f} ≥ 阈值 {td2.last_limit:.2f}")
     chk(any("PREPARE" in m for m in log2), "日志里有状态迁移")
 
     print("③ PREPARE 超时仍安全收尾")

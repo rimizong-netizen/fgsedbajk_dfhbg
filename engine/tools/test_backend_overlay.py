@@ -8,8 +8,8 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 os.chdir(ROOT)
 
-from farm.minigame.backend import (describe, find_device, list_devices,  # noqa: E402
-                                   provider_options_for, providers_for)
+from farm.minigame.backend import (best_device, describe, find_device,  # noqa: E402
+                                   list_devices, provider_options_for, providers_for)
 from ui.overlay import draw_boxes  # noqa: E402
 
 fail = []
@@ -48,6 +48,30 @@ def t2_find():
     chk(find_device(devs, "不存在的卡") is d0, "未知选择回退第一项")
 
 
+def t2b_best_device():
+    print("②b 选卡：跳过虚拟显示，优先非虚拟+显存最大")
+    devs = list_devices()
+    bd = best_device(devs)
+    chk(bd is not None, "能选出候选")
+    if bd is not None and bd["id"] != "cpu":
+        chk(not bd.get("virtual"), f"选中的不是虚拟卡（{bd['name']}）")
+        gpus = [d for d in devs if d["id"] != "cpu" and not d.get("virtual")]
+        if gpus:
+            chk(bd["vram_gb"] == max(g["vram_gb"] for g in gpus),
+                f"显存最大（{bd['vram_gb']}GB）")
+    # 造一组假设备，验证必然跳过虚拟
+    fake = [{"id": "dml:0", "device_id": 0, "name": "GameViewer Virtual Display Adapter",
+             "vram_gb": 0.0, "kind": "虚拟显示", "virtual": True, "provider": "DmlExecutionProvider",
+             "label": "dml:0"},
+            {"id": "dml:1", "device_id": 1, "name": "NVIDIA GeForce GTX 1060 6GB",
+             "vram_gb": 6.0, "kind": "独显", "virtual": False, "provider": "DmlExecutionProvider",
+             "label": "dml:1"},
+            {"id": "cpu", "device_id": 0, "name": "CPU", "vram_gb": 0.0, "kind": "处理器",
+             "virtual": False, "provider": "CPUExecutionProvider", "label": "cpu"}]
+    pick = best_device(fake)
+    chk(pick["id"] == "dml:1", f"假设备里选中 dml:1（实际 {pick['id']}）")
+
+
 def t3_overlay():
     print("③ 标注绘制")
     frame = np.zeros((200, 300, 3), np.uint8)
@@ -70,7 +94,7 @@ def t3_overlay():
 
 
 def main():
-    for fn in (t1_devices, t2_find, t3_overlay):
+    for fn in (t1_devices, t2_find, t2b_best_device, t3_overlay):
         fn()
     print()
     if fail:

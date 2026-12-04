@@ -21,12 +21,14 @@ DEFAULTS = {
         "assets/lie/lieDetector__gameEffect__ready__2.png",
         "assets/lie/lieDetectorStandBy__back.png",
     ],
-    "trigger_roi": [0, 0, 0, 0],      # 0 宽高 = 全屏
-    "trigger_threshold": 0.82,
-    "trigger_threshold_mask": 0.86,
+    "trigger_roi": [520, 180, 900, 700],   # 只搜弹窗区域（0 宽高=全屏）
+    "trigger_threshold": 0.90,
+    "trigger_threshold_mask": 0.92,
     "trigger_use_mask": True,
     "trigger_hits": 2,
+    "trigger_min_templates": 2,     # 一帧里至少几张模板同时命中
     "cooldown_s": 2.5,
+    "trigger_debug": True,          # 命中时打印模板/分值/位置
 }
 
 
@@ -41,7 +43,9 @@ class TriggerDetector:
         self.threshold_mask = float(c.get("trigger_threshold_mask") or 0.86)
         self.use_mask = bool(c.get("trigger_use_mask", True))
         self.want_hits = max(1, int(c.get("trigger_hits") or 2))
+        self.min_tpls = max(1, int(c.get("trigger_min_templates") or 2))
         self.cooldown_s = max(0.0, float(c.get("cooldown_s") or 0))
+        self.debug = bool(c.get("trigger_debug", True))
         self.roi = [int(v) for v in (list(c.get("trigger_roi") or [0, 0, 0, 0]) + [0, 0, 0, 0])[:4]]
         self.tpls = []
         paths = c.get("trigger_templates") or []
@@ -77,8 +81,10 @@ class TriggerDetector:
         self.last_score = 0.0
         self.last_tpl = ""
         self.last_box = None          # (x, y, w, h) 命中位置（整帧坐标）
-        self.last_ratio = 0.0         # 归一化分（分/阈值）
-        self.last_raw = ("", 0.0, 0.0)
+        self.last_ratio = 0.0         # 最新原始分（0~1）
+        self.last_raw = ("", 0.0, 0.0)  # (模板名, 原始分, 该模板阈值)
+        self.last_limit = 0.0
+        self.hit_tpls = []             # 本帧达到各自阈值的模板名
         self._cool_until = 0.0
 
     # ------------------------------------------------------------------
@@ -110,7 +116,8 @@ class TriggerDetector:
         g = frame if frame.ndim == 2 else cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
         x, y, rw, rh = self._roi_of(g)
         sub = g[y:y + rh, x:x + rw]
-        best, name, best_box, best_ratio, best_raw = 0.0, "", None, 0.0, ("", 0.0, 0.0)
+        best, name, best_box, best_raw = 0.0, "", None, ("", 0.0, 0.0)
+        hits_now = []
         for item in self.tpls:
             nm, t = item[0], item[1]
             mask = item[2] if len(item) > 2 else None
@@ -128,24 +135,40 @@ class TriggerDetector:
                     lim = self.threshold
             except Exception:                      # noqa: BLE001
                 continue
-            ratio = s / lim if lim > 0 else s
-            if ratio > best:
-                best, name, best_ratio = ratio, nm, ratio
-                # 命中位置还原成整帧坐标（loc 是 ROI 内的左上角）
+            s = max(0.0, min(1.0, float(s)))        # CCOEFF 可能为负 -> 钳到 [0,1]
+            if lim > 0 and s >= lim:
+                hits_now.append(nm)                # 这张模板单独达标
+            if s > best:
+                best, name = s, nm
                 best_box = (int(x + loc[0]), int(y + loc[1]), int(tw), int(th))
-                best_raw = (nm, float(s), float(lim))
-        self.last_box, self.last_ratio, self.last_raw = best_box, best_ratio, best_raw
+                best_raw = (nm, s, float(lim))
+        self.last_box, self.last_raw = best_box, best_raw
+        self.last_ratio = best            # 兼容旧字段：现在就是原始分（0~1）
+        self.hit_tpls = hits_now
         return best, name
 
     def update(self, frame) -> bool:
-        """喂一帧；返回 True = 达到"连续命中"条件（可以触发接管）"""
+        """喂一帧；返回 True = 达到"连续命中"条件（可以触发接管）
+
+        判定：原始置信度 >= 该模板阈值（掩码模板用 threshold_mask）。
+        分数严格落在 [0,1]，日志里不会再出现 1.09x 这种值。
+        """
         if self.cooling():
             return False
         s, nm = self.score(frame)
-        self.last_score, self.last_tpl = s, nm
-        # s 已是"分数/阈值"的比例：>=1.0 即命中
-        if s >= 1.0:
+        raw_name, raw_score, raw_lim = self.last_raw
+        self.last_score, self.last_tpl, self.last_limit = s, nm, raw_lim
+        n_hit = len(self.hit_tpls)
+        hit = (n_hit >= self.min_tpls) if self.min_tpls > 1 else (
+            (raw_score >= raw_lim) if raw_lim else (s >= self.threshold))
+        if hit:
             self.hits += 1
+            if self.debug:
+                box = self.last_box or (-1, -1, 0, 0)
+                self.log(f"[trig] 命中 {n_hit} 张模板（需>={self.min_tpls}）："
+                         f"{','.join(self.hit_tpls[:4])} 最高 {raw_name} raw={raw_score:.3f} "
+                         f"box=({box[0]},{box[1]},{box[2]}x{box[3]}) "
+                         f"连续 {self.hits}/{self.want_hits}")
         else:
             self.hits = 0
         return self.hits >= self.want_hits

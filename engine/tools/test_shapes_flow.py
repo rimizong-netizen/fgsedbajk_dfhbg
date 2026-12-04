@@ -139,24 +139,32 @@ def t3_prepare_to_tracking():
 
 
 def t4_tracking():
-    print("④ TRACKING 延迟撞角 / 死区 / 结束判定")
-    sm, st, ptr, trig, ck = make({"end_grace_ms": 500, "aim_deadband_px": 3})
-    to_prepare(sm, st, ck)
+    print("④ TRACKING：真动验证→撞角→死区→结束判定")
+    sm, st, ptr, trig, ck = make({"end_grace_ms": 500, "aim_deadband_px": 3,
+                                  "home_after_move_px": 15, "home_delay_ms": 0,
+                                  "stuck_ms": 5000})
+    st["frame"] = {"trigger": True}
     st["dets"] = [{"cx": 500, "cy": 400, "conf": 0.9, "true": True}]
-    ck.t += 0.05
+    to_prepare(sm, st, ck)
     sm.step()
     chk(sm.state == TRACKING, "进入 TRACKING")
-    chk(ptr.homes == 0, "进 TRACKING 当帧还没撞角（下一步才做）")
 
     tick(sm, ck, 0.04)
-    chk(ptr.homes == 1, f"首帧撞角 1 次（homes={ptr.homes}）")
-    chk(ptr.moves and ptr.moves[-1] == (500, 400), f"输出目标 {ptr.moves[-1:]}")
+    chk(ptr.homes == 0, f"静态首帧不撞角（homes={ptr.homes}）")
+    chk(not ptr.moves, "静态首帧不发 move")
+
+    # 喂 3 个位移点，累计 >= 15px -> 撞角 1 次并开始跟随
+    for cx in (510, 522, 535):
+        st["dets"] = [{"cx": cx, "cy": 400, "conf": 0.9, "true": True}]
+        tick(sm, ck, 0.04)
+    chk(ptr.homes == 1, f"真动后撞角 1 次（{ptr.homes}）")
+    chk(len(ptr.moves) >= 1, f"开始跟随（{len(ptr.moves)} 条）")
 
     n0 = len(ptr.moves)
     tick(sm, ck, 0.04)
     chk(len(ptr.moves) == n0, "同一目标死区内不重复发")
 
-    st["dets"] = [{"cx": 700, "cy": 400, "conf": 0.9, "true": True}]
+    st["dets"] = [{"cx": 600, "cy": 430, "conf": 0.9, "true": True}]
     tick(sm, ck, 0.04)
     chk(len(ptr.moves) == n0 + 1, f"目标变化后继续跟随（{len(ptr.moves)} 条）")
 
@@ -211,10 +219,108 @@ def t7_recover_cooldown():
     chk(sm.state == IDLE, f"冷却结束 -> {sm.state}")
 
 
+
+def t8_deferred_home():
+    print("⑧ 撞角后置：静态目标不撞角；真动才撞角")
+    sm, st, ptr, trig, ck = make({"home_after_move_px": 15, "home_delay_ms": 200,
+                                  "stuck_ms": 1200, "prepare_timeout_sec": 999})
+    st["frame"] = {"trigger": True}
+    st["dets"] = [{"cx": 1270, "cy": 123, "conf": 0.9, "true": True}]
+    to_prepare(sm, st, ck)
+    sm.step()   # PREPARE -> TRACKING
+    for _ in range(30):
+        tick(sm, ck, 0.1)
+        if sm.state != TRACKING:
+            break
+    chk(sm.state == RECOVER, f"静态目标最终 {sm.state}（不是 CONFIRM）")
+    chk(ptr.homes == 0, f"一次都没撞角（homes={ptr.homes}）")
+    chk(not ptr.moves, f"一条 move 都没发（moves={len(ptr.moves)}）")
+    chk(st["confirm"] == 0, f"没进 CONFIRM（confirm={st['confirm']}）")
+    chk(sm.cooldown_s >= 10.0, f"退避冷却 {sm.cooldown_s:.0f}s")
+
+    # 真动目标：累计 >=15px 后撞角
+    sm2, st2, ptr2, trig2, ck2 = make({"home_after_move_px": 15, "home_delay_ms": 100,
+                                       "stuck_ms": 5000})
+    seq = [(1200, 500), (1210, 500), (1220, 500), (1235, 500), (1250, 500)]
+    idx = {"i": 0}
+
+    def det2(_f):
+        i = min(idx["i"], len(seq) - 1); idx["i"] += 1
+        x, y = seq[i]
+        return [{"cx": x, "cy": y, "conf": 0.9, "true": True}]
+    st2["frame"] = {"trigger": True}
+    sm2.detect_fn = det2
+    to_prepare(sm2, st2, ck2)
+    sm2.step()
+    for _ in range(12):
+        tick(sm2, ck2, 0.1)
+    chk(ptr2.homes == 1, f"真动后撞角 1 次（{ptr2.homes}）")
+    chk(len(ptr2.moves) >= 1, f"开始跟随（{len(ptr2.moves)} 条）")
+
+
+def t9_backoff_and_suppress():
+    print("⑨ 假阳性退避 10/20/30s + 静态点抑制")
+    cools = []
+    last = None
+    for n in range(3):
+        sm, st, ptr, trig, ck = make({"backoff_base_s": 10, "backoff_max_s": 30,
+                                      "backoff_factor": 2, "stuck_ms": 600,
+                                      "home_after_move_px": 15, "cooldown_s": 0.0})
+        sm._false_streak = n                       # 模拟此前已发生 n 次假阳性
+        st["frame"] = {"trigger": True}
+        st["dets"] = [{"cx": 1270, "cy": 123, "conf": 0.9, "true": True}]
+        to_prepare(sm, st, ck)
+        sm.step()                                  # PREPARE -> TRACKING
+        for _ in range(30):
+            tick(sm, ck, 0.1)
+            if sm.state != TRACKING:
+                break
+        chk(sm.state == RECOVER, f"第 {n + 1} 档：静态目标 -> {sm.state}")
+        chk(ptr.homes == 0 and not ptr.moves, "没撞角、没发 move")
+        cools.append(sm.cooldown_s)
+        last = sm
+
+    chk(cools[0] >= 10, f"① 退避 {cools[0]:.0f}s >= 10")
+    chk(cools[1] >= 20, f"② 退避 {cools[1]:.0f}s >= 20（翻倍）")
+    chk(cools[2] >= 30, f"③ 退避 {cools[2]:.0f}s >= 30（封顶）")
+    chk(cools[2] <= 30.0001, f"不超过封顶（{cools[2]:.0f}s）")
+
+    chk(last._suppress_pos is not None, f"记住了静态点 {last._suppress_pos}")
+    before = int(last.stats.get("suppress_hits", 0))
+    last._pick([{"cx": last._suppress_pos[0] + 3, "cy": last._suppress_pos[1] + 2,
+                 "conf": 0.99, "true": True}])
+    chk(int(last.stats.get("suppress_hits", 0)) > before,
+        f"抑制命中计数 {last.stats.get('suppress_hits')}")
+
+    print("⑩ 有效跟随后清零退避")
+    sm2, st2, ptr2, trig2, ck2 = make({"backoff_base_s": 10, "success_moves": 3,
+                                       "stuck_ms": 9000, "home_after_move_px": 5,
+                                       "home_delay_ms": 0})
+    sm2._false_streak = 2
+    sm2._suppress_pos = (1270.0, 123.0)
+    sm2._suppress_until = ck2.t + 99
+    coords = [(1200 + i * 8, 500) for i in range(12)]
+    idx = {"i": 0}
+
+    def det(_f):
+        k = min(idx["i"], len(coords) - 1)
+        idx["i"] += 1
+        x, y = coords[k]
+        return [{"cx": x, "cy": y, "conf": 0.9, "true": True}]
+    st2["frame"] = {"trigger": True}
+    sm2.detect_fn = det
+    to_prepare(sm2, st2, ck2)
+    sm2.step()
+    for _ in range(14):
+        tick(sm2, ck2, 0.1)
+    chk(sm2._false_streak == 0, f"退避已清零（streak={sm2._false_streak}）")
+    chk(sm2._suppress_pos is None, "抑制点已清空")
+
+
 def main():
     for fn in (t1_idle_trigger, t2_prepare_timeout, t3_prepare_to_tracking,
                t4_tracking, t5_exception_guard, t6_hard_timeout,
-               t7_recover_cooldown):
+               t7_recover_cooldown, t8_deferred_home, t9_backoff_and_suppress):
         fn()
     print()
     if fail:

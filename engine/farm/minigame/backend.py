@@ -14,6 +14,9 @@ import ctypes.wintypes as wt
 ROOT = None
 
 _DEVICE_TYPE = {0: "其它", 1: "其它", 2: "软件", 3: "软件", 4: "独显", 5: "集显"}
+_VIRTUAL_KEYS = ("virtual display", "basic render", "basic display",
+                 "remote display", "indirect display", "idd", "parsec",
+                 "spacedesk", "gameviewer")
 
 
 class _DXGI_ADAPTER_DESC(ctypes.Structure):
@@ -108,6 +111,12 @@ def _cim_adapters():
     return out
 
 
+def _is_virtual(name: str) -> bool:
+    """虚拟显示适配器（DXGI 里也会枚举出来，但拿它跑推理毫无意义）"""
+    n = str(name).lower()
+    return any(k in n for k in _VIRTUAL_KEYS)
+
+
 def _vram_of(name: str, vram_bytes: int) -> float:
     """显存 GB：显卡名里的规格优先（GTX 1060 6GB），DXGI 值可疑时忽略"""
     import re
@@ -127,16 +136,31 @@ def list_devices() -> list:
         adapters = _cim_adapters()
     for i, (name, vram, kind) in enumerate(adapters):
         gb = _vram_of(name, vram)
+        virt = _is_virtual(name)
         devs.append({
             "id": f"dml:{i}", "provider": "DmlExecutionProvider",
             "device_id": i, "name": name,
-            "vram_gb": gb, "kind": kind,
-            "label": f"DirectML {i} · {name} ({gb:.1f}GB · {kind})",
+            "vram_gb": gb, "kind": ("虚拟显示" if virt else kind),
+            "virtual": virt,
+            "label": (f"DirectML {i} · {name} ({gb:.1f}GB · {kind}"
+                      + (" · 虚拟显示，不建议" if virt else "") + ")"),
         })
     devs.append({"id": "cpu", "provider": "CPUExecutionProvider", "device_id": 0,
-                 "name": "CPU", "vram_gb": 0.0, "kind": "处理器",
+                 "name": "CPU", "vram_gb": 0.0, "kind": "处理器", "virtual": False,
                  "label": "CPU · 仅处理器（最慢，兜底用）"})
     return devs
+
+
+def best_device(devices=None):
+    """挑一块最适合跑推理的卡：非虚拟 + 显存最大；没有硬件卡就回退 CPU"""
+    devs = devices if devices is not None else list_devices()
+    gpus = [d for d in devs if d["id"] != "cpu" and not d.get("virtual")]
+    if gpus:
+        return max(gpus, key=lambda d: (float(d.get("vram_gb") or 0), -int(d["device_id"])))
+    gpus_all = [d for d in devs if d["id"] != "cpu"]
+    if gpus_all:
+        return gpus_all[0]
+    return devs[-1] if devs else None
 
 
 def find_device(devices, choice: str):

@@ -105,8 +105,27 @@ class ShapesDetector:
         try:
             so = ort.SessionOptions()
             so.intra_op_num_threads = max(1, min(4, (os.cpu_count() or 4) // 2))
+            # ---- 选卡：显式 device_id 优先；否则自动挑"非虚拟 + 显存最大"----
             dev_id = int(self.cfg.get("device_id") or 0)
             want_dml = bool(providers) and providers[0] == "DmlExecutionProvider"
+            self.adapter_name = ""
+            if want_dml:
+                try:
+                    from farm.minigame.backend import best_device
+                    dev = best_device()
+                    if dev is not None and dev.get("id") != "cpu":
+                        if not dev_id or not self.cfg.get("device_id"):
+                            dev_id = int(dev.get("device_id") or 0)
+                        self.adapter_name = str(dev.get("name") or "")
+                        self.log(f"[det] 选择显卡：device_id={dev_id} "
+                                 f"{self.adapter_name} ({dev.get('vram_gb')}GB"
+                                 f"{'，虚拟显示已跳过' if dev.get('virtual') else ''})")
+                    else:
+                        self.log("[det] ⚠ 未找到可用的硬件 GPU，改用 CPU")
+                        providers = ["CPUExecutionProvider"]
+                        want_dml = False
+                except Exception as e:              # noqa: BLE001
+                    self.log(f"[det] ⚠ 选卡失败（用默认 device_id={dev_id}）: {e!r}")
             made = None
             if want_dml and dev_id:
                 try:
@@ -135,8 +154,10 @@ class ShapesDetector:
             self.names = nm if isinstance(nm, dict) else {}
             self.classmap = {int(k): _semantic(v) for k, v in self.names.items()}
             self.log(f"[det] 模型就绪 {os.path.basename(self.model_path)} "
-                     f"provider={self.provider_used} imgsz={self.in_w}x{self.in_h} "
-                     f"类别={self.names}")
+                     f"provider={self.provider_used}"
+                     + (f"(device_id={dev_id})" if want_dml else "")
+                     + (f" 显卡={self.adapter_name}" if getattr(self, "adapter_name", "") else "")
+                     + f" imgsz={self.in_w}x{self.in_h} 类别={self.names}")
             if self.provider_used == "CPUExecutionProvider" and \
                     any(str(w).lower() in ("dml", "cuda") for w in wanted):
                 self.log("[det] ⚠ 未能启用 GPU（DML/CUDA），已回退 CPU —— "

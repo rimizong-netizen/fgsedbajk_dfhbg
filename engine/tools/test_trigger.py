@@ -45,14 +45,15 @@ def main():
 
     print("① 无弹窗的帧不该触发")
     td = TriggerDetector({"trigger_templates": [tpl_rgb], "trigger_hits": 2,
-                          "trigger_threshold": 0.82}, log=lambda m: None)
+                          "trigger_threshold": 0.82, "trigger_roi": [0, 0, 0, 0], "trigger_min_templates": 1}, log=lambda m: None)
     blank = np.full((600, 800, 3), 30, np.uint8)
     for _ in range(4):
         td.update(blank)
     chk(not td.update(blank), f"连续空白帧不触发（末次分 {td.last_raw[1]:.3f}）")
 
     print("①b 命中框坐标")
-    td0 = TriggerDetector({"trigger_templates": [tpl_rgb], "trigger_threshold": 0.82},
+    td0 = TriggerDetector({"trigger_templates": [tpl_rgb], "trigger_threshold": 0.82,
+                          "trigger_roi": [0, 0, 0, 0], "trigger_min_templates": 1},
                           log=lambda m: None)
     f_test = __import__("numpy").zeros((600, 800, 3), "uint8")
     f_test[200:290, 300:460] = make_tpl(False)
@@ -65,25 +66,47 @@ def main():
 
     print("② 连续 2 帧命中才触发")
     td = TriggerDetector({"trigger_templates": [tpl_rgb], "trigger_hits": 2,
-                          "trigger_threshold": 0.82}, log=lambda m: None)
+                          "trigger_threshold": 0.82, "trigger_roi": [0, 0, 0, 0], "trigger_min_templates": 1}, log=lambda m: None)
     frame = blank.copy()
     frame[200:290, 300:460] = make_tpl(False)
     chk(td.update(frame) is False, "第 1 帧命中还不够（hits=1）")
     chk(td.update(frame) is True, "第 2 帧命中 -> 触发")
 
+    print("②b 分数范围必须 ∈[0,1]")
+    import glob as _g
+    real_tpls = sorted(_g.glob("assets/trigger/*.png"))
+    if real_tpls:
+        td3 = TriggerDetector({"trigger_templates": real_tpls, "trigger_roi": [0, 0, 0, 0], "trigger_min_templates": 1}, log=lambda m: None)
+        rr = []
+        for _ in range(3):
+            sc, _nm = td3.score(frame)
+            rr.append(sc)
+        chk(all(0.0 <= v <= 1.0 for v in rr), f"原始分都在 [0,1]：{[round(v,3) for v in rr]}")
+
+    print("②c 多模板闸：单模板达标不算命中")
+    td_m = TriggerDetector({"trigger_templates": [tpl_rgb], "trigger_hits": 1,
+                            "trigger_threshold": 0.90, "trigger_min_templates": 2,
+                            "trigger_roi": [0, 0, 0, 0]}, log=lambda m: None)
+    chk(td_m.update(frame) is False, "只有 1 张模板达标 -> 不触发")
+
     print("③ alpha 掩码模板")
     td = TriggerDetector({"trigger_templates": [tpl_a], "trigger_hits": 2,
-                          "trigger_threshold_mask": 0.86, "trigger_use_mask": True},
+                          "trigger_threshold_mask": 0.86, "trigger_use_mask": True,
+                          "trigger_roi": [0, 0, 0, 0], "trigger_min_templates": 1},
                          log=lambda m: None)
     chk(len(td.tpls) == 1 and td.tpls[0][2] is not None, "模板带掩码已加载")
     f2 = blank.copy()
     f2[200:290, 300:460] = make_tpl(True)[:, :, :3]
     s, nm = td.score(f2)
-    chk(s >= 1.0, f"掩码命中（归一化 {s:.3f}, 原分 {td.last_raw[1]:.3f})")
+    chk(0.0 <= s <= 1.0, f"掩码分在 [0,1]（{s:.3f}）")
+    chk(s >= td.threshold_mask, f"掩码分 {s:.3f} ≥ 阈值 {td.threshold_mask}")
+    chk(td.update(f2) is False and td.update(f2) is True,
+        "掩码模板也能走连续 2 帧触发")
 
     print("④ 冷却窗口")
     td = TriggerDetector({"trigger_templates": [tpl_rgb], "trigger_hits": 1,
-                          "trigger_threshold": 0.82, "cooldown_s": 5.0},
+                          "trigger_threshold": 0.82, "cooldown_s": 5.0,
+                          "trigger_roi": [0, 0, 0, 0], "trigger_min_templates": 1},
                          log=lambda m: None)
     chk(td.update(frame) is True, "命中 1 帧即触发（hits=1）")
     td.cool_down()
@@ -97,7 +120,9 @@ def main():
         td = TriggerDetector({"trigger_templates": real[:5]}, log=lambda m: None)
         chk(len(td.tpls) >= 1, f"加载 {len(td.tpls)}/{len(real[:5])} 个")
         s, nm = td.score(blank)
-        chk(s < 1.0, f"空白帧上归一化分 {s:.3f} < 1.0（不误触）")
+        chk(0.0 <= s <= 1.0, f"空白帧原始分 {s:.3f} ∈[0,1]")
+        chk(s < td.threshold_mask and s < td.threshold,
+            f"低于两套阈值（{s:.3f}）→ 不误触")
     else:
         print("  [skip] 没有导入的模板")
 
