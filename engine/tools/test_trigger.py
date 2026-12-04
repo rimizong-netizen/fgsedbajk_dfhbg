@@ -51,6 +51,18 @@ def main():
         td.update(blank)
     chk(not td.update(blank), f"连续空白帧不触发（末次分 {td.last_raw[1]:.3f}）")
 
+    print("①b 命中框坐标")
+    td0 = TriggerDetector({"trigger_templates": [tpl_rgb], "trigger_threshold": 0.82},
+                          log=lambda m: None)
+    f_test = __import__("numpy").zeros((600, 800, 3), "uint8")
+    f_test[200:290, 300:460] = make_tpl(False)
+    td0.score(f_test)
+    chk(td0.last_box is not None, f"记录了命中框 {td0.last_box}")
+    if td0.last_box:
+        bx, by, bw, bh = td0.last_box
+        chk(abs(bx - 300) <= 2 and abs(by - 200) <= 2, f"框左上角对上（{bx},{by}）")
+        chk(bw == 160 and bh == 90, f"框尺寸对上（{bw}x{bh}）")
+
     print("② 连续 2 帧命中才触发")
     td = TriggerDetector({"trigger_templates": [tpl_rgb], "trigger_hits": 2,
                           "trigger_threshold": 0.82}, log=lambda m: None)

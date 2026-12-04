@@ -76,12 +76,17 @@ class TriggerDetector:
         self.hits = 0
         self.last_score = 0.0
         self.last_tpl = ""
+        self.last_box = None          # (x, y, w, h) 命中位置（整帧坐标）
+        self.last_ratio = 0.0         # 归一化分（分/阈值）
+        self.last_raw = ("", 0.0, 0.0)
         self._cool_until = 0.0
 
     # ------------------------------------------------------------------
     def cool_down(self) -> None:
         """进入冷却（RECOVER 结束时调用）"""
         self.hits = 0
+        self.last_box = None          # 清掉旧命中框，预览上不再显示残留
+        self.last_ratio = 0.0
         self._cool_until = self.now() + self.cooldown_s
 
     def cooling(self) -> bool:
@@ -105,7 +110,7 @@ class TriggerDetector:
         g = frame if frame.ndim == 2 else cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
         x, y, rw, rh = self._roi_of(g)
         sub = g[y:y + rh, x:x + rw]
-        best, name = 0.0, ""
+        best, name, best_box, best_ratio, best_raw = 0.0, "", None, 0.0, ("", 0.0, 0.0)
         for item in self.tpls:
             nm, t = item[0], item[1]
             mask = item[2] if len(item) > 2 else None
@@ -115,19 +120,21 @@ class TriggerDetector:
             try:
                 if self.use_mask and mask is not None:
                     r = cv2.matchTemplate(sub, t, cv2.TM_CCORR_NORMED, mask=mask)
-                    s = float(cv2.minMaxLoc(r)[1])
+                    _, s, _, loc = cv2.minMaxLoc(r)
                     lim = self.threshold_mask
                 else:
                     r = cv2.matchTemplate(sub, t, cv2.TM_CCOEFF_NORMED)
-                    s = float(cv2.minMaxLoc(r)[1])
+                    _, s, _, loc = cv2.minMaxLoc(r)
                     lim = self.threshold
             except Exception:                      # noqa: BLE001
                 continue
-            # 两套分数各自阈值 -> 归一成"超阈值比例"，便于跨方法比较
             ratio = s / lim if lim > 0 else s
             if ratio > best:
-                best, name = ratio, nm
-            self.last_raw = (nm, s, lim)
+                best, name, best_ratio = ratio, nm, ratio
+                # 命中位置还原成整帧坐标（loc 是 ROI 内的左上角）
+                best_box = (int(x + loc[0]), int(y + loc[1]), int(tw), int(th))
+                best_raw = (nm, float(s), float(lim))
+        self.last_box, self.last_ratio, self.last_raw = best_box, best_ratio, best_raw
         return best, name
 
     def update(self, frame) -> bool:

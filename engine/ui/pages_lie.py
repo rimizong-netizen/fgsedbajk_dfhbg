@@ -340,11 +340,20 @@ class LiePageMixin:
             last_seq["n"] = seq
             return fr
 
+        def trig_state():
+            """最近一次触发命中：(框, 标签) 或 None"""
+            t = getattr(self, "_trig", None)
+            if t is None or getattr(t, "last_box", None) is None:
+                return None
+            box = t.last_box
+            label = f"trig {getattr(t, 'last_ratio', 0.0):.2f}"
+            return (box, label)
+
         def _detect(fr):
             # 识别 → 追踪（防切错/外推/平滑）→ 交回状态机一个目标
             dets = det.detect(fr)
             r = trk.update(dets)
-            self._det_overlay = (dets, r.get("out"))
+            self._det_overlay = (dets, r.get("out"), trig_state())
             if r.get("out"):
                 x, y = r["out"]
                 return [{"cx": x, "cy": y, "conf": 1.0, "true": True,
@@ -587,13 +596,17 @@ class LiePageMixin:
         try:
             ov = getattr(self, "_det_overlay", None)
             if ov is not None:
-                dets, target = ov
+                dets, target = ov[0], ov[1]
+                tinfo = ov[2] if len(ov) > 2 else None
                 from ui.overlay import draw_boxes
-                def _mk(frame, _d=dets, _t=target):
+                tbox = tinfo[0] if tinfo else None
+                tlabel = tinfo[1] if tinfo else ""
+                def _mk(frame, _d=dets, _t=target, _b=tbox, _l=tlabel):
                     return draw_boxes(
-                        frame, _d, _t,
+                        frame, _d, _t, trigger_box=_b, trigger_label=_l,
                         show_boxes=bool(self.var_show_boxes.get()),
-                        show_false=bool(self.var_show_false.get()))
+                        show_false=bool(self.var_show_false.get()),
+                        show_trigger=bool(self.var_show_boxes.get()))
                 mon.overlay_fn = _mk
             else:
                 mon.overlay_fn = None
@@ -622,8 +635,10 @@ class LiePageMixin:
         # 触发模板也给一下分，方便排查"为什么没触发"
         trig = getattr(self, "_trig", None)
         tscore, tname = (trig.score(fr) if trig is not None else (0.0, ""))
+        tbox = getattr(trig, "last_box", None)
         if not dets:
-            self._lie_log(f"本帧无目标；触发分 {tscore:.2f}（{tname or '无模板命中'}）")
+            self._lie_log(f"本帧无目标；触发分 {tscore:.2f}"
+                          f"（{tname or '无模板命中'}）框={tbox}")
             return
         d = max(dets, key=lambda x: x["conf"])
         ax, ay = d["cx"], d["cy"]
