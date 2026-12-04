@@ -29,6 +29,7 @@ DEFAULTS = {
     "trigger_min_templates": 2,     # 一帧里至少几张模板同时命中
     "cooldown_s": 2.5,
     "trigger_debug": True,          # 命中时打印模板/分值/位置
+    "trigger_debug_interval_s": 1.5,  # 未过闸调试日志节流间隔
     "trigger_early_exit": True,     # 攒够 min_templates 个命中就停止扫描剩余模板
     "trigger_scale": 0.5,           # 扫描降采样比例（命中后用全分辨率细化框）
     "trigger_refine_pad": 16,       # 细化时在命中点周围搜索的像素半径（全分辨率）
@@ -49,6 +50,9 @@ class TriggerDetector:
         self.min_tpls = max(1, int(c.get("trigger_min_templates") or 2))
         self.cooldown_s = max(0.0, float(c.get("cooldown_s") or 0))
         self.debug = bool(c.get("trigger_debug", True))
+        self.dbg_interval = float(c.get("trigger_debug_interval_s", 1.5) or 1.5)
+        self._dbg_t = 0.0
+        self._dbg_prev = ""
         self.early_exit = bool(c.get("trigger_early_exit", True))
         try:
             self.scale = max(0.2, min(1.0, float(c.get("trigger_scale", 0.5) or 1.0)))
@@ -228,6 +232,7 @@ class TriggerDetector:
                 best_raw = (nm, s, float(lim))
         self.last_box, self.last_raw = best_box, best_raw
         self.last_ratio = best            # 兼容旧字段：现在就是原始分（0~1）
+        self.last_score, self.last_tpl = best, name   # score() 单独调用时也可读
         self.hit_tpls = hits_now
         return best, name
 
@@ -250,12 +255,30 @@ class TriggerDetector:
             if self.debug:
                 box = self.last_box or (-1, -1, 0, 0)
                 self.log(f"[trig] 命中 {n_hit} 张模板（需>={self.min_tpls}）："
-                         f"{','.join(self.hit_tpls[:4])} 最高 {raw_name} raw={raw_score:.3f} "
-                         f"box=({box[0]},{box[1]},{box[2]}x{box[3]}) "
+                         f"{','.join(self.hit_tpls[:4])} 最高 {raw_name} raw={raw_score:.3f}"
+                         f">={raw_lim:.3f} box=({box[0]},{box[1]},{box[2]}x{box[3]}) "
                          f"连续 {self.hits}/{self.want_hits}")
         else:
             self.hits = 0
+            self._debug_miss(n_hit, raw_name, raw_score, raw_lim)
         return self.hits >= self.want_hits
+
+    def _debug_miss(self, n_hit: int, tpl: str, score: float, lim: float) -> None:
+        """未过闸时按节流打印原因（部分命中 / 差一点过线）"""
+        if not self.debug:
+            return
+        partial = 0 < n_hit < self.min_tpls
+        near = lim > 0 and score >= lim * 0.9
+        if not (partial or near):
+            return
+        import time as _t
+        now = _t.monotonic()
+        if now - self._dbg_t < self.dbg_interval:
+            return
+        msg = (f"[trig] 未过闸 命中 {n_hit}/{self.min_tpls} 张："
+               f"{tpl or '-'}({score:.3f} / 阈值 {lim:.3f})")
+        self._dbg_t, self._dbg_prev = now, msg
+        self.log(msg)
 
     def reset(self) -> None:
         self.hits = 0

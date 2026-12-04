@@ -502,7 +502,7 @@ lie:
   - 230
   - 640
   - 580
-  trigger_threshold: 0.9
+  trigger_threshold: 0.84
   trigger_hits: 2
   idle_hz: 8
   cooldown_s: 2.5
@@ -533,7 +533,7 @@ lie:
   imgsz_native:
   - 512
   - 768
-  trigger_threshold_mask: 0.92
+  trigger_threshold_mask: 0.86
   trigger_use_mask: true
   target_roi:
   - 640
@@ -542,7 +542,7 @@ lie:
   - 560
   stuck_ms: 2500
   stuck_px: 6
-  trigger_min_templates: 2
+  trigger_min_templates: 1
   backoff_base_s: 10.0
   backoff_max_s: 30.0
   backoff_factor: 2.0
@@ -551,3 +551,4 @@ lie:
   suppress_px: 35
   success_moves: 20
   trigger_early_exit: true
+  trigger_scale: 1.0

@@ -739,11 +739,22 @@ class LiePageMixin:
         dets = det.detect(fr)
         # 触发模板也给一下分，方便排查"为什么没触发"
         trig = getattr(self, "_trig", None)
+        if trig is None:                     # 未启动监控：临时建一个，保证能看真实分
+            try:
+                from farm.minigame.trigger import TriggerDetector
+                trig = TriggerDetector(cfg, log=self._lie_log)
+                self._probe_trig = trig
+            except Exception as e:           # noqa: BLE001
+                self._lie_log(f"[trig] 临时触发器创建失败: {e!r}")
+                trig = None
         tscore, tname = (trig.score(fr) if trig is not None else (0.0, ""))
         tbox = getattr(trig, "last_box", None)
         if not dets:
-            self._lie_log(f"本帧无目标；触发分 {tscore:.2f}"
-                          f"（{tname or '无模板命中'}）框={tbox}")
+            n_hit = len(getattr(trig, "hit_tpls", []) or [])
+            need = int(cfg.get("trigger_min_templates") or 1)
+            self._lie_log(f"本帧无目标；触发分 {tscore:.3f}"
+                          f"（{tname or '无模板命中'}）命中={n_hit}/{need} "
+                          f"阈值={cfg.get('trigger_threshold')} 框={tbox}")
             return
         d = max(dets, key=lambda x: x["conf"])
         ax, ay = d["cx"], d["cy"]

@@ -9,6 +9,8 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 os.chdir(ROOT)
 
+from core.imgio import imread_u  # noqa: E402
+
 from farm.minigame.trigger import TriggerDetector  # noqa: E402
 
 fail = []
@@ -38,8 +40,66 @@ def write(path, img):
     return path
 
 
+
+def t6_new_defaults():
+    print("⑥ 生产默认参数（0.84/0.86/1 张/2 帧/scale 1.0）")
+    import yaml as _y
+    real = ["assets/trigger/tm_live_title.png"]
+    if not os.path.exists(real[0]):
+        print("  [skip] 缺少真实模板")
+        return
+    tpl = imread_u(real[0], cv2.IMREAD_COLOR)
+    h, w = tpl.shape[:2]
+    base = np.full((1080, 1920, 3), 45, np.uint8)
+    cv2.rectangle(base, (663, 250), (1263, 787), (210, 210, 210), -1)
+    popup = base.copy(); popup[252:252 + h, 668:668 + w] = tpl
+    empty = base.copy()
+
+    td = TriggerDetector({"trigger_templates": real, "trigger_threshold": 0.84,
+                          "trigger_threshold_mask": 0.86, "trigger_min_templates": 1,
+                          "trigger_hits": 2, "trigger_scale": 1.0,
+                          "trigger_roi": [640, 230, 640, 580]}, log=lambda m: None)
+    chk(td.update(popup) is False, "第 1 帧不立刻触发（hits=1）")
+    chk(td.update(popup) is True, f"第 2 帧触发（连续 {td.hits}/2）")
+    td.cool_down()
+    chk(td.update(empty) is False, "弹窗消失后不触发")
+    s_ok, _ = td.score(empty)
+    chk(s_ok < 0.84, f"无弹窗最高分 {s_ok:.3f} < 0.84")
+
+
+def t7_miss_debug():
+    print("⑦ 未过闸调试日志（节流）")
+    logs = []
+    td = TriggerDetector({"trigger_templates": ["assets/trigger/tm_live_title.png"],
+                          "trigger_threshold": 0.5, "trigger_min_templates": 2,
+                          "trigger_debug": True, "trigger_debug_interval_s": 0.25,
+                          "trigger_roi": [0, 0, 0, 0]}, log=lambda m: logs.append(m))
+    if not td.tpls:
+        print("  [skip] 缺少 tm_live_title.png")
+        return
+    tpl = imread_u("assets/trigger/tm_live_title.png", cv2.IMREAD_COLOR)
+    h, w = tpl.shape[:2]
+    frame = np.zeros((600, 800, 3), np.uint8)
+    frame[100:100 + h, 120:120 + w] = tpl
+
+    td.update(frame)
+    td.update(frame)                      # 间隔 < 0.25s，应被节流
+    miss = [m for m in logs if "未过闸" in m]
+    chk(len(miss) == 1, f"1.5s 窗口内只打 1 条（实际 {len(miss)}）")
+    if miss:
+        chk("1/2" in miss[0], f"日志含命中张数：{miss[0]}")
+
+    import time as _t
+    _t.sleep(0.3)
+    td.update(frame)                      # 过了节流窗口，应再打 1 条
+    miss2 = [m for m in logs if "未过闸" in m]
+    chk(len(miss2) == 2, f"节流窗口过后再打 1 条（累计 {len(miss2)}）")
+
+
 def main():
     os.makedirs("logs/_trig", exist_ok=True)
+    t6_new_defaults()
+    t7_miss_debug()
     tpl_rgb = write("logs/_trig/t_rgb.png", make_tpl(False))
     tpl_a = write("logs/_trig/t_alpha.png", make_tpl(True))
 
