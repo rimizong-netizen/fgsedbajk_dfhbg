@@ -29,6 +29,8 @@ def draw_boxes(frame, dets, target=None, *, show_boxes=True, show_false=True,
                 color, tag, thick = GREEN, "fake", 2       # 假目标 = 绿色
             elif kind == "game_panel":
                 color, tag, thick = GREY, "panel", 1
+            elif kind == "unknown":
+                color, tag, thick = GREY, "?", 1        # 未证明：灰框，不参与跟随
             else:
                 color, tag, thick = RED, "true", 2         # 真目标 = 红色
             x, y, w, h = int(d["x"]), int(d["y"]), int(d["w"]), int(d["h"])

@@ -273,6 +273,9 @@ class ShapesStateMachine:
         for d in dets:
             if d.get("true") is False:
                 continue
+            kind = d.get("kind")
+            if kind in ("false_shape", "unknown", "game_panel"):
+                continue                     # 只跟随被判定为真的图形
             if float(d.get("conf") or 0) < self.min_conf:
                 continue
             if (self._suppress_pos is not None and now < self._suppress_until):
