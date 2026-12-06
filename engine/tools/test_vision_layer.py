@@ -231,6 +231,50 @@ def t10_vector_post():
            for i in (np.array(keep2).flatten().tolist() if len(keep2) else [])]
     chk(old == new, f"{len(old)} 框完全一致")
 
+
+def t11_selector():
+    print("⑪ 真假判别（selector）：静止判假、移动选真、透明度算动")
+    import numpy as np
+    from farm.minigame.selector import CandidateSelector
+
+    class Ck:
+        def __init__(self):
+            self.t = 0.0
+        def now(self):
+            return self.t
+
+    ck = Ck()
+    sel = CandidateSelector({"decoy_min_frames": 5, "decoy_motion_px": 4,
+                             "transparent_eps": 2}, now=ck.now, log=lambda m: None)
+    frame = np.full((1080, 1920, 3), 80, np.uint8)
+    kinds = []
+    for i in range(8):
+        ck.t += 0.033
+        dets = [{"cx": 900, "cy": 500, "w": 100, "h": 100, "conf": 0.8},      # 静止
+                {"cx": 700 + i * 6, "cy": 600, "w": 100, "h": 100, "conf": 0.7}]  # 移动
+        out, tgt = sel.update(dets, frame)
+        kinds.append((out[0]["kind"], out[1]["kind"]))
+    chk(kinds[-1][0] == "false_shape", f"静止框被判假（{kinds[-1][0]}）")
+    chk(kinds[-1][1] == "true_shape", f"移动框被选为真（{kinds[-1][1]}）")
+    chk(tgt is not None and tgt.cx > 740, f"选中的是移动那条（cx={tgt.cx if tgt else None}）")
+    chk(sel.stats["decoy"] >= 1, f"判假计数 {sel.stats['decoy']}")
+
+    # 变透明（亮度下降）也算"真"
+    ck2 = Ck()
+    sel2 = CandidateSelector({"decoy_min_frames": 6, "decoy_motion_px": 4,
+                              "transparent_eps": 1.0}, now=ck2.now, log=lambda m: None)
+    ok = False
+    for i in range(8):
+        ck2.t += 0.033
+        # 框不动，但内部像素越来越暗 -> 逐渐透明
+        f2 = np.full((1080, 1920, 3), 80, np.uint8)
+        f2[450:550, 850:950] = max(10, 200 - i * 22)
+        out, tgt = sel2.update([{"cx": 900, "cy": 500, "w": 100, "h": 100, "conf": 0.9}], f2)
+        if tgt is not None and tgt.bright_trend >= 1.0:
+            ok = True
+    chk(ok, "静止但在变透明的框被识别为真（bright_trend 达标）")
+
+
 def main():
     for fn in (t1_semantic_and_providers, t2_letterbox_restore, t3_detect_fake_session,
                t4_roi_lock, t5_tracker_association, t7_tracker_jump_and_lost,

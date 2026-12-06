@@ -362,6 +362,8 @@ class LiePageMixin:
         from farm.minigame.trigger import TriggerDetector
         from farm.minigame.shapes_flow import ShapesStateMachine
         det = ShapesDetector(cfg, log=self._lie_log)
+        from farm.minigame.selector import CandidateSelector
+        self._sel = CandidateSelector(cfg, log=self._lie_log)
         if det.sess is None:
             self._lie_log("⚠ 模型没加载成功（检查 lie.model）")
             return
@@ -409,7 +411,14 @@ class LiePageMixin:
             # 识别 → 追踪（防切错/外推/平滑）→ 交回状态机一个目标
             dets = det.detect(fr)
             r = trk.update(dets)
-            self._det_overlay = (dets, r.get("out"), trig_state())
+            # ---- 真假判别（对齐 UM：单类模型 + 时序 motion/透明 判假）----
+            relabeled, chosen = [], None
+            try:
+                relabeled, chosen = self._sel.update(list(dets), fr)
+            except Exception as e:                 # noqa: BLE001
+                self._lie_log(f"[sel] 判别失败（忽略）: {e!r}")
+                relabeled = list(dets)
+            self._det_overlay = (relabeled, r.get("out"), trig_state())
             if r.get("out"):
                 x, y = r["out"]
                 return [{"cx": x, "cy": y, "conf": 1.0, "true": True,

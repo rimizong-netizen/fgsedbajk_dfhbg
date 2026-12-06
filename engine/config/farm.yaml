@@ -468,10 +468,10 @@ um_bridge:
   confirm_min_hits: 2
 lie:
   enabled: false
-  model: assets/minigame/shapes_opening_fp16.onnx
+  model: assets/minigame/shapes_yolo11s.onnx
   imgsz:
-  - 192
-  - 384
+  - 768
+  - 768
   conf: 0.25
   iou: 0.45
   max_det: 8
@@ -520,10 +520,10 @@ lie:
   roi_lock: false
   roi_pad: 20
   panel_roi:
-  - 580
-  - 200
-  - 760
-  - 620
+  - 433
+  - 162
+  - 1056
+  - 705
   max_jump_px: 220
   lost_ttl_ms: 180
   iou_penalty: 0.65
@@ -531,15 +531,15 @@ lie:
   smooth_fast: 0.1
   speed_split_px_s: 900
   imgsz_native:
-  - 192
-  - 384
+  - 512
+  - 768
   trigger_threshold_mask: 0.86
   trigger_use_mask: true
   target_roi:
-  - 640
-  - 240
-  - 640
-  - 560
+  - 433
+  - 162
+  - 1056
+  - 705
   stuck_ms: 2500
   stuck_px: 6
   trigger_min_templates: 1
