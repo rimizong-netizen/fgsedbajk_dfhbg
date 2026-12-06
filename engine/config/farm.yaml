@@ -468,10 +468,10 @@ um_bridge:
   confirm_min_hits: 2
 lie:
   enabled: false
-  model: assets/minigame/shapes_yolo11s.onnx
+  model: assets/minigame/shapes_opening_fp16.onnx
   imgsz:
-  - 512
-  - 768
+  - 192
+  - 384
   conf: 0.25
   iou: 0.45
   max_det: 8
@@ -531,8 +531,8 @@ lie:
   smooth_fast: 0.1
   speed_split_px_s: 900
   imgsz_native:
-  - 512
-  - 768
+  - 192
+  - 384
   trigger_threshold_mask: 0.86
   trigger_use_mask: true
   target_roi:

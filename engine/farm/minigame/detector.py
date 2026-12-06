@@ -36,6 +36,8 @@ _FALSE_KEYS = ("false", "fake", "decoy", "bait", "dummy")
 _PANEL_KEYS = ("panel", "dialog", "popup", "frame", "border", "window")
 
 
+_FALSE_KEYS = ("false", "fake", "noise", "distract", "ordinary")
+_TRUE_KEYS = ("true", "real", "target", "makeup", "camo")
 def _semantic(name: str) -> str:
     n = str(name).lower()
     if any(k in n for k in _PANEL_KEYS):
@@ -142,6 +144,12 @@ class ShapesDetector:
             if made is None:
                 made = ort.InferenceSession(self.model_path, so, providers=providers)
             self.sess = made
+            try:
+                _inp = self.sess.get_inputs()[0]
+                self._in_name = _inp.name
+                self._in_type = str(_inp.type or "tensor(float)")
+            except Exception:                      # noqa: BLE001
+                self._in_name, self._in_type = None, "tensor(float)"
             self.provider_used = self.sess.get_providers()[0]
             meta = self.sess.get_modelmeta().custom_metadata_map or {}
             nm = meta.get("names") or {}
@@ -170,8 +178,11 @@ class ShapesDetector:
         if self.sess is None or n <= 0:
             return
         try:
-            x = np.zeros((1, 3, self.in_h, self.in_w), np.float32)
-            name = self.sess.get_inputs()[0].name
+            dtype = np.float16 if "float16" in getattr(self, "_in_type", "") else np.float32
+            x = np.zeros((1, 3, self.in_h, self.in_w), dtype)
+            self._in_name = self.sess.get_inputs()[0].name
+            self._in_type = str(self.sess.get_inputs()[0].type or "tensor(float)")
+            name = self._in_name
             t0 = time.monotonic()
             for _ in range(max(1, n)):
                 self.sess.run(None, {name: x})
@@ -214,7 +225,13 @@ class ShapesDetector:
         crop = frame[ry:ry + rh, rx:rx + rw]
         lb, r, dw, dh = self._letterbox(crop)
         x = lb[:, :, ::-1].transpose(2, 0, 1)[None].astype(np.float32) / 255.0
-        pred = self.sess.run(None, {self.sess.get_inputs()[0].name: x})[0][0].T  # (N, 4+nc)
+        dtype = np.float16 if "float16" in getattr(self, "_in_type", "") else np.float32
+        x = x.astype(dtype)
+        name = getattr(self, "_in_name", None) or self.sess.get_inputs()[0].name
+        y = self.sess.run(None, {name: x})[0]
+        if y.dtype == np.float16:
+            y = y.astype(np.float32)
+        pred = y[0].T                                                    # (N, 4+nc)
         if pred.size == 0:
             return []
         nc = pred.shape[1] - 4
