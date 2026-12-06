@@ -470,9 +470,9 @@ lie:
   enabled: false
   model: assets/minigame/shapes_yolo11s.onnx
   imgsz:
-  - 256
-  - 384
-  conf: 0.45
+  - 512
+  - 768
+  conf: 0.25
   iou: 0.45
   max_det: 8
   target_class: 0
@@ -517,13 +517,13 @@ lie:
   - cuda
   - cpu
   warmup: 3
-  roi_lock: true
+  roi_lock: false
   roi_pad: 20
   panel_roi:
-  - 0
-  - 0
-  - 0
-  - 0
+  - 580
+  - 200
+  - 760
+  - 620
   max_jump_px: 220
   lost_ttl_ms: 180
   iou_penalty: 0.65
