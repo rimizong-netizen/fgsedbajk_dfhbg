@@ -24,6 +24,10 @@ DEFAULTS = {
     "min_conf": 0.35,              # 认作有效图形的最低置信度
     "aim_deadband_px": 3,
     "target_roi": [0, 0, 0, 0],   # 只接受落在这个区域内的目标（0 宽高=全屏）
+    "wait_dialog_close": True,   # 说明弹窗还在时不要开始跟随
+    "dialog_check_ms": 300,      # 复查弹窗是否还在的间隔
+    "dialog_gone_ms": 600,       # 弹窗消失持续这么久才认为游戏开始
+    "dialog_wait_max_s": 10.0,   # 弹窗一直不消失的上限
     "home_after_move_px": 15,  # 目标累计位移超过它（且 ROI 内）才撞角，避免为静态 UI 白拉鼠标
     "home_delay_ms": 250,      # 攒位移的最小观测时间
     "suppress_px": 35,         # 静态误检抑制半径（以上次 stuck 点为中心）
@@ -61,6 +65,10 @@ class ShapesStateMachine:
         self.aim_deadband = int(c.get("aim_deadband_px") or 3)
         self.stuck_ms = float(c.get("stuck_ms") or 2500)
         self.stuck_px = int(c.get("stuck_px") or 6)
+        self.wait_dialog = bool(c.get("wait_dialog_close", True))
+        self.dialog_check = max(0.05, float(c.get("dialog_check_ms", 300) or 300) / 1000.0)
+        self.dialog_gone = max(0.0, float(c.get("dialog_gone_ms", 600) or 0) / 1000.0)
+        self.dialog_wait_max = float(c.get("dialog_wait_max_s", 10.0) or 10.0)
         self.home_after_move = max(0, int(c.get("home_after_move_px", 15) or 0))
         self.home_delay = max(0.0, float(c.get("home_delay_ms", 250) or 0)) / 1000.0
         self.suppress_px = int(c.get("suppress_px") or 35)
@@ -93,6 +101,9 @@ class ShapesStateMachine:
         self._next_idle_tick = 0.0
         self._next_track_tick = 0.0
         self._last_seen = 0.0
+        self._dialog_visible_until = 0.0   # 弹窗可见的判定缓存
+        self._dialog_seen_at = 0.0         # 最近一次确认可见的时刻
+        self._next_dialog_check = 0.0
         self._home_done = False
         self._pause_ok = False
         self._anchor = None        # 卡死判定的锚点 (x, y)
@@ -161,6 +172,10 @@ class ShapesStateMachine:
             self._anchor_t = 0.0
             self._first_pos = None          # 首帧锚点（净位移的基准）
             self._cum_move = 0.0
+            self._dialog_visible_until = 0.0
+            self._dialog_seen_at = 0.0
+            self._next_dialog_check = 0.0
+            self._dialog_logged = False
         elif state == CONFIRM:
             self._do_confirm()
         elif state == RECOVER:
@@ -321,6 +336,16 @@ class ShapesStateMachine:
             if fr is None:
                 self.sleep(0.002)                     # 2ms 兜底，防止空转占满 CPU
                 return self.state
+
+            # ---- 弹窗闸：说明弹窗还在，就别跟着样例图/背景石头跑 ----
+            if self.wait_dialog and self._dialog_still_open(fr, now):
+                self._last_seen = now                 # 别触发 end_grace
+                waited = now - self._t_takeover
+                if waited > self.dialog_wait_max:
+                    self.log(f"[lie] 说明弹窗 {waited:.1f}s 仍未消失 -> 判异常收尾")
+                    self._on_false_positive(None, "dialog-stuck")
+                return self.state
+
             dets = self._detect(fr)
             hit = self._pick(dets)
             if hit is None:
@@ -420,6 +445,38 @@ class ShapesStateMachine:
             self._enter(RECOVER, why)
         else:
             self._do_recover()
+
+    # ------------------------------------------------------------ 弹窗闸
+    def _dialog_still_open(self, frame, now: float) -> bool:
+        """触发模板还命中 = 说明弹窗还在屏上（按 dialog_check 间隔复查，控成本）"""
+        if now >= self._next_dialog_check:
+            self._next_dialog_check = now + self.dialog_check
+            vis = False
+            trg = self.trigger
+            if trg is not None:
+                try:
+                    s, _nm = trg.score(frame)
+                    lim = float(getattr(trg, "last_limit", 0.0) or 0.0) \
+                        or float(getattr(trg, "threshold", 0.84))
+                    vis = s >= lim
+                except Exception:                  # noqa: BLE001
+                    vis = False
+            if vis:
+                self._dialog_visible_until = now + self.dialog_check * 1.5
+                self._dialog_seen_at = now
+            else:
+                # 消失要持续 dialog_gone_ms 才认定"游戏开始"
+                if self._dialog_seen_at and (now - self._dialog_seen_at) < self.dialog_gone:
+                    vis = True
+        else:
+            vis = now < self._dialog_visible_until
+        if vis and not getattr(self, "_dialog_logged", False):
+            self._dialog_logged = True
+            self.log("[lie] 说明弹窗仍在屏上 -> 等待游戏开始（不跟随样例图/背景）")
+        elif not vis and getattr(self, "_dialog_logged", False):
+            self._dialog_logged = False
+            self.log("[lie] 说明弹窗已消失 -> 开始寻找真图形")
+        return vis
 
     # ------------------------------------------------------------ 假阳性 / 成功
     def _on_false_positive(self, pos=None, why: str = "false-positive") -> None:
