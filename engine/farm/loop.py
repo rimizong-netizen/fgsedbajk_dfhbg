@@ -2557,6 +2557,8 @@ class FarmLoop:
         out = {"alive": False, "in_box": 0, "nearby": 0, "dist": -1.0}
         if self.combat is None:
             return out
+        if frame is None and not getattr(self, "_frame", None):
+            return out                     # 没有画面就无法判定交战框 -> 不占位
         snap = None
         try:
             snap = self.combat.perception_snapshot()
@@ -2569,8 +2571,10 @@ class FarmLoop:
                 out["in_box"] = 0
             out["alive"] = out["in_box"] > 0
             return out
+        # ★ 注意：snapshot["mobs"] 是"扫描区内全部检出"，不是攻击框！
+        #   真正的交战框计数必须用 n_mobs_in_range()（MIMI 矩形 ±320×±120）
         try:
-            out["in_box"] = len(snap.get("mobs") or [])
+            out["in_box"] = int(self.combat.n_mobs_in_range(frame))
         except Exception:                          # noqa: BLE001
             out["in_box"] = 0
         engage = float(getattr(self.combat, "engage", 0.0) or 0.0)

@@ -196,6 +196,7 @@ def test_clear_wait():
     loop._clear_logged = False
     loop.st = {"hp": 500.0}
     loop.log = lambda m: None
+    loop._frame = object()
     t = time.monotonic()
 
     # 无怪：第一次进入建立计时，第二帧即确认清空 -> 放行
@@ -218,6 +219,7 @@ def test_clear_wait():
     loop2._clear_logged = False
     loop2.st = {"hp": 500.0}
     loop2.log = lambda m: None
+    loop2._frame = object()
     loop2.combat = _Combat(in_box=1)
     t2 = time.monotonic()
     assert loop2._clear_wait_ok(t2) is True, "有怪：开始等"
@@ -246,6 +248,7 @@ def test_clear_wait():
     loop3._clear_logged = False
     loop3.st = {"hp": 500.0}
     loop3.log = lambda m: None
+    loop3._frame = object()
     loop3.combat = _Combat(in_box=1)
     t3 = time.monotonic()
     assert loop3._clear_wait_ok(t3) is True
