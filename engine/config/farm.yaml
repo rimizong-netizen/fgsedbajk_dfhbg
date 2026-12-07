@@ -472,7 +472,7 @@ lie:
   imgsz:
   - 512
   - 512
-  conf: 0.3
+  conf: 0.2
   iou: 0.45
   max_det: 8
   target_class: 0
@@ -553,3 +553,4 @@ lie:
   trigger_early_exit: true
   trigger_scale: 1.0
   use_model_labels: true
+  min_conf: 0.25

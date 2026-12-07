@@ -424,6 +424,20 @@ class LiePageMixin:
                     self._lie_log(f"[sel] 判别失败（忽略）: {e!r}")
                     relabeled = list(dets)
             self._det_overlay = (relabeled, r.get("out"), trig_state())
+            # ---- 真/假计数诊断（1s 节流）----
+            try:
+                import time as _t
+                now = _t.monotonic()
+                if now - float(getattr(self, "_det_stat_t", 0.0)) >= 1.0:
+                    self._det_stat_t = now
+                    n_true = sum(1 for d in relabeled if d.get("kind") == "true_shape")
+                    n_false = sum(1 for d in relabeled if d.get("kind") == "false_shape")
+                    best_true = max([float(d.get("conf") or 0) for d in relabeled
+                                     if d.get("kind") == "true_shape"] or [0.0])
+                    self._lie_log(f"[det] 真{n_true} 假{n_false} 最高真conf={best_true:.3f} "
+                                  f"conf>={cfg.get('conf')}")
+            except Exception:                      # noqa: BLE001
+                pass
             if r.get("out"):
                 x, y = r["out"]
                 return [{"cx": x, "cy": y, "conf": 1.0, "true": True,
