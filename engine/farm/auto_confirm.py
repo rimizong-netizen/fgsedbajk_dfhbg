@@ -209,6 +209,8 @@ class AutoConfirmer:
                 continue
             hit = self.finder.find(f)
             sc = hit["score"] if hit else 0.0
+            if hit and sc > best_seen:
+                best_tpl = str(hit.get("tpl") or "")     # ★ 先记模板名，再更新最高分
             best_seen = max(best_seen, sc)
             if hit and sc >= self.threshold:
                 hits += 1
@@ -216,8 +218,6 @@ class AutoConfirmer:
                     break
             else:
                 hits = 0
-            if hit and sc > best_seen:
-                best_tpl = str(hit.get("tpl") or "")
             sleep(self.poll_ms / 1000.0)
         res["score"] = round(best_seen, 3)
         if none_n and none_n >= max(1, poll_n // 2):

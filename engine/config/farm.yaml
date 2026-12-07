@@ -552,7 +552,7 @@ lie:
   - 162
   - 1056
   - 705
-  stuck_ms: 2500
+  stuck_ms: 3500
   stuck_px: 6
   trigger_min_templates: 1
   backoff_base_s: 10.0
@@ -566,3 +566,4 @@ lie:
   trigger_scale: 1.0
   use_model_labels: true
   min_conf: 0.25
+  stuck_span_px: 10

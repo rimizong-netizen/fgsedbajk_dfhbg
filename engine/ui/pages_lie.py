@@ -410,21 +410,24 @@ class LiePageMixin:
                 self._lie_frame_size = (int(fr.shape[1]), int(fr.shape[0]))
             except Exception:                      # noqa: BLE001
                 pass
-            # 识别 → 追踪（防切错/外推/平滑）→ 交回状态机一个目标
+            # 识别 → 真假判别 → 追踪（先判别再追踪，避免预览框与控鼠目标脱节）
             dets = det.detect(fr)
-            r = trk.update(dets)
-            # ---- 真假判别（对齐 UM：单类模型 + 时序 motion/透明 判假）----
             relabeled, chosen = [], None
             dual = bool(cfg.get("use_model_labels")) and len(getattr(det, "names", {}) or {}) >= 2
             if dual:
-                # 模型自带两类（ordinary_opening / true_makeup_opening）-> 直接采信类别
+                # 模型自带两类（target / fake）-> 直接采信类别
                 relabeled = list(dets)
+                feed = list(dets)
             else:
+                # 单类模型：CandidateSelector 先用时序判真/假，再把"判真结果"喂给追踪器
                 try:
                     relabeled, chosen = self._sel.update(list(dets), fr)
                 except Exception as e:             # noqa: BLE001
                     self._lie_log(f"[sel] 判别失败（忽略）: {e!r}")
                     relabeled = list(dets)
+                    chosen = None
+                feed = list(relabeled)
+            r = trk.update(feed)
             self._det_overlay = (relabeled, r.get("out"), trig_state())
             # ---- 真/假计数诊断（1s 节流）----
             try:
@@ -442,7 +445,17 @@ class LiePageMixin:
                 pass
             if r.get("out"):
                 x, y = r["out"]
-                return [{"cx": x, "cy": y, "conf": 1.0, "true": True,
+                # ★ 透传真实置信度（原来写死 1.0，导致 shapes_flow 的 min_conf 形同虚设）
+                conf = 0.0
+                if chosen is not None:
+                    conf = float(chosen.get("conf") or 0.0)
+                if conf <= 0:
+                    trues = [float(d.get("conf") or 0.0) for d in relabeled
+                             if d.get("kind") == "true_shape"]
+                    conf = max(trues) if trues else 0.0
+                if conf <= 0:
+                    conf = float((r.get("target") or {}).get("conf") or 0.0)
+                return [{"cx": x, "cy": y, "conf": conf, "true": True,
                          "state": r.get("state")}]
             return []
 
@@ -467,6 +480,10 @@ class LiePageMixin:
                 det.reset_roi()                     # 下一局重新锁 panel ROI
             if new_st in ("RECOVER", "IDLE"):
                 trk.reset()                         # 清轨迹/速度/锁定
+                try:
+                    self._sel.reset()               # ★ 同步清候选轨迹，防上一局残留
+                except Exception:                   # noqa: BLE001
+                    pass
             if new_st == "TRACKING":
                 self._lie_log(f"[lie] 视觉层: provider={det.provider_used} "
                               f"预热{det.warm_ms:.0f}ms 轨迹={trk.stats}")
@@ -478,7 +495,8 @@ class LiePageMixin:
                 trigger=trig,
                 host_pause=self._lie_host_pause,
                 host_resume=self._lie_host_resume,
-                confirm_fn=_confirm)
+                confirm_fn=_confirm,
+                on_dialog_closed=trk.reset)   # 说明弹窗消失 -> 重置追踪器
         self._sm = sm
         self._sm_stop = threading.Event()
         self.lbl_lie.config(text=f"监控中（{sm.state}）")

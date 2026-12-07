@@ -35,8 +35,9 @@ DEFAULTS = {
     "backoff_max_s": 30.0,     # 退避封顶
     "backoff_factor": 2.0,     # 每多一次假阳性乘它
     "success_moves": 20,       # TRACKING 里输出这么多条 move 视为"有效跟随"，清零退避
-    "stuck_ms": 2500,          # 目标几乎不动超过这么久 -> 判为假阳性（HUD/固定图标）
-    "stuck_px": 6,             # "几乎不动"的阈值（像素）
+    "stuck_ms": 3500,          # 目标几乎不动超过这么久 -> 判为假阳性（HUD/固定图标）
+    "stuck_px": 6,             # 单帧位移阈值（像素）
+    "stuck_span_px": 10,       # 窗口内最大活动跨度（包络），小于它才算"没动"""
 }
 
 IDLE, PREPARE, TRACKING, CONFIRM, RECOVER = (
@@ -63,8 +64,9 @@ class ShapesStateMachine:
         self.track_period = 1.0 / max(1.0, float(c.get("track_hz") or 30))
         self.min_conf = float(c.get("min_conf") or 0.35)
         self.aim_deadband = int(c.get("aim_deadband_px") or 3)
-        self.stuck_ms = float(c.get("stuck_ms") or 2500)
+        self.stuck_ms = float(c.get("stuck_ms") or 3500)
         self.stuck_px = int(c.get("stuck_px") or 6)
+        self.stuck_span_px = float(c.get("stuck_span_px") or 10)
         self.wait_dialog = bool(c.get("wait_dialog_close", True))
         self.dialog_check = max(0.05, float(c.get("dialog_check_ms", 300) or 300) / 1000.0)
         self.dialog_gone = max(0.0, float(c.get("dialog_gone_ms", 600) or 0) / 1000.0)
@@ -86,6 +88,10 @@ class ShapesStateMachine:
         self.host_pause = None          # (reason) -> None  停键鼠+放键+挂起视觉
         self.host_resume = None         # (reason) -> None  恢复挂机
         self.confirm_fn = None          # () -> bool  结算确认（内部自带超时/复检）
+        self.on_dialog_closed = None    # 说明弹窗消失瞬间的回调（重置外部追踪器）
+        self._dialog_open_prev = False
+        self._verified = False          # 本局是否已通过"真动验证"
+        self._win = []                  # [(t,x,y)] 活动窗口样本（判静止用）
         self.home_fn = None             # () -> bool  撞角归零（默认走 pointer.resync）
         self.trigger = None             # farm.minigame.trigger.TriggerDetector
         self.on_state = None            # (old, new) -> None  状态切换通知（UI/视觉层用）
@@ -120,6 +126,7 @@ class ShapesStateMachine:
 
     # ------------------------------------------------------------ 装配
     def bind(self, *, frame_fn=None, detect_fn=None, pointer=None,
+             on_dialog_closed=None,
              host_pause=None, host_resume=None, confirm_fn=None,
              home_fn=None, trigger=None, on_state=None):
         if frame_fn is not None:
@@ -134,6 +141,8 @@ class ShapesStateMachine:
             self.host_resume = host_resume
         if confirm_fn is not None:
             self.confirm_fn = confirm_fn
+        if on_dialog_closed is not None:
+            self.on_dialog_closed = on_dialog_closed
         if home_fn is not None:
             self.home_fn = home_fn
         if trigger is not None:
@@ -239,6 +248,7 @@ class ShapesStateMachine:
         self.log(f"[lie] 结算确认结果: {'已消除弹窗' if ok else '未命中/未消除'}")
         if ok:
             self.stats["confirm_ok"] += 1
+            self._on_success()                  # 弹窗确认成功：清退避/抑制
         self._enter(RECOVER, "confirm 完成" if ok else "confirm 超时/跳过")
 
     # ------------------------------------------------------------ 主步进
@@ -343,7 +353,22 @@ class ShapesStateMachine:
                 return self.state
 
             # ---- 弹窗闸：说明弹窗还在，就别跟着样例图/背景石头跑 ----
-            if self.wait_dialog and self._dialog_still_open(fr, now):
+            _dlg_open = bool(self.wait_dialog and self._dialog_still_open(fr, now))
+            if self._dialog_open_prev and not _dlg_open:
+                # 弹窗刚消失：清掉弹窗期间被污染的追踪状态
+                self._first_pos = None
+                self._anchor, self._anchor_t = None, 0.0
+                self._win.clear()
+                self._home_done = False
+                self._verified = False
+                self.log("[lie] 说明弹窗已消失 -> 重置追踪，开始寻找真图形")
+                try:
+                    if callable(self.on_dialog_closed):
+                        self.on_dialog_closed()
+                except Exception as e:             # noqa: BLE001
+                    self.log(f"[lie] 弹窗消失回调异常: {e!r}")
+            self._dialog_open_prev = _dlg_open
+            if _dlg_open:
                 self._last_seen = now                 # 别触发 end_grace
                 waited = now - self._t_takeover
                 if waited > self.dialog_wait_max:
@@ -356,30 +381,52 @@ class ShapesStateMachine:
             if hit is None:
                 if (now - self._last_seen) * 1000.0 >= self.end_grace * 1000.0:
                     self.log(f"[lie] 连续 {self.end_grace*1000:.0f}ms 无图形 -> CONFIRM")
+                    self._on_success()          # 正常走完一局：清退避/抑制
                     self._enter(CONFIRM, "end-grace")
                 return self.state
 
             self._last_seen = now
             ax, ay = int(hit["cx"]), int(hit["cy"])
 
-            # ---- ① 真动验证：用"相对首帧锚点的净位移"，原地抖动不累计 ----
-            if self._first_pos is None:
-                # 首次检出：钉死锚点，记录时刻
+            # ---- ① 真动验证：净位移(首帧锚点) + 窗口活动跨度，双条件 ----
+            # 已经验证过（撞角完成）就不再回退，避免"折返绕回原点"被当成没动
+            if self._home_done:
+                self._verified = True
+            if self._first_pos is None and not self._home_done:
                 self._first_pos, self._t_first = (ax, ay), now
                 self._cum_move = 0.0
+                self._win.clear()
                 self.stats["homes_skipped"] = int(self.stats.get("homes_skipped", 0)) + 1
-            ox, oy = self._first_pos
-            self._cum_move = float(math.hypot(ax - ox, ay - oy))   # 净位移（欧氏）
-            verified = (self._cum_move >= self.home_after_move and
-                        (now - self._t_first) >= self.home_delay)
+            if self._first_pos is not None:
+                ox, oy = self._first_pos
+                self._cum_move = float(math.hypot(ax - ox, ay - oy))
+            # 窗口样本（判"到底动没动"看包络，不看首尾直线）
+            self._win.append((now, ax, ay))
+            if len(self._win) > 400:
+                del self._win[:200]
+            span = 0.0
+            if self._win:
+                xs = [p[1] for p in self._win]
+                ys = [p[2] for p in self._win]
+                span = float(math.hypot(max(xs) - min(xs), max(ys) - min(ys)))
+            verified = self._home_done or (
+                self._cum_move >= self.home_after_move
+                and (now - self._t_first) >= self.home_delay)
             if not verified:
-                # 还没证明"真动"：不撞角、不下发；但同时用卡死判定兜底
+                # 还没证明"真动"：不撞角、不下发；用"包络跨度 + 时长"兜底判静态
                 if self._anchor is None:
                     self._anchor, self._anchor_t = (ax, ay), now
                 elif (now - self._anchor_t) * 1000.0 >= self.stuck_ms:
-                    self.log(f"[lie] 目标 ({ax},{ay}) 净位移仅 {self._cum_move:.0f}px "
-                             f"且 {self.stuck_ms:.0f}ms 未动 -> 静态假阳性，直接 RECOVER")
-                    self._on_false_positive((ax, ay), "stuck-before-home")
+                    if span >= self.stuck_span_px:
+                        # 一直在动，只是没走出首帧锚点半径 -> 刷新锚点，继续等
+                        self._anchor, self._anchor_t = (ax, ay), now
+                        self.log(f"[lie] 目标仍在活动（跨度 {span:.0f}px，净位移 "
+                                 f"{self._cum_move:.0f}px）-> 刷新静止计时")
+                    else:
+                        self.log(f"[lie] 目标 ({ax},{ay}) 跨度仅 {span:.0f}px / 净位移 "
+                                 f"{self._cum_move:.0f}px 且 {self.stuck_ms:.0f}ms 未动 "
+                                 f"-> 静态假阳性，直接 RECOVER")
+                        self._on_false_positive((ax, ay), "stuck-before-home")
                 return self.state
 
             # ---- ② 通过验证：撞角一次（真正接管鼠标）----
@@ -394,9 +441,13 @@ class ShapesStateMachine:
                 self.stats["homes"] += 1
                 self.log(f"[lie] 真动已验证（净位移 {self._cum_move:.0f}px）-> 撞角: "
                          f"{'OK' if ok else '失败(继续跟随)'}")
+                # ★ 撞角完成后重置静止判定窗口：撞角耗时不算进 before-home 未动时长
+                self._verified = True
+                self._first_pos = None
                 self._anchor, self._anchor_t = None, 0.0
+                self._win.clear()
 
-            # ---- ③ 卡死判定（撞角之后）----
+            # ---- ③ 卡死判定（撞角之后，同样看窗口包络，不只看首尾）----
             if self._anchor is None:
                 self._anchor, self._anchor_t = (ax, ay), now
             else:
@@ -404,10 +455,13 @@ class ShapesStateMachine:
                 if moved > self.stuck_px:
                     self._anchor, self._anchor_t = (ax, ay), now
                 elif self.stuck_ms > 0 and (now - self._anchor_t) * 1000.0 >= self.stuck_ms:
-                    self.log(f"[lie] 目标卡在 ({ax},{ay}) "
-                             f"{(now - self._anchor_t)*1000:.0f}ms 没动 -> 判为假阳性")
-                    self._on_false_positive((ax, ay), "stuck-target")
-                    return self.state
+                    if span >= self.stuck_span_px:
+                        self._anchor, self._anchor_t = (ax, ay), now
+                    else:
+                        self.log(f"[lie] 目标卡在 ({ax},{ay}) 跨度 {span:.0f}px "
+                                 f"{(now - self._anchor_t)*1000:.0f}ms 没动 -> 判为假阳性")
+                        self._on_false_positive((ax, ay), "stuck-target")
+                        return self.state
 
             # ---- ④ 跟随（死区）----
             last = self.last_aim

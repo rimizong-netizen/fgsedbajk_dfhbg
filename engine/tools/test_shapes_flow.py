@@ -341,10 +341,118 @@ def t11_jitter_no_home():
     chk(not ptr.moves, f"也不下发 move（{len(ptr.moves)}）")
     chk(sm._cum_move < 15, f"净位移 {sm._cum_move:.1f}px < 15")
 
+
+
+def t12_foldback_not_stuck():
+    print("⑦ 撞角后折返回首帧附近 -> 不误杀")
+    sm, st, ptr, trig, ck = make({"end_grace_ms": 900, "home_after_move_px": 15,
+                                  "home_delay_ms": 0, "stuck_ms": 1200,
+                                  "stuck_span_px": 10})
+    st["frame"] = {"trigger": True}
+    st["dets"] = [{"cx": 500, "cy": 400, "conf": 0.9, "true": True}]
+    to_prepare(sm, st, ck)
+    sm.step()
+    chk(sm.state == TRACKING, "进入 TRACKING")
+    for cx in (510, 522, 540):
+        st["dets"] = [{"cx": cx, "cy": 400, "conf": 0.9, "true": True}]
+        tick(sm, ck, 0.05)
+    chk(ptr.homes == 1, f"真动 -> 撞角 {ptr.homes} 次")
+    # 折返：回到首帧 (500,400) 附近，净位移缩到 <15px
+    for cx in (535, 520, 505, 501):
+        st["dets"] = [{"cx": cx, "cy": 400, "conf": 0.9, "true": True}]
+        tick(sm, ck, 0.3)
+    ck.t += 2.0          # 超过 stuck_ms，但撞角后窗口已重置
+    sm.step()
+    chk(sm.state == TRACKING, f"折返后仍在 TRACKING（{sm.state}），没被判 stuck-before-home")
+
+
+def t13_real_static_stuck():
+    print("⑧ 真静态（跨度极小）-> 到 stuck_ms 判假阳性")
+    sm, st, ptr, trig, ck = make({"home_after_move_px": 15, "stuck_ms": 1000,
+                                  "stuck_span_px": 10})
+    st["frame"] = {"trigger": True}
+    st["dets"] = [{"cx": 500, "cy": 400, "conf": 0.9, "true": True}]
+    to_prepare(sm, st, ck)
+    sm.step()
+    for _ in range(3):
+        tick(sm, ck, 0.2)
+    chk(ptr.homes == 0, "静态不撞角")
+    ck.t += 1.2
+    sm.step()
+    chk(sm.state == RECOVER, f"静态超时 -> {sm.state}")
+    chk(ptr.releases >= 1 or sm.stats.get("false_positive", 0) >= 1,
+        f"走了假阳性分支（释放 {ptr.releases} 次 / fp={sm.stats.get('false_positive', 0)}）")
+
+
+def t14_moving_but_small_net():
+    print("⑨ 一直在动但净位移不足 -> 不判静止")
+    sm, st, ptr, trig, ck = make({"home_after_move_px": 40, "stuck_ms": 800,
+                                  "stuck_span_px": 8})
+    st["frame"] = {"trigger": True}
+    st["dets"] = [{"cx": 500, "cy": 400, "conf": 0.9, "true": True}]
+    to_prepare(sm, st, ck)
+    sm.step()
+    # 在 500±12 内来回晃：净位移始终 < 40，但跨度 24 > 8
+    for i in range(12):
+        cx = 512 if i % 2 == 0 else 488
+        st["dets"] = [{"cx": cx, "cy": 400, "conf": 0.9, "true": True}]
+        tick(sm, ck, 0.25)
+    chk(sm.state == TRACKING, f"仍在 TRACKING（{sm.state}）")
+
+
+def t15_dialog_gone_resets():
+    print("⑩ 说明弹窗消失 -> 重置首帧锚点并回调")
+    sm, st, ptr, trig, ck = make({"wait_dialog_close": True, "dialog_check_ms": 100,
+                                  "dialog_gone_ms": 0, "home_after_move_px": 15})
+    hits = {"n": 0}
+    sm.on_dialog_closed = lambda: hits.__setitem__("n", hits["n"] + 1)
+    st["frame"] = {"trigger": True}
+    to_prepare(sm, st, ck)
+    st["dets"] = [{"cx": 700, "cy": 300, "conf": 0.9, "true": True}]
+    sm.step()                                   # PREPARE -> TRACKING
+    # 先制造"弹窗还在"的一帧
+    sm._dialog_visible_until = ck.t + 5.0
+    sm._next_dialog_check = 0.0
+    sm._dialog_open_prev = True
+    sm._first_pos = (700, 300)
+    tick(sm, ck, 0.2)
+    # 再制造"弹窗消失"的一帧（可见期已过、gone=0）
+    sm._dialog_visible_until = ck.t
+    sm._dialog_seen_at = None
+    sm._next_dialog_check = 0.0
+    tick(sm, ck, 0.2)
+    # 重置后同一帧会用当前真图形重新钉锚点，因此应为新点而不是空
+    chk(sm._first_pos is not None and not sm._home_done,
+        f"弹窗消失后重新起锚 (_first_pos={sm._first_pos}, home_done={sm._home_done})")
+    chk(hits["n"] >= 1, f"回调被调用 {hits['n']} 次")
+
+
+def t16_endgrace_resets_backoff():
+    print("⑪ end-grace 正常收尾 -> 退避/抑制清零")
+    sm, st, ptr, trig, ck = make({"end_grace_ms": 300, "home_after_move_px": 15})
+    st["frame"] = {"trigger": True}
+    st["dets"] = [{"cx": 500, "cy": 400, "conf": 0.9, "true": True}]
+    to_prepare(sm, st, ck)
+    sm.step()
+    for cx in (510, 522, 540):
+        st["dets"] = [{"cx": cx, "cy": 400, "conf": 0.9, "true": True}]
+        tick(sm, ck, 0.05)
+    sm._false_streak = 2
+    sm._suppress_pos = (500, 400)
+    st["dets"] = []
+    ck.t += 0.4
+    sm.step()
+    chk(sm.state in (RECOVER,), f"无图形 -> {sm.state}")
+    chk(sm._false_streak == 0 and sm._suppress_pos is None,
+        f"退避已清（streak={sm._false_streak}, pos={sm._suppress_pos}）")
+
+
 def main():
     for fn in (t1_idle_trigger, t2_prepare_timeout, t3_prepare_to_tracking,
                t4_tracking, t5_exception_guard, t6_hard_timeout,
-               t7_recover_cooldown, t8_deferred_home, t9_backoff_and_suppress, t11_jitter_no_home):
+               t7_recover_cooldown, t8_deferred_home, t9_backoff_and_suppress, t11_jitter_no_home,
+               t12_foldback_not_stuck, t13_real_static_stuck, t14_moving_but_small_net,
+               t15_dialog_gone_resets, t16_endgrace_resets_backoff):
         fn()
     print()
     if fail:

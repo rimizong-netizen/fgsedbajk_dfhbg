@@ -31,13 +31,9 @@ DEFAULTS = {
 }
 
 # 类别名 → 语义
-_TRUE_KEYS = ("true", "real", "genuine", "target", "camo", "shape")
-_FALSE_KEYS = ("false", "fake", "decoy", "bait", "dummy")
+_TRUE_KEYS = ("true", "real", "genuine", "target", "makeup", "camo", "shape")
+_FALSE_KEYS = ("false", "fake", "decoy", "bait", "dummy", "noise", "distract", "ordinary")
 _PANEL_KEYS = ("panel", "dialog", "popup", "frame", "border", "window")
-
-
-_FALSE_KEYS = ("false", "fake", "noise", "distract", "ordinary")
-_TRUE_KEYS = ("true", "real", "target", "makeup", "camo")
 def _semantic(name: str) -> str:
     n = str(name).lower()
     if any(k in n for k in _PANEL_KEYS):
