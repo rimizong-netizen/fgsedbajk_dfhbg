@@ -478,14 +478,19 @@ um_bridge:
   confirm_use_shm: true
   confirm_shm_name: LocalKVM_Frame_v1
   confirm_fallback_click: true
-  confirm_threshold_btn: 0.7
+  confirm_threshold_btn: 0.75
+  confirm_btn_roi:
+  - 1040
+  - 550
+  - 80
+  - 50
 lie:
   enabled: false
   model: assets/minigame/shapes_target_fake_11n_final.onnx
   imgsz:
   - 512
   - 512
-  conf: 0.2
+  conf: 0.15
   iou: 0.45
   max_det: 8
   target_class: 0
@@ -566,6 +571,7 @@ lie:
   trigger_early_exit: true
   trigger_scale: 1.0
   use_model_labels: true
-  min_conf: 0.25
+  min_conf: 0.18
   stuck_span_px: 10
   end_grace_hard_ms: 9000
+  min_conf_track: 0.1

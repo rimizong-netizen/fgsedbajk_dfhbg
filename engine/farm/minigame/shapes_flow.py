@@ -38,6 +38,7 @@ DEFAULTS = {
     "success_moves": 20,       # TRACKING 里输出这么多条 move 视为"有效跟随"，清零退避
     "stuck_ms": 3500,          # 目标几乎不动超过这么久 -> 判为假阳性（HUD/固定图标）
     "stuck_px": 6,             # 单帧位移阈值（像素）
+    "min_conf_track": 0.10,    # 已在跟随中（渐隐/半透明）时的最低置信度（比 min_conf 更松）
     "stuck_span_px": 10,       # 窗口内最大活动跨度（包络），小于它才算"没动"""
 }
 
@@ -65,6 +66,7 @@ class ShapesStateMachine:
         self.hard_timeout = float(c.get("max_takeover_sec") or 45.0)
         self.track_period = 1.0 / max(1.0, float(c.get("track_hz") or 30))
         self.min_conf = float(c.get("min_conf") or 0.35)
+        self.min_conf_track = float(c.get("min_conf_track") or 0.10)
         self.aim_deadband = int(c.get("aim_deadband_px") or 3)
         self.stuck_ms = float(c.get("stuck_ms") or 3500)
         self.stuck_px = int(c.get("stuck_px") or 6)
@@ -291,7 +293,10 @@ class ShapesStateMachine:
             kind = d.get("kind")
             if kind in ("false_shape", "unknown", "game_panel"):
                 continue                     # 只跟随被判定为真的图形
-            if float(d.get("conf") or 0) < self.min_conf:
+            _min_conf = (self.min_conf_track
+                         if (self.state == TRACKING and getattr(self, "_home_done", False))
+                         else self.min_conf)
+            if float(d.get("conf") or 0) < _min_conf:
                 continue
             if (self._suppress_pos is not None and now < self._suppress_until):
                 sx, sy = self._suppress_pos

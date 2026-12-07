@@ -213,7 +213,7 @@ class ShapesDetector:
         canvas[dh:dh + nh, dw:dw + nw] = resized
         return canvas, r, dw, dh
 
-    def detect(self, frame):
+    def detect(self, frame, conf=None):
         """-> list of {kind, cls, conf, x, y, w, h, cx, cy}（坐标=原始帧）"""
         if self.sess is None or frame is None:
             return []
@@ -238,7 +238,8 @@ class ShapesDetector:
         else:
             cls_all = np.zeros(pred.shape[0], dtype=np.int64)
             conf_all = pred[:, 4]
-        keep_mask = conf_all >= self.conf
+        _conf = float(self.conf if conf is None else conf)
+        keep_mask = conf_all >= _conf
         if not bool(keep_mask.any()):
             return []
         sel = pred[keep_mask]
@@ -247,7 +248,7 @@ class ShapesDetector:
         boxes = boxes.astype(np.float32).tolist()
         scores = conf_all[keep_mask].astype(np.float32).tolist()
         clss = cls_all[keep_mask].astype(int).tolist()
-        keep = cv2.dnn.NMSBoxes(boxes, scores, self.conf, self.iou)
+        keep = cv2.dnn.NMSBoxes(boxes, scores, _conf, self.iou)
         out = []
         for i in np.array(keep).flatten().tolist() if len(keep) else []:
             bx, by, bw, bh = boxes[i]

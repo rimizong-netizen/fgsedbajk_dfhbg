@@ -1,3 +1,4 @@
+import io
 """「过测谎」页（内置版，左侧功能栏）
 
 复刻 UnifiedMonitor 的 shapes 小游戏控制：
@@ -411,7 +412,7 @@ class LiePageMixin:
             except Exception:                      # noqa: BLE001
                 pass
             # 识别 → 真假判别 → 追踪（先判别再追踪，避免预览框与控鼠目标脱节）
-            dets = det.detect(fr)
+            dets = det.detect(fr, conf=float(cfg.get('conf') or 0.15))
             relabeled, chosen = [], None
             dual = bool(cfg.get("use_model_labels")) and len(getattr(det, "names", {}) or {}) >= 2
             if dual:
@@ -462,9 +463,20 @@ class LiePageMixin:
         def _confirm():
             try:
                 from farm.auto_confirm import AutoConfirmer
-                _cc = dict(cfg)
-                if _cc.get("panel_roi"):
-                    _cc.setdefault("panel_roi", _cc.get("panel_roi"))   # 弹窗区域 -> 收紧按钮 ROI
+                # ★ confirm_* 键在 um_bridge 段，不在 lie 段；合并后 panel_roi 用于收紧按钮 ROI
+                import yaml as _yaml
+                _ub = {}
+                for _p in ("config/farm.yaml", "engine/config/farm.yaml"):
+                    try:
+                        if os.path.exists(_p):
+                            _ub = (_yaml.safe_load(io.open(_p, encoding="utf-8")) or {}).get("um_bridge", {})
+                            break
+                    except Exception:              # noqa: BLE001
+                        continue
+                _cc = dict(_ub)
+                _cc.update({k: v for k, v in cfg.items() if k.startswith("confirm_")})
+                if cfg.get("panel_roi"):
+                    _cc["panel_roi"] = cfg.get("panel_roi")
                 conf = AutoConfirmer(_cc, log=self._lie_log)
                 r = conf.run(
                     get_frame=lambda: (cap.latest()[0] if cap is not None else None),
