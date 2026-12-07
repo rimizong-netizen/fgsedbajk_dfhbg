@@ -460,6 +460,21 @@ class LiePageMixin:
                          "state": r.get("state")}]
             return []
 
+        def _lie_release_hard(p) -> None:
+            """结算后硬释放：避免 ESC/点击残留把挂机按键锁死"""
+            try:
+                inj = getattr(p, "inj", None) if p is not None else None
+                hard = getattr(inj, "hard_release_all", None)
+                if callable(hard):
+                    rr = hard(quiet=True)
+                    self._lie_log(f"[lie] 收尾硬释放: 鼠标 {rr.get('mouse_up')} / 掩码 {rr.get('mask')} 项")
+                else:
+                    fn = getattr(p, "release_all", None)
+                    if callable(fn):
+                        fn()
+            except Exception as e:                 # noqa: BLE001
+                self._lie_log(f"[lie] 收尾硬释放异常: {e!r}")
+
         def _confirm():
             try:
                 from farm.auto_confirm import AutoConfirmer
@@ -481,6 +496,7 @@ class LiePageMixin:
                 r = conf.run(
                     get_frame=lambda: (cap.latest()[0] if cap is not None else None),
                     pointer=ptr, to_screen=self._lie_to_screen)
+                self._lie_release_hard(ptr)
                 self._lie_log(f"[lie] 结算确认 action={conf.action} clicked={r.get('clicked')} "
                            f"escaped={r.get('escaped')} "
                               f"reason={r.get('reason')}")

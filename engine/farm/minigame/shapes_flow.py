@@ -210,15 +210,21 @@ class ShapesStateMachine:
             self.log(f"[lie] ⚠ {self.last_error}（继续，但挂机可能仍在跑）")
 
     def _do_recover(self) -> None:
-        # 1) 按键全抬起
+        # 1) 按键全抬起（优先硬释放：连鼠标按下态/掩码一起清）
         try:
             p = self.pointer
-            if p is not None:
+            inj = getattr(p, "inj", None) if p is not None else None
+            hard = getattr(inj, "hard_release_all", None)
+            if callable(hard):
+                r = hard()
+                self.log(f"[lie] 收尾硬释放: 鼠标 {r.get('mouse_up')} 掩码 {r.get('mask')} "
+                         f"键盘 {r.get('key_up')}")
+            elif p is not None:
                 fn = getattr(p, "release_all", None)
                 if fn is not None:
                     fn()
         except Exception as e:                      # noqa: BLE001
-            self.log(f"[lie] release_all 异常: {e!r}")
+            self.log(f"[lie] 收尾释放异常: {e!r}")
         # 2) 重置追踪缓存
         self.last_aim = None
         self._home_done = False

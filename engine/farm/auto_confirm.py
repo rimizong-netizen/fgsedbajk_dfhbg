@@ -200,6 +200,26 @@ class AutoConfirmer:
         self.min_hits = self.finder.min_hits
         self.min_tpl_side = int(c.get("confirm_min_tpl_side") or 0)
 
+    def _hard_release(self, pointer) -> None:
+        """收尾硬释放：ESC/点击都可能把左键留在按下态，不清就会卡死挂机"""
+        if pointer is None:
+            return
+        inj = getattr(pointer, "inj", None)
+        hard = getattr(inj, "hard_release_all", None)
+        if callable(hard):
+            try:
+                r = hard(quiet=True)
+                self.log(f"[confirm] 收尾硬释放: 鼠标 {r.get('mouse_up')} / 掩码 {r.get('mask')} 项")
+                return
+            except Exception as e:                 # noqa: BLE001
+                self.log(f"[confirm] 硬释放异常: {e!r}")
+        fn = getattr(pointer, "release_all", None)
+        if callable(fn):
+            try:
+                fn()
+            except Exception:                      # noqa: BLE001
+                pass
+
     # ------------------------------------------------------------------
     def run(self, *, get_frame, pointer, to_screen, deadline_ms=None,
             um_clicked=False, sleep=time.sleep, now=time.monotonic,
@@ -335,12 +355,14 @@ class AutoConfirmer:
                     res["reason"] = "ok"
                     self.log(f"[confirm] 第{attempt}次动作后弹窗消失 -> 完成"
                              + ("（ESC 生效）" if res["escaped"] else "（点击生效）"))
+                    self._hard_release(pointer)
                     return res
             # ★ 全都没成功：如实返回 escaped=False（以前这里会假报已消除）
             res["escaped"] = False
             res["reason"] = "esc_ack_fail" if res.get("_esc_sent") else "still_there"
             self.log(f"[confirm] ESC/点击重试 {res['tries']} 次后弹窗仍在 -> escaped=False"
                      f"（reason={res['reason']}），交给 RECOVER 收尾")
+            self._hard_release(pointer)
             return res
 
         # ---------- 2) 点 + 复检重试 ----------

@@ -715,6 +715,10 @@ class UmBridgeServer:
                                                         self.panel_box[3] if len(self.panel_box) > 3 else 0),
                 um_clicked=self._um_clicked,
             )
+            try:
+                rr = conf._hard_release(self.pointer)
+            except Exception:                      # noqa: BLE001
+                pass
             st = self.stats
             _acted = bool(r.get("clicked") or r.get("escaped"))
             st["confirm_clicked"] = int(st.get("confirm_clicked", 0)) + (1 if _acted else 0)
