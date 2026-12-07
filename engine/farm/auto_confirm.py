@@ -28,6 +28,9 @@ DEFAULTS = {
     "confirm_poll_ms": 60,
     "confirm_min_hits": 2,
     "confirm_click_hold_ms": 70,
+    "confirm_action": "esc",        # esc=按 ESC 消除弹窗（推荐） / click=移动+点击
+    "confirm_esc_key": "ESCAPE",
+    "confirm_min_tpl_side": 48,      # 模板最小边（小于它的图标在 ESC 模式下忽略）
     "confirm_verify_ms": 260,
 }
 
@@ -40,6 +43,7 @@ class ConfirmFinder:
         c.update(cfg or {})
         self.log = log
         self.threshold = float(c.get("confirm_threshold") or 0.82)
+        self.min_tpl_side = int(c.get("confirm_min_tpl_side") or 0)
         self.roi = list(c.get("confirm_roi") or [0, 0, 0, 0])
         self.min_hits = max(1, int(c.get("confirm_min_hits") or 2))
         self.tpls = []          # [(name, gray_img)]
@@ -78,8 +82,11 @@ class ConfirmFinder:
         rx, ry, rw, rh = self._roi_of(gray)
         roi = gray[ry:ry + rh, rx:rx + rw]
         best = None
+        min_side = int(getattr(self, "min_tpl_side", 0) or 0)
         for name, tpl in self.tpls:
             th, tw = tpl.shape[:2]
+            if min_side and min(th, tw) < min_side:
+                continue                       # 小图标（按钮精灵）跳过，防误命中
             if th > roi.shape[0] or tw > roi.shape[1]:
                 continue
             try:
@@ -109,10 +116,13 @@ class AutoConfirmer:
         self.max_retries = max(0, int(c.get("confirm_max_retries") or 2))
         self.poll_ms = max(20, int(c.get("confirm_poll_ms") or 60))
         self.click_hold_ms = max(20, int(c.get("confirm_click_hold_ms") or 70))
+        self.action = str(c.get("confirm_action") or "esc").strip().lower()
+        self.esc_key = str(c.get("confirm_esc_key") or "ESCAPE")
         self.verify_ms = max(80, int(c.get("confirm_verify_ms") or 260))
         self.finder = ConfirmFinder(c, log=log)
         self.threshold = self.finder.threshold
         self.min_hits = self.finder.min_hits
+        self.min_tpl_side = int(c.get("confirm_min_tpl_side") or 0)
 
     # ------------------------------------------------------------------
     def run(self, *, get_frame, pointer, to_screen, deadline_ms=None,
@@ -167,6 +177,48 @@ class AutoConfirmer:
             res["reason"] = "timeout"
             self.log(f"[confirm] {self.timeout_ms}ms 内未稳定命中"
                      f"（最高分 {best_seen:.3f}）-> 直接收尾")
+            return res
+
+        # ---------- 2a) ESC 模式：按 ESC 消除弹窗（不动鼠标） ----------
+        if self.action == "esc":
+            res["escaped"] = False
+            for attempt in range(1, self.max_retries + 2):
+                res["tries"] = attempt
+                f = get_frame()
+                hit = self.finder.find(f) if f is not None else None
+                if not hit or hit["score"] < self.threshold:
+                    if res.get("escaped"):
+                        res["reason"] = "ok"
+                        self.log(f"[confirm] 第{attempt}次前弹窗已消失 -> 完成")
+                    else:
+                        res["reason"] = "gone"
+                        self.log("[confirm] ESC 前弹窗已消失 -> 无需动作")
+                    return res
+                res["frame_pos"] = (hit["cx"], hit["cy"])
+                self.log(f"[confirm] 命中 {hit['tpl']} 分值 {hit['score']:.3f} "
+                         f"位置({hit['cx']},{hit['cy']}) -> 按 ESC 第{attempt}次")
+                ok = False
+                try:
+                    fn = getattr(pointer, "press_esc", None)
+                    if callable(fn):
+                        ok = bool(fn())
+                    else:
+                        fn2 = getattr(pointer, "key_press", None)
+                        ok = bool(fn2(self.esc_key)) if callable(fn2) else False
+                except Exception as e:             # noqa: BLE001
+                    self.log(f"[confirm] ESC 失败: {e!r}")
+                    res["reason"] = f"esc_fail:{e!r}"
+                    return res
+                res["escaped"] = True
+                res["reason"] = "esc_sent" if ok else "esc_ack_fail"
+                sleep(self.verify_ms / 1000.0)
+                f2 = get_frame()
+                hit2 = self.finder.find(f2) if f2 is not None else None
+                if not hit2 or hit2["score"] < self.threshold:
+                    res["reason"] = "ok"
+                    self.log(f"[confirm] 第{attempt}次 ESC 后弹窗消失 -> 完成")
+                    return res
+            self.log("[confirm] ESC 重试后弹窗仍在 -> 收尾交给后续流程")
             return res
 
         # ---------- 2) 点 + 复检重试 ----------

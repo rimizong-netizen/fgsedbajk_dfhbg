@@ -461,16 +461,27 @@ um_bridge:
   confirm_templates:
   - assets/confirm/confirm_normal.png
   - assets/confirm/confirm_hover.png
+  - C:/Users/Administrator/Desktop/kingsman/engine/assets/confirm/dlg_UIAdmin0_pass.png
+  - C:/Users/Administrator/Desktop/kingsman/engine/assets/confirm/dlg_UIAdmin1_neutral.png
+  - C:/Users/Administrator/Desktop/kingsman/engine/assets/confirm/dlg_UIAdmin2_fail.png
+  - C:/Users/Administrator/Desktop/kingsman/engine/assets/confirm/dlg_UIButtonConfirm_disabled.png
+  - C:/Users/Administrator/Desktop/kingsman/engine/assets/confirm/dlg_UIButtonConfirm_mouseOver.png
+  - C:/Users/Administrator/Desktop/kingsman/engine/assets/confirm/dlg_UIButtonConfirm_normal.png
+  - C:/Users/Administrator/Desktop/kingsman/engine/assets/confirm/dlg_UIButtonConfirm_pressed.png
+  - C:/Users/Administrator/Desktop/kingsman/engine/assets/confirm/dlg_notice_backgrnd.png
   confirm_threshold: 0.82
   confirm_roi:
-  - 560
-  - 520
-  - 800
-  - 460
+  - 0
+  - 0
+  - 0
+  - 0
   confirm_timeout_ms: 2200
   confirm_max_retries: 2
   confirm_poll_ms: 60
   confirm_min_hits: 2
+  confirm_action: esc
+  confirm_esc_key: ESCAPE
+  confirm_min_tpl_side: 48
 lie:
   enabled: false
   model: assets/minigame/shapes_target_fake_11s.onnx

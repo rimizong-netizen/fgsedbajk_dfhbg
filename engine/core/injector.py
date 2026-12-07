@@ -652,6 +652,20 @@ class Injector:
             print("[inject] type_text ACK 失败")
         return ok
 
+    def press_esc(self, ms: int = 60) -> bool:
+        """按一次 ESC（测谎结算弹窗用它消除，避免鼠标点击被卡键影响）"""
+        with self._lk:
+            try:
+                ok = bool(self.client.key_press(HidKey.ESCAPE, duration_ms=max(20, int(ms))))
+            except Exception as e:                 # noqa: BLE001
+                print(f"[inject] press_esc 异常: {e}")
+                ok = False
+        if ok:
+            self.last = ("esc", time.time())
+        else:
+            print("[inject] press_esc ACK 失败")
+        return ok
+
     def press_tab(self, ms: int = 60) -> bool:
         """TAB (登录界面在账号/密码框之间切换)"""
         with self._lk:

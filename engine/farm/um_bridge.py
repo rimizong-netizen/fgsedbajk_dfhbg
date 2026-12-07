@@ -125,6 +125,22 @@ class InjectorPointer:
                 pass
         self.release_all()
 
+    def press_esc(self, ms: int = 60) -> bool:
+        """按 ESC（走 injector.press_esc；没有就退化成 key_press）"""
+        fn = getattr(self.inj, "press_esc", None)
+        if callable(fn):
+            try:
+                return bool(fn(ms))
+            except Exception:                      # noqa: BLE001
+                pass
+        cli = getattr(self.inj, "client", None)
+        key = getattr(self.inj, "keys", {}) or {}
+        try:
+            from kmbox_universal import HidKey as _HK
+            return bool(cli.key_press(_HK.ESCAPE, duration_ms=ms))
+        except Exception:                          # noqa: BLE001
+            return False
+
     def release_all(self):
         fn = getattr(self.inj, "release_all", None)
         if fn is not None:
@@ -650,9 +666,11 @@ class UmBridgeServer:
                 um_clicked=self._um_clicked,
             )
             st = self.stats
-            st["confirm_clicked"] = int(st.get("confirm_clicked", 0)) + (1 if r.get("clicked") else 0)
-            st["confirm_skip"] = int(st.get("confirm_skip", 0)) + (0 if r.get("clicked") else 1)
-            self.log(f"[confirm] 结果 clicked={r.get('clicked')} reason={r.get('reason')} "
+            _acted = bool(r.get("clicked") or r.get("escaped"))
+            st["confirm_clicked"] = int(st.get("confirm_clicked", 0)) + (1 if _acted else 0)
+            st["confirm_skip"] = int(st.get("confirm_skip", 0)) + (0 if _acted else 1)
+            self.log(f"[confirm] 结果 action={getattr(self._confirmer, 'action', '?')} "
+                     f"clicked={r.get('clicked')} escaped={r.get('escaped')} reason={r.get('reason')} "
                      f"score={r.get('score')} tries={r.get('tries')}")
         except Exception as e:                     # noqa: BLE001
             self.log(f"[confirm] 自动确认异常（不影响恢复挂机）: {e!r}")

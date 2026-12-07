@@ -91,7 +91,8 @@ def build_conf(frames, tpl_path, **kw):
     cfg = {"auto_confirm_enabled": True, "confirm_templates": [tpl_path],
            "confirm_threshold": 0.82, "confirm_roi": [0, 0, 0, 0],
            "confirm_timeout_ms": 200, "confirm_max_retries": 2,
-           "confirm_poll_ms": 1, "confirm_min_hits": 2, "confirm_verify_ms": 80}
+           "confirm_poll_ms": 1, "confirm_min_hits": 2, "confirm_verify_ms": 80,
+           "confirm_action": "click"}
     cfg.update(kw)
     return AutoConfirmer(cfg, log=lambda m: None), get_frame
 
@@ -209,9 +210,84 @@ def t8_debounce():
         f"未达 2 帧不点（{r['reason']}）")
 
 
+
+def t9_esc_ok():
+    print("\n[9] ESC 模式：命中 -> 按 ESC -> 弹窗消失")
+    tpl = make_button(200, 90)
+    p = write_tpl(tpl, "confirm_normal.png")
+    frame = make_bg()
+    paste(frame, tpl, 960, 800)
+    blank = make_bg()
+    frames = [frame] * 3 + [blank] * 6
+
+    class EscPonter:
+        def __init__(self):
+            self.esc = 0
+            self.clicks = 0
+            self.moves = []
+            self.inj = type("I", (), {"screen_w": 1920, "screen_h": 1080})()
+        def press_esc(self, ms=60):
+            self.esc += 1
+            return True
+        def click_here(self, button="left"):
+            self.clicks += 1
+            return True
+        def absolute_frame(self, x, y):
+            self.moves.append((x, y))
+            return True
+
+    cfg = {"auto_confirm_enabled": True, "confirm_templates": [p],
+           "confirm_threshold": 0.82, "confirm_roi": [0, 0, 0, 0],
+           "confirm_timeout_ms": 300, "confirm_max_retries": 2,
+           "confirm_poll_ms": 1, "confirm_min_hits": 2, "confirm_verify_ms": 40,
+           "confirm_action": "esc", "confirm_min_tpl_side": 0}
+    conf = AutoConfirmer(cfg, log=lambda m: None)
+    it = {"i": 0}
+
+    def get():
+        f = frames[min(it["i"], len(frames) - 1)]
+        it["i"] += 1
+        return f
+
+    ptr = EscPonter()
+    r = conf.run(get_frame=get, pointer=ptr, to_screen=lambda x, y: (x, y))
+    chk(r.get("escaped") is True and r["reason"] == "ok", f"ESC 后收尾 ok（{r['reason']}）")
+    chk(ptr.esc == 1, f"按 ESC {ptr.esc} 次")
+    chk(ptr.clicks == 0, f"没有点鼠标（{ptr.clicks} 次）")
+    chk(not ptr.moves, f"没有移动鼠标 {ptr.moves[:1]}")
+
+
+def t10_esc_retry():
+    print("\n[10] ESC 模式：弹窗一直在 -> 重试后收尾")
+    tpl = make_button(200, 90)
+    p = write_tpl(tpl, "confirm_normal.png")
+    frame = make_bg()
+    paste(frame, tpl, 960, 800)
+
+    class P2:
+        def __init__(self):
+            self.esc = 0
+            self.inj = type("I", (), {"screen_w": 1920, "screen_h": 1080})()
+        def press_esc(self, ms=60):
+            self.esc += 1
+            return True
+
+    cfg = {"auto_confirm_enabled": True, "confirm_templates": [p],
+           "confirm_threshold": 0.82, "confirm_roi": [0, 0, 0, 0],
+           "confirm_timeout_ms": 300, "confirm_max_retries": 2,
+           "confirm_poll_ms": 1, "confirm_min_hits": 2, "confirm_verify_ms": 20,
+           "confirm_action": "esc", "confirm_min_tpl_side": 0}
+    conf = AutoConfirmer(cfg, log=lambda m: None)
+    ptr = P2()
+    r = conf.run(get_frame=lambda: frame, pointer=ptr, to_screen=lambda x, y: (x, y))
+    chk(ptr.esc == 3, f"共按 ESC {ptr.esc} 次（1 次 + 2 次重试）")
+    chk(r.get("escaped") is True, "标记已按过 ESC")
+
+
 def main():
     for fn in (t1_find_and_map, t2_out_of_screen, t3_um_clicked_skip, t4_timeout,
-               t5_click_ok, t6_retry, t7_no_template, t8_debounce):
+               t5_click_ok, t6_retry, t7_no_template, t8_debounce,
+               t9_esc_ok, t10_esc_retry):
         fn()
     print()
     if fail:

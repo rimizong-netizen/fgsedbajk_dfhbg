@@ -453,9 +453,10 @@ class LiePageMixin:
                 r = conf.run(
                     get_frame=lambda: (cap.latest()[0] if cap is not None else None),
                     pointer=ptr, to_screen=self._lie_to_screen)
-                self._lie_log(f"[lie] 结算确认 clicked={r.get('clicked')} "
+                self._lie_log(f"[lie] 结算确认 action={conf.action} clicked={r.get('clicked')} "
+                           f"escaped={r.get('escaped')} "
                               f"reason={r.get('reason')}")
-                return bool(r.get("clicked"))
+                return bool(r.get("clicked") or r.get("escaped"))
             except Exception as e:                 # noqa: BLE001
                 self._lie_log(f"[lie] 确认异常（忽略）: {e!r}")
                 return False
