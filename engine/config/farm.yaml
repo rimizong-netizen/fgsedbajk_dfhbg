@@ -519,7 +519,7 @@ lie:
   idle_hz: 8
   cooldown_s: 2.5
   prepare_timeout_sec: 8.0
-  end_grace_ms: 1200
+  end_grace_ms: 2800
   confirm_timeout_ms: 2500
   max_takeover_sec: 45.0
   track_hz: 30
@@ -567,3 +567,4 @@ lie:
   use_model_labels: true
   min_conf: 0.25
   stuck_span_px: 10
+  end_grace_hard_ms: 9000

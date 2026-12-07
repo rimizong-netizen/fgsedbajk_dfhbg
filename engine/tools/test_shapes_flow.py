@@ -447,12 +447,52 @@ def t16_endgrace_resets_backoff():
         f"退避已清（streak={sm._false_streak}, pos={sm._suppress_pos}）")
 
 
+
+
+class TitleTrigger(FakeTrigger):
+    """标题类触发器：score 由外部控制（模拟'弹窗标题还在/已消失'）"""
+
+    def __init__(self, score=0.9):
+        super().__init__()
+        self._sc = score
+        self.threshold = 0.84
+
+    def score(self, fr):
+        return (self._sc, "title")
+
+
+def t17_endgrace_title_gate():
+    print("⑫ 标题仍在屏上 -> end-grace 不退出；标题消失 -> 正常 CONFIRM")
+    sm, st, ptr, trig, ck = make({"end_grace_ms": 400, "end_grace_hard_ms": 5000,
+                                  "home_after_move_px": 15, "wait_dialog_close": False})
+    trg = TitleTrigger(0.9)
+    sm.trigger = trg
+    st["frame"] = {"trigger": True}
+    st["dets"] = [{"cx": 500, "cy": 400, "conf": 0.9, "true": True}]
+    to_prepare(sm, st, ck)
+    sm.step()
+    for cx in (510, 522, 540):
+        st["dets"] = [{"cx": cx, "cy": 400, "conf": 0.9, "true": True}]
+        tick(sm, ck, 0.05)
+    # 目标消失但标题还在 -> 不应退出
+    st["dets"] = []
+    ck.t += 0.5
+    sm.step()
+    chk(sm.state == TRACKING, f"标题在 -> 仍在 TRACKING（{sm.state}）")
+    # 标题也消失 -> 退出到 CONFIRM/RECOVER
+    trg._sc = 0.1
+    ck.t += 0.5
+    sm.step()
+    chk(sm.state in (RECOVER,), f"标题消失 -> 收尾（{sm.state}）")
+
+
 def main():
     for fn in (t1_idle_trigger, t2_prepare_timeout, t3_prepare_to_tracking,
                t4_tracking, t5_exception_guard, t6_hard_timeout,
                t7_recover_cooldown, t8_deferred_home, t9_backoff_and_suppress, t11_jitter_no_home,
                t12_foldback_not_stuck, t13_real_static_stuck, t14_moving_but_small_net,
-               t15_dialog_gone_resets, t16_endgrace_resets_backoff):
+               t15_dialog_gone_resets, t16_endgrace_resets_backoff,
+               t17_endgrace_title_gate):
         fn()
     print()
     if fail:

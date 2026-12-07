@@ -288,13 +288,56 @@ def t10_esc_retry():
     r = conf.run(get_frame=lambda: frame, pointer=ptr, to_screen=lambda x, y: (x, y))
     chk(ptr.esc == 1, f"先按 ESC {ptr.esc} 次")
     chk(getattr(ptr, "clicks", 0) == 2, f"ESC 无效后兜底点击 {getattr(ptr, 'clicks', 0)} 次")
-    chk(r.get("escaped") is True, "标记已按过 ESC")
+    chk(r.get("escaped") is False, f"弹窗仍在 -> escaped 必须 False（实际 {r.get('escaped')}）")
+    chk(r.get("reason") in ("esc_ack_fail", "still_there"), f"reason 如实（{r.get('reason')}）")
+
+
+
+
+def t11_btn_roi_clamp():
+    print("\n[11] 确认按钮模板限定在弹窗 ROI 内（右下角同图案不算）")
+    tpl = make_button(44, 24)
+    p = write_tpl(tpl, "dlg_confirm_btn.png")
+    frame = make_bg()
+    paste(frame, tpl, 1700, 1000)          # 屏幕右下角（游戏 HUD 区）
+    cfg = {"auto_confirm_enabled": True, "confirm_templates": [p],
+           "confirm_threshold": 0.80, "confirm_roi": [820, 450, 300, 150],
+           "confirm_btn_roi": [820, 450, 300, 150],
+           "panel_roi": [433, 162, 1056, 705],
+           "confirm_timeout_ms": 120, "confirm_max_retries": 1,
+           "confirm_poll_ms": 1, "confirm_min_hits": 1, "confirm_verify_ms": 20,
+           "confirm_action": "esc", "confirm_min_tpl_side": 0}
+    conf = AutoConfirmer(cfg, log=lambda m: None)
+    it = {"i": 0}
+
+    def get():
+        it["i"] += 1
+        return frame
+
+    class P:
+        def __init__(self):
+            self.esc = 0
+            self.inj = type("I", (), {"screen_w": 1920, "screen_h": 1080})()
+        def press_esc(self, ms=60):
+            self.esc += 1
+            return True
+
+    ptr = P()
+    r = conf.run(get_frame=get, pointer=ptr, to_screen=lambda x, y: (x, y))
+    chk(ptr.esc == 0, f"ROI 外的图案不该触发 ESC（esc={ptr.esc}）")
+    chk(r.get("reason") in ("gone", "timeout", "no_frame"), f"未命中收尾（{r.get('reason')}）")
+    # 同样图案放在弹窗区域内 -> 应命中并 ESC
+    frame2 = make_bg()
+    paste(frame2, tpl, 1000, 560)          # ROI 内
+    ptr2 = P()
+    r2 = conf.run(get_frame=lambda: frame2, pointer=ptr2, to_screen=lambda x, y: (x, y))
+    chk(ptr2.esc >= 1, f"ROI 内命中并 ESC（esc={ptr2.esc}）")
 
 
 def main():
     for fn in (t1_find_and_map, t2_out_of_screen, t3_um_clicked_skip, t4_timeout,
                t5_click_ok, t6_retry, t7_no_template, t8_debounce,
-               t9_esc_ok, t10_esc_retry):
+               t9_esc_ok, t10_esc_retry, t11_btn_roi_clamp):
         fn()
     print()
     if fail:

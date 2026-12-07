@@ -60,6 +60,24 @@ def _search_roots():
     return out
 
 
+def _intersect(a, b):
+    """两个 (x,y,w,h) 的交集；任一无效则返回另一个"""
+    try:
+        ax, ay, aw, ah = [int(v) for v in (list(a) + [0, 0, 0, 0])[:4]]
+        bx, by, bw, bh = [int(v) for v in (list(b) + [0, 0, 0, 0])[:4]]
+    except Exception:                              # noqa: BLE001
+        return a or b
+    if aw <= 0 or ah <= 0:
+        return b
+    if bw <= 0 or bh <= 0:
+        return a
+    x0, y0 = max(ax, bx), max(ay, by)
+    x1, y1 = min(ax + aw, bx + bw), min(ay + ah, by + bh)
+    if x1 <= x0 or y1 <= y0:
+        return a
+    return [x0, y0, x1 - x0, y1 - y0]
+
+
 def _resolve_asset(path: str) -> str:
     """相对路径 -> 实际存在的绝对路径（找不到就原样返回）"""
     if not path:
@@ -84,6 +102,9 @@ class ConfirmFinder:
         self.min_tpl_side = int(c.get("confirm_min_tpl_side") or 0)
         self.roi = list(c.get("confirm_roi") or [0, 0, 0, 0])
         self.min_hits = max(1, int(c.get("confirm_min_hits") or 2))
+        # 确认按钮只允许在"弹窗区域"内出现：panel_roi ∩ confirm_brno_roi
+        self.btn_roi = _intersect(c.get("confirm_btn_roi") or self.roi,
+                                  c.get("panel_roi") or [])
         self.tpls = []          # [(name, gray_img)]
         paths = c.get("confirm_templates") or []
         if isinstance(paths, str):
@@ -123,21 +144,33 @@ class ConfirmFinder:
         best = None
         min_side = int(getattr(self, "min_tpl_side", 0) or 0)
         for name, tpl in self.tpls:
+            _btn = ("confirm_btn" in name)
+            if _btn and self.btn_roi:
+                # btn_roi 是整帧坐标，这里换算成相对当前 ROI 的偏移（别减两次）
+                bx_ = max(0, int(self.btn_roi[0]) - rx)
+                by_ = max(0, int(self.btn_roi[1]) - ry)
+                bw_ = max(1, int(self.btn_roi[2]))
+                bh_ = max(1, int(self.btn_roi[3]))
+                sub = roi[by_:by_ + bh_, bx_:bx_ + bw_]
+            else:
+                bx_, by_ = 0, 0
+                sub = roi
             th, tw = tpl.shape[:2]
             if min_side and min(th, tw) < min_side:
                 continue                       # 小图标（按钮精灵）跳过，防误命中
-            if th > roi.shape[0] or tw > roi.shape[1]:
+            if th > sub.shape[0] or tw > sub.shape[1]:
                 continue
+            ox, oy = (bx_, by_)
             try:
-                res = cv2.matchTemplate(roi, tpl, cv2.TM_CCOEFF_NORMED)
+                res = cv2.matchTemplate(sub, tpl, cv2.TM_CCOEFF_NORMED)
                 _, mx, _, mloc = cv2.minMaxLoc(res)
             except Exception as e:                     # noqa: BLE001
                 self.log(f"[confirm] 匹配异常 {name}: {e!r}")
                 continue
             if best is None or mx > best["score"]:
                 best = {"score": float(mx), "ok": float(mx) >= self.threshold,
-                        "cx": rx + mloc[0] + tw // 2,
-                        "cy": ry + mloc[1] + th // 2,
+                        "cx": rx + ox + mloc[0] + tw // 2,
+                        "cy": ry + oy + mloc[1] + th // 2,
                         "tpl": name,
                         "tw": tw, "th": th}
         return best
@@ -286,16 +319,22 @@ class AutoConfirmer:
                         self.log(f"[confirm] ESC 失败: {e!r}")
                         res["reason"] = f"esc_fail:{e!r}"
                         return res
-                    res["escaped"] = True
                     res["reason"] = "esc_sent" if ok else "esc_ack_fail"
+                    res["_esc_sent"] = True
                 sleep(self.verify_ms / 1000.0)
                 f2 = get_frame()
                 hit2 = self.finder.find(f2) if f2 is not None else None
                 if not hit2 or hit2["score"] < self.threshold:
+                    res["escaped"] = bool(res.get("_esc_sent"))
                     res["reason"] = "ok"
-                    self.log(f"[confirm] 第{attempt}次动作后弹窗消失 -> 完成")
+                    self.log(f"[confirm] 第{attempt}次动作后弹窗消失 -> 完成"
+                             + ("（ESC 生效）" if res["escaped"] else "（点击生效）"))
                     return res
-            self.log("[confirm] ESC 重试后弹窗仍在 -> 收尾交给后续流程")
+            # ★ 全都没成功：如实返回 escaped=False（以前这里会假报已消除）
+            res["escaped"] = False
+            res["reason"] = "esc_ack_fail" if res.get("_esc_sent") else "still_there"
+            self.log(f"[confirm] ESC/点击重试 {res['tries']} 次后弹窗仍在 -> escaped=False"
+                     f"（reason={res['reason']}），交给 RECOVER 收尾")
             return res
 
         # ---------- 2) 点 + 复检重试 ----------

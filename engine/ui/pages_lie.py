@@ -462,7 +462,10 @@ class LiePageMixin:
         def _confirm():
             try:
                 from farm.auto_confirm import AutoConfirmer
-                conf = AutoConfirmer(dict(cfg), log=self._lie_log)
+                _cc = dict(cfg)
+                if _cc.get("panel_roi"):
+                    _cc.setdefault("panel_roi", _cc.get("panel_roi"))   # 弹窗区域 -> 收紧按钮 ROI
+                conf = AutoConfirmer(_cc, log=self._lie_log)
                 r = conf.run(
                     get_frame=lambda: (cap.latest()[0] if cap is not None else None),
                     pointer=ptr, to_screen=self._lie_to_screen)

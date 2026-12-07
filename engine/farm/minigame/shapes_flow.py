@@ -17,7 +17,8 @@ DEFAULTS = {
     "trigger_hits": 2,
     "cooldown_s": 2.5,
     "prepare_timeout_sec": 8.0,
-    "end_grace_ms": 1200,
+    "end_grace_ms": 2800,
+    "end_grace_hard_ms": 9000,
     "confirm_timeout_ms": 2500,
     "max_takeover_sec": 45.0,
     "track_hz": 30,                # TRACKING 跟随帧率上限
@@ -58,7 +59,8 @@ class ShapesStateMachine:
 
         self.idle_period = 1.0 / max(1.0, float(c.get("idle_hz") or 8))
         self.prepare_timeout = float(c.get("prepare_timeout_sec") or 8.0)
-        self.end_grace = float(c.get("end_grace_ms") or 1200) / 1000.0
+        self.end_grace = float(c.get("end_grace_ms") or 2800) / 1000.0
+        self.end_grace_hard = float(c.get("end_grace_hard_ms") or 9000) / 1000.0
         self.confirm_timeout = float(c.get("confirm_timeout_ms") or 2500) / 1000.0
         self.hard_timeout = float(c.get("max_takeover_sec") or 45.0)
         self.track_period = 1.0 / max(1.0, float(c.get("track_hz") or 30))
@@ -91,6 +93,7 @@ class ShapesStateMachine:
         self.on_dialog_closed = None    # 说明弹窗消失瞬间的回调（重置外部追踪器）
         self._dialog_open_prev = False
         self._verified = False          # 本局是否已通过"真动验证"
+        self._follow_logged = False     # 本局"有效跟随达标"日志只打一次
         self._win = []                  # [(t,x,y)] 活动窗口样本（判静止用）
         self.home_fn = None             # () -> bool  撞角归零（默认走 pointer.resync）
         self.trigger = None             # farm.minigame.trigger.TriggerDetector
@@ -379,13 +382,36 @@ class ShapesStateMachine:
             dets = self._detect(fr)
             hit = self._pick(dets)
             if hit is None:
-                if (now - self._last_seen) * 1000.0 >= self.end_grace * 1000.0:
-                    self.log(f"[lie] 连续 {self.end_grace*1000:.0f}ms 无图形 -> CONFIRM")
+                gap = now - self._last_seen
+                if gap * 1000.0 >= self.end_grace * 1000.0:
+                    # ★ 二次确认：测谎标题还在屏上 -> 小游戏没结束，继续等目标重现
+                    title_on = False
+                    try:
+                        trg = self.trigger
+                        if trg is not None:
+                            _sc, _nm = trg.score(fr)
+                            _lim = float(getattr(trg, "last_limit", 0.0) or 0.0) \
+                                or float(getattr(trg, "threshold", 0.84))
+                            title_on = _sc >= _lim
+                    except Exception:              # noqa: BLE001
+                        title_on = False
+                    if title_on and gap < self.end_grace_hard:
+                        if not getattr(self, "_endgrace_wait_logged", False):
+                            self._endgrace_wait_logged = True
+                            self.log(f"[lie] 无图形 {gap*1000:.0f}ms，但测谎标题仍在屏上 "
+                                     f"-> 继续 TRACKING（硬上限 {self.end_grace_hard:.0f}s）")
+                        return self.state
+                    if title_on:
+                        self.log(f"[lie] 无图形 {gap*1000:.0f}ms 且标题仍在，但已达硬上限 "
+                                 f"{self.end_grace_hard:.0f}s -> 收尾")
+                    else:
+                        self.log(f"[lie] 连续 {gap*1000:.0f}ms 无图形（标题已消失）-> CONFIRM")
                     self._on_success()          # 正常走完一局：清退避/抑制
                     self._enter(CONFIRM, "end-grace")
                 return self.state
 
             self._last_seen = now
+            self._endgrace_wait_logged = False        # 目标重现 -> 允许再次提示
             ax, ay = int(hit["cx"]), int(hit["cy"])
 
             # ---- ① 真动验证：净位移(首帧锚点) + 窗口活动跨度，双条件 ----
@@ -479,6 +505,7 @@ class ShapesStateMachine:
                     self._moves_n += 1
                     if self._moves_n >= self.success_moves:      # 有效跟随 -> 清零退避
                         self._on_success()
+                        self._moves_n = 0                        # ★ 清零，避免每 move 重复触发
             except Exception as e:                  # noqa: BLE001
                 self.stats["errors"] += 1
                 self.last_error = f"absolute_frame 失败: {e!r}"
@@ -555,13 +582,14 @@ class ShapesStateMachine:
         self._enter(RECOVER, why)
 
     def _on_success(self) -> None:
-        try:
-            self.log(f"[lie] ✅ 测谎通过（有效跟随 {getattr(self, '_moves_n', 0)} 次）-> 进入结算")
-        except Exception:                          # noqa: BLE001
-            pass
-        """真正完成一次跟随 -> 退避与抑制都清零"""
-        if self._false_streak or self._suppress_pos is not None:
-            self.log(f"[lie] 有效跟随 {self._moves_n} 条 -> 清零退避/抑制")
+        """有效跟随达标 / 正常收尾 -> 退避与抑制清零（本局只打一条提示）"""
+        n = int(getattr(self, "_moves_n", 0))
+        if not getattr(self, "_follow_logged", False):
+            self._follow_logged = True
+            try:
+                self.log(f"[lie] 有效跟随 {n} 条（清零退避；是否通过看结算弹窗）")
+            except Exception:                      # noqa: BLE001
+                pass
         self._false_streak = 0
         self._suppress_pos = None
         self._suppress_until = 0.0
