@@ -78,6 +78,8 @@ class LiePageMixin:
                    width=86).pack(side="left", padx=(8, 0))
         PillButton(row, "\U0001F50D  检测一帧", command=self._lie_probe,
                    kind="ghost", width=120).pack(side="left", padx=(8, 0))
+        PillButton(row, "\U0001F9EF  解除卡键", command=self._lie_unstick,
+                   kind="ghost", width=120).pack(side="left", padx=(8, 0))
         self.lbl_lie = tk.Label(row, text="未启动", bg=T.BG_CARD, fg=T.TEXT_MUTED,
                                 font=T.F_SM)
         self.lbl_lie.pack(side="left", padx=(10, 0))
@@ -748,6 +750,39 @@ class LiePageMixin:
                 self.root.after(33, self._mon_tick)      # ~30Hz
             except Exception:                            # noqa: BLE001
                 pass
+
+    def _lie_unstick(self):
+        """解除卡键：真实抬鼠标键 + 解掩码（卡住时不用重启程序）"""
+        done = []
+        try:
+            ptr = self._lie_pointer()
+        except Exception:                          # noqa: BLE001
+            ptr = None
+        inj = getattr(ptr, "inj", None) if ptr is not None else None
+        if inj is None:
+            try:
+                inj = self._umb_injector()[0]
+            except Exception:                      # noqa: BLE001
+                inj = None
+        if inj is None:
+            self._lie_log("⚠ 解除卡键：拿不到 KMBOX，先启动挂机/桥接再试")
+            return
+        for name, fn in (("unmask_all", getattr(inj, "unmask_all", None)),
+                         ("mouse_up(left)", getattr(inj, "mouse_up", None)),
+                         ("release_all", getattr(inj, "release_all", None))):
+            if not callable(fn):
+                continue
+            try:
+                if name == "mouse_up(left)":
+                    fn("left")
+                else:
+                    fn()
+                done.append(name)
+            except Exception as e:                 # noqa: BLE001
+                self._lie_log(f"[unstick] {name} 失败: {e!r}")
+        self._lie_log(f"[unstick] 已执行：{', '.join(done) or '无可用API'}；"
+                      f"左键当前={getattr(inj, 'isdown', lambda *_: '?')('left')}")
+        self.lbl_lie.config(text="已解除卡键")
 
     def _lie_probe(self):
         """检测一帧并打印结果，不动鼠标（复用已加载的 detector，不重复载模型）"""

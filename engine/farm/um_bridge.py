@@ -106,8 +106,23 @@ class InjectorPointer:
     def mouse_up(self, button="left"):
         fn = getattr(self.inj, "mouse_up", None)
         if fn is not None:
-            fn(button=button)
-            return
+            try:
+                fn(button=button)
+                return
+            except Exception:                      # noqa: BLE001
+                pass
+        # 兜底：解掩码 + 裸发抬起（只 release_all 抬的是键盘，鼠标键会卡住）
+        try:
+            self.inj.unmask_all()
+        except Exception:                          # noqa: BLE001
+            pass
+        cli = getattr(self.inj, "client", None)
+        if cli is not None:
+            try:
+                cli.button(button, False)
+                return
+            except Exception:                      # noqa: BLE001
+                pass
         self.release_all()
 
     def release_all(self):
@@ -572,12 +587,25 @@ class UmBridgeServer:
                 pass
 
     def _release_buttons_only(self):
-        """只释放按住的键，不交还挂机控制权（给结算确认留时间）"""
+        """只释放按住的键，不交还挂机控制权（给结算确认留时间）
+
+        ★ 除 release_all 外还要显式抬鼠标键 + 解掩码：UM 发过 mouse_down 后
+          左键会卡在按下态，我们的确认点击与手动点击都会失效。
+        """
         self.takeover = False
         try:
             self._pointer_release()
         except Exception:                          # noqa: BLE001
             pass
+        up = getattr(self.pointer, "mouse_up", None)
+        um = getattr(self.pointer, "unmask_all", None)
+        for fn, kw in ((up, {"button": "left"}), (up, {"button": "right"}), (um, {})):
+            if fn is None:
+                continue
+            try:
+                fn(**kw)
+            except Exception as e:                 # noqa: BLE001
+                self.last_error = f"_release_buttons_only: {e!r}"
 
     def _resume_farm(self):
         if self.holds is not None:

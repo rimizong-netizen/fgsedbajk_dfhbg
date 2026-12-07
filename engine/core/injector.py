@@ -123,6 +123,7 @@ class Injector:
                 timeout=float(km.get("timeout_ms", 2000)) / 1000.0,
                 absolute_mouse=_amc)
         self._held: set = set()
+        self._mouse_held: set = set()   # 按住的鼠标键（抬失败要重试）
         # ⚠ 必须是 RLock: click_at 持锁后还要调 abs_move_to (同线程再取一次锁)。
         # 用普通 Lock 会自我死锁 -> 整个注入子系统永久卡死 (自动重连/自动卖装必踩)。
         self._lk = threading.RLock()
@@ -534,8 +535,79 @@ class Injector:
                 print(f"[inject] move_rel 异常: {e}")
                 return False
 
+    # ------------------------------------------------------------ 鼠标按键（真实抬放）
+    def mouse_down(self, button: str = "left") -> bool:
+        """真实按下鼠标键"""
+        with self._lk:
+            try:
+                ok = bool(self.client.button(button, True))
+            except Exception as e:                 # noqa: BLE001
+                print(f"[inject] mouse_down 异常: {e}")
+                ok = False
+            if ok:
+                self._mouse_held.add(str(button))
+            else:
+                print(f"[inject] mouse_down {button} ACK 失败")
+            return ok
+
+    def mouse_up(self, button: str = "left", retries: int = 4) -> bool:
+        """真实抬起鼠标键（重试；失败留下等 release_all 重试）"""
+        name = str(button)
+        for i in range(max(1, int(retries))):
+            try:
+                ok = bool(self.client.button(name, False))
+            except Exception as e:                 # noqa: BLE001
+                print(f"[inject] mouse_up 异常({i + 1}): {e}")
+                ok = False
+            if ok:
+                self._mouse_held.discard(name)
+                return True
+            time.sleep(0.02)
+        print(f"[inject] mouse_up {name} 重试仍失败 -> 留给 release_all")
+        self._mouse_held.add(name)
+        return False
+
+    def unmask_all(self) -> bool:
+        """清盒子鼠标屏蔽位（mask_left=True 会让左键彻底失效）"""
+        ok_any = False
+        for nm in ("mask_left", "mask_right", "mask_middle", "mask_side1", "mask_side2",
+                   "mask_wheel", "mask_x", "mask_y"):
+            fn = getattr(self.client, nm, None)
+            if not callable(fn):
+                continue
+            try:
+                if fn(False):
+                    ok_any = True
+            except Exception:                      # noqa: BLE001
+                pass
+        return ok_any
+
+    def isdown(self, button: str = "left"):
+        """查当前按键状态（真机排查用）"""
+        fn = getattr(self.client, f"isdown_{button}", None)
+        try:
+            return bool(fn()) if callable(fn) else None
+        except Exception:                          # noqa: BLE001
+            return None
+
+    def _preclick_clean(self) -> None:
+        """点击前清状态：解掩码 + 左右键各抬一次（幂等，2~4 个报文）"""
+        try:
+            self.unmask_all()
+        except Exception:                          # noqa: BLE001
+            pass
+        fn = getattr(self.client, "button", None)
+        if callable(fn):
+            with self._lk:
+                for btn in ("left", "right"):
+                    try:
+                        fn(btn, False)
+                    except Exception:              # noqa: BLE001
+                        pass
+
     def click_here(self, button: str = "left", ms: int = 60) -> bool:
         """在**光标当前位置**点击 (闭环已把光标挪到位, 这里不能再移动)。"""
+        self._preclick_clean()                      # 防"左键卡在按下"导致点不动
         with self._lk:
             try:
                 ok = self.client.click(button, max(20, int(ms)))
@@ -556,6 +628,7 @@ class Injector:
         自己走 定位 -> 等硬件动画跑完 -> 点击 (库里的 click_at 直接发完移动就点,
         而且用的是固件动画命令 -> 实测点了没反应)。
         """
+        self._preclick_clean()
         with self._lk:
             try:
                 self.abs_move_to(int(x), int(y))
@@ -636,6 +709,13 @@ class Injector:
     def release_all(self) -> None:
         if self._dry_ok():
             return True
+        # ★ 真实抬鼠标键 + 解掩码（原来只抬键盘 -> 左键卡按下 = 点不动）
+        try:
+            for btn in (list(getattr(self, "_mouse_held", set())) or ["left", "right"]):
+                self.mouse_up(btn, retries=2)
+            self.unmask_all()
+        except Exception:                          # noqa: BLE001
+            pass
         """抬起所有按住的键。逐键容错: 一个超时不能连累其它键 (否则退出后
         角色会一直朝某个方向跑 —— 物理键还按着, 程序已经没了)。"""
         with self._lk:
