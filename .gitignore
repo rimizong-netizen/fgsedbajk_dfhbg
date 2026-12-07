@@ -1,4 +1,4 @@
-# ===== 只上传 engine/ 源码，其余全部忽略 =====
+﻿# ===== 只上传 engine/ 源码，其余全部忽略 =====
 /*
 !.gitignore
 !README.md
@@ -45,6 +45,8 @@ engine/*.bmp
 
 # 过测谎模型（36MB，逆向得到；用 tools/re_carve_onnx.py 可从 UM 进程重新雕出）
 engine/assets/minigame/*.onnx
+# 例外：当前线上在用的 11n 模型（10.11MB）入库，供克隆后直接可跑
+!engine/assets/minigame/shapes_target_fake_11n_final.onnx
 
 # 二进制/临时产物（绝不入库）
 engine/*.exe
