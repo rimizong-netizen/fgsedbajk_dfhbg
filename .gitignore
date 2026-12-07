@@ -56,3 +56,6 @@ engine/logs/
 engine/dist/
 engine/build/
 backup/
+# 分析残留（docs 里的大件，不入库；需要时本地保留）
+engine/docs/*.onnx
+engine/docs/pv_e2e_*.png
