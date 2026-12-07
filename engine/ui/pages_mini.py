@@ -1,6 +1,9 @@
 """测谎小游戏代打（页面）—— 只保留这一件事：LKVM 共享内存取帧 + 白星/检测 + KMBOX 跟随"""
 from __future__ import annotations
 
+import os
+import sys
+
 import time
 
 import tkinter as tk
@@ -81,8 +84,18 @@ class MiniGamePageMixin:
     def _mini_cfg(self) -> dict:
         try:
             import yaml
-            with open("config/farm.yaml", encoding="utf-8") as f:
-                doc = yaml.safe_load(f) or {}
+            doc = {}
+            for _cand in ("config/farm.yaml", "engine/config/farm.yaml",
+                          os.path.join(os.path.dirname(os.path.abspath(sys.executable)), "config", "farm.yaml"),
+                          os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "config", "farm.yaml")):
+                try:
+                    if os.path.exists(_cand):
+                        with open(_cand, encoding="utf-8") as f:
+                            doc = yaml.safe_load(f) or {}
+                        self._mini_log(f"UM 桥接配置: {_cand}")
+                        break
+                except Exception:                  # noqa: BLE001
+                    continue
             return dict(doc.get("lkvm") or {})
         except Exception:                          # noqa: BLE001
             return {}

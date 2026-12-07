@@ -19,8 +19,9 @@ import numpy as np
 
 DEFAULTS = {
     "auto_confirm_enabled": True,
-    "confirm_templates": ["assets/confirm/confirm_normal.png",
-                          "assets/confirm/confirm_hover.png"],
+    "confirm_templates": ["assets/confirm/dlg_success_panel.png",
+                          "assets/confirm/dlg_success_text.png",
+                          "assets/confirm/dlg_confirm_btn.png"],
     "confirm_threshold": 0.82,
     "confirm_roi": [0, 0, 0, 0],          # 0 = 全画面
     "confirm_timeout_ms": 2200,
@@ -34,6 +35,42 @@ DEFAULTS = {
     "confirm_fallback_click": True,  # ESC 没消掉 -> 点确认按钮兜底
     "confirm_verify_ms": 260,
 }
+
+
+def _search_roots():
+    """模板文件可能落在这些根下的相对路径里"""
+    roots = []
+    try:
+        import sys
+        if getattr(sys, "_MEIPASS", None):
+            roots.append(sys._MEIPASS)
+        if getattr(sys, "frozen", False):
+            roots.append(os.path.dirname(os.path.abspath(sys.executable)))
+    except Exception:                              # noqa: BLE001
+        pass
+    roots.append(os.getcwd())
+    here = os.path.dirname(os.path.abspath(__file__))          # engine/farm
+    roots.append(os.path.dirname(here))                        # engine
+    roots.append(os.path.dirname(os.path.dirname(here)))       # 上级
+    out, seen = [], set()
+    for r in roots:
+        if r and r not in seen:
+            seen.add(r)
+            out.append(r)
+    return out
+
+
+def _resolve_asset(path: str) -> str:
+    """相对路径 -> 实际存在的绝对路径（找不到就原样返回）"""
+    if not path:
+        return path
+    if os.path.isabs(path):
+        return path
+    for root in _search_roots():
+        cand = os.path.join(root, path)
+        if os.path.exists(cand):
+            return cand
+    return path
 
 
 class ConfirmFinder:
@@ -51,15 +88,16 @@ class ConfirmFinder:
         paths = c.get("confirm_templates") or []
         if isinstance(paths, str):
             paths = [paths]
-        for p in paths:
+        for p0 in paths:
+            p = _resolve_asset(p0)
             try:
                 img = imread_u(p, cv2.IMREAD_GRAYSCALE)
                 if img is None:
-                    self.log(f"[confirm] 模板读不到（跳过）: {p}")
+                    self.log(f"[confirm] 模板读不到（跳过）: {p0} -> 试过 {_search_roots()[:3]}")
                     continue
-                self.tpls.append((os.path.basename(p), img))
+                self.tpls.append((os.path.basename(p0), img))
             except Exception as e:                     # noqa: BLE001
-                self.log(f"[confirm] 模板读取异常 {p}: {e!r}")
+                self.log(f"[confirm] 模板读取异常 {p0}: {e!r}")
         if not self.tpls:
             self.log("[confirm] ⚠ 没有可用模板（confirm_templates 全读不到）")
 
