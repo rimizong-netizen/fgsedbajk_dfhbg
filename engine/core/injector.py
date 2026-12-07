@@ -144,11 +144,18 @@ class Injector:
             return True
         with self._lk:
             try:
-                return bool(self.client.connect())
+                ok = bool(self.client.connect())
             except Exception as e:  # noqa: BLE001
                 print(f"[inject] kmbox 连接失败: {e!r} "
                       f"(检查盒子电源/网线/IP/端口)")
                 return False
+        if ok:
+            # ★ 关键：新连接上来先清一次残留（鼠标按下态/掩码/键盘按住）
+            try:
+                self.hard_release_all()
+            except Exception as e:                 # noqa: BLE001
+                print(f"[inject] 启动硬释放异常（忽略）: {e!r}")
+        return ok
 
     def _key(self, name: str):
         """按键名 -> HidKey; 未知键打一条明确的提示并返回 None
@@ -751,6 +758,62 @@ class Injector:
             # 抬键 ACK 失败 = 物理键可能仍按住 -> 留在 _held, release_all/close 重试
             print(f"[inject] key_up {name} ACK 失败 (留待 release_all 重试)")
         return ok
+
+    _SAFE_KEYS = ("left", "right", "up", "down", "jump", "attack", "pickup",
+                  "up_key", "down_key", "pot", "buff", "pet")
+
+    def hard_release_all(self, *, quiet: bool = False) -> dict:
+        """硬释放：抬鼠标键 + 清鼠标/键盘掩码 + 对常用键补抬（幂等）
+
+        实机"启动后鼠标点不动"就是上一会话在盒子上留下的按下态/掩码。
+        这里做一次性清理：~15 个报文，之后所有常规路径仍是 0 报文快路径。
+        """
+        out = {"mouse_up": [], "mask": 0, "key_up": 0, "errors": []}
+        if self._dry_ok():
+            return out
+        cli = getattr(self, "client", None)
+        if cli is None:
+            return out
+
+        def _try(fn, *a, **k):
+            try:
+                return bool(fn(*a, **k))
+            except Exception as e:                 # noqa: BLE001
+                out["errors"].append(f"{getattr(fn, '__name__', '?')}: {e!r}")
+                return False
+
+        # 鼠标键：左/右/中 各抬一次（不管账本怎么说）
+        for btn in ("left", "right", "middle"):
+            if _try(cli.button, btn, False):
+                out["mouse_up"].append(btn)
+                self._mouse_held.discard(btn)
+        # 鼠标掩码：全部清（不看 _mask_flag，那是我们自己的缓存，可能已经过期）
+        for nm, _bit in self._MASK_BITS:
+            fn = getattr(cli, nm, None)
+            if callable(fn) and _try(fn, False):
+                out["mask"] += 1
+        # 键盘掩码：常用键逐个 unmask（接口是 unmask_keyboard(key)）
+        umk = getattr(cli, "unmask_keyboard", None)
+        if callable(umk):
+            for name in self._SAFE_KEYS:
+                k = self.keys.get(name)
+                if k is None:
+                    continue
+                if _try(umk, k):
+                    out["mask"] += 1
+        # 键盘：对常用键补一次 key_up（盒子可能还按着）
+        for name in self._SAFE_KEYS:
+            k = self.keys.get(name)
+            if k is None:
+                continue
+            if _try(cli.key_up, k):
+                out["key_up"] += 1
+                self._held.discard(name)
+        if not quiet:
+            print(f"[inject] 硬释放完成: 鼠标键 {out['mouse_up']} / 掩码 {out['mask']} 项 "
+                  f"/ 键盘补抬 {out['key_up']} 个"
+                  + (f" / 异常 {out['errors'][:2]}" if out["errors"] else ""))
+        return out
 
     def release_all(self) -> None:
         if self._dry_ok():

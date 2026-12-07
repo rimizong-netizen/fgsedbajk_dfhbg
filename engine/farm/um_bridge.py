@@ -602,40 +602,38 @@ class UmBridgeServer:
             except Exception:                      # noqa: BLE001
                 pass
 
-    def _release_buttons_only(self):
-        """只释放按住的键，不交还挂机控制权（给结算确认留时间）
+    def _release_buttons_only(self) -> None:
+        """释放按住的键并**硬清残留**（鼠标按下态/掩码/键盘按住）
 
-        ★ 除 release_all 外还要显式抬鼠标键 + 解掩码：UM 发过 mouse_down 后
-          左键会卡在按下态，我们的确认点击与手动点击都会失效。
+        UM 发过 mouse_down、或上一会话崩在按下态时，盒子会一直按住左键 ->
+        我们的确认点击与手动点击都失效（实机"启动后鼠标点不动"）。
+        这里改走 Injector.hard_release_all()，一次性清干净。
         """
         self.takeover = False
         try:
             self._pointer_release()
         except Exception:                          # noqa: BLE001
             pass
-        # 只对"实际按住的键 / 实际置位的掩码"补动作（无脑连发会打乱盒子 ACK 流水线）
-        try:
-            inj = getattr(self.pointer, "inj", None)
-            isdown = getattr(inj, "isdown", None)
-            up = getattr(self.pointer, "mouse_up", None)
-            um = getattr(self.pointer, "unmask_all", None)
-            for btn in ("left", "right"):
-                pressed = False
-                if callable(isdown):
-                    try:
-                        pressed = bool(isdown(btn))
-                    except Exception:              # noqa: BLE001
-                        pressed = False
-                if pressed and callable(up):
-                    up(button=btn)
+        inj = getattr(self.pointer, "inj", None)
+        hard = getattr(inj, "hard_release_all", None)
+        if callable(hard):
             try:
-                flag = int(getattr(getattr(inj, "client", None), "_mask_flag", 0) or 0)
-            except Exception:                      # noqa: BLE001
-                flag = 0
-            if flag and callable(um):
-                um()
-        except Exception as e:                     # noqa: BLE001
-            self.last_error = f"_release_buttons_only: {e!r}"
+                r = hard()
+                self.log(f"[umb] 接管结束硬释放: 鼠标键 {r.get('mouse_up')} / "
+                         f"掩码 {r.get('mask')} 项 / 键盘补抬 {r.get('key_up')} 个")
+            except Exception as e:                 # noqa: BLE001
+                self.last_error = f"_release_buttons_only hard: {e!r}"
+            return
+        # 兜底：没有 hard_release_all 就逐项来
+        up = getattr(self.pointer, "mouse_up", None)
+        um = getattr(self.pointer, "unmask_all", None)
+        for fn, kw in ((up, {"button": "left"}), (up, {"button": "right"}), (um, {})):
+            if fn is None:
+                continue
+            try:
+                fn(**kw)
+            except Exception as e:                 # noqa: BLE001
+                self.last_error = f"_release_buttons_only: {e!r}"
 
     def _resume_farm(self):
         if self.holds is not None:

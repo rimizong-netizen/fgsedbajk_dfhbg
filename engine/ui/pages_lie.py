@@ -789,6 +789,14 @@ class LiePageMixin:
         if inj is None:
             self._lie_log("⚠ 解除卡键：拿不到 KMBOX，先启动挂机/桥接再试")
             return
+        hard = getattr(inj, "hard_release_all", None)
+        if callable(hard):
+            try:
+                r = hard()
+                self._lie_log(f"[unstick] 硬释放: 鼠标 {r.get('mouse_up')} 掩码 {r.get('mask')} "
+                              f"键盘 {r.get('key_up')}（异常 {len(r.get('errors') or [])}）")
+            except Exception as e:                 # noqa: BLE001
+                self._lie_log(f"[unstick] 硬释放异常: {e!r}")
         for name, fn in (("unmask_all", getattr(inj, "unmask_all", None)),
                          ("mouse_up(left)", getattr(inj, "mouse_up", None)),
                          ("release_all", getattr(inj, "release_all", None))):
