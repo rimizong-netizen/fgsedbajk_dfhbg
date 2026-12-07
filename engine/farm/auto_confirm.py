@@ -23,6 +23,7 @@ DEFAULTS = {
                           "assets/confirm/dlg_success_text.png",
                           "assets/confirm/dlg_confirm_btn.png"],
     "confirm_threshold": 0.82,
+    "confirm_threshold_btn": 0.70,   # 确认按钮是小图标，实机帧会掉到 0.72~0.80
     "confirm_roi": [0, 0, 0, 0],          # 0 = 全画面
     "confirm_timeout_ms": 2200,
     "confirm_max_retries": 2,
@@ -99,6 +100,7 @@ class ConfirmFinder:
         c.update(cfg or {})
         self.log = log
         self.threshold = float(c.get("confirm_threshold") or 0.82)
+        self.threshold_btn = float(c.get("confirm_threshold_btn") or 0.70)
         self.min_tpl_side = int(c.get("confirm_min_tpl_side") or 0)
         self.roi = list(c.get("confirm_roi") or [0, 0, 0, 0])
         self.min_hits = max(1, int(c.get("confirm_min_hits") or 2))
@@ -167,8 +169,9 @@ class ConfirmFinder:
             except Exception as e:                     # noqa: BLE001
                 self.log(f"[confirm] 匹配异常 {name}: {e!r}")
                 continue
+            _thr = self.threshold_btn if "confirm_btn" in name else self.threshold
             if best is None or mx > best["score"]:
-                best = {"score": float(mx), "ok": float(mx) >= self.threshold,
+                best = {"score": float(mx), "ok": float(mx) >= _thr, "thr": _thr,
                         "cx": rx + ox + mloc[0] + tw // 2,
                         "cy": ry + oy + mloc[1] + th // 2,
                         "tpl": name,
@@ -231,6 +234,7 @@ class AutoConfirmer:
         none_n = 0
         poll_n = 0
         best_tpl = ""
+        best_thr = self.threshold
 
         # ---------- 1) 等按钮出现（连续 min_hits 帧命中） ----------
         while now() < t_end:
@@ -244,8 +248,9 @@ class AutoConfirmer:
             sc = hit["score"] if hit else 0.0
             if hit and sc > best_seen:
                 best_tpl = str(hit.get("tpl") or "")     # ★ 先记模板名，再更新最高分
+                best_thr = float(hit.get("thr") or self.threshold)
             best_seen = max(best_seen, sc)
-            if hit and sc >= self.threshold:
+            if hit and hit.get("ok", sc >= self.threshold):
                 hits += 1
                 if hits >= self.min_hits:
                     break
@@ -272,7 +277,7 @@ class AutoConfirmer:
                 res["tries"] = attempt
                 f = get_frame()
                 hit = self.finder.find(f) if f is not None else None
-                if not hit or hit["score"] < self.threshold:
+                if not hit or not hit.get("ok", hit["score"] >= self.threshold):
                     if res.get("escaped"):
                         res["reason"] = "ok"
                         self.log(f"[confirm] 第{attempt}次前弹窗已消失 -> 完成")
@@ -286,7 +291,8 @@ class AutoConfirmer:
                 if use_click:
                     # 兜底：ESC 没消掉 -> 直接点【确认】按钮中心（模板本身就在按钮上）
                     tx, ty = to_screen(cx, cy)
-                    self.log(f"[confirm] 命中 {hit['tpl']} 分值 {hit['score']:.3f} "
+                    self.log(f"[confirm] 命中 {hit['tpl']} 分值 {hit['score']:.3f}"
+                             f"（阈值 {hit.get('thr', self.threshold)}）"
                              f"ESC 未消除 -> 点确认按钮 屏幕({tx},{ty}) 第{attempt}次")
                     try:
                         if move_fn is not None:
@@ -324,7 +330,7 @@ class AutoConfirmer:
                 sleep(self.verify_ms / 1000.0)
                 f2 = get_frame()
                 hit2 = self.finder.find(f2) if f2 is not None else None
-                if not hit2 or hit2["score"] < self.threshold:
+                if not hit2 or not hit2.get("ok", hit2["score"] >= self.threshold):
                     res["escaped"] = bool(res.get("_esc_sent"))
                     res["reason"] = "ok"
                     self.log(f"[confirm] 第{attempt}次动作后弹窗消失 -> 完成"

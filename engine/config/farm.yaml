@@ -462,7 +462,7 @@ um_bridge:
   - assets/confirm/dlg_success_panel.png
   - assets/confirm/dlg_success_text.png
   - assets/confirm/dlg_confirm_btn.png
-  confirm_threshold: 0.9
+  confirm_threshold: 0.82
   confirm_roi:
   - 820
   - 450
@@ -478,6 +478,7 @@ um_bridge:
   confirm_use_shm: true
   confirm_shm_name: LocalKVM_Frame_v1
   confirm_fallback_click: true
+  confirm_threshold_btn: 0.7
 lie:
   enabled: false
   model: assets/minigame/shapes_target_fake_11n_final.onnx

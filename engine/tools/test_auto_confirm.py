@@ -334,10 +334,60 @@ def t11_btn_roi_clamp():
     chk(ptr2.esc >= 1, f"ROI 内命中并 ESC（esc={ptr2.esc}）")
 
 
+
+
+def t12_btn_low_score_passes():
+    print("\n[12] 确认按钮 0.78 分：btn 阈值 0.70 应过、0.82 不过")
+    tpl = make_button(44, 24)
+    p = write_tpl(tpl, "dlg_confirm_btn.png")
+    # 同一模板做 3% 像素扰动 -> 匹配分掉到 ~0.75
+    import numpy as _np
+    noisy = tpl.copy()
+    rng = _np.random.RandomState(7)
+    idx = rng.rand(*noisy.shape[:2]) < 0.35
+    noisy[idx] = 200
+    frame = make_bg()
+    paste(frame, noisy, 1000, 560)
+
+    base = {"auto_confirm_enabled": True, "confirm_templates": [p],
+            "confirm_roi": [820, 450, 300, 150], "confirm_btn_roi": [820, 450, 300, 150],
+            "confirm_timeout_ms": 200, "confirm_max_retries": 1,
+            "confirm_poll_ms": 1, "confirm_min_hits": 1, "confirm_verify_ms": 20,
+            "confirm_action": "esc", "confirm_min_tpl_side": 0}
+
+    class P:
+        def __init__(self):
+            self.esc = 0
+            self.clicks = 0
+            self.inj = type("I", (), {"screen_w": 1920, "screen_h": 1080})()
+        def press_esc(self, ms=60):
+            self.esc += 1
+            return True
+        def absolute_frame(self, x, y):
+            return True
+        def click_here(self, button="left"):
+            self.clicks += 1
+            return True
+
+    # 阈值 0.82（旧行为）-> 不该命中
+    c_hi = dict(base); c_hi["confirm_threshold"] = 0.82; c_hi["confirm_threshold_btn"] = 0.82
+    hi = AutoConfirmer(c_hi, log=lambda m: None)
+    hit_hi = hi.finder.find(frame)
+    chk(not (hit_hi and hit_hi["ok"]), f"0.82 阈值下不过闸（分值 {hit_hi and round(hit_hi['score'],3)}）")
+
+    # 阈值 0.70（新行为）-> 应命中并 ESC
+    c_lo = dict(base); c_lo["confirm_threshold"] = 0.82; c_lo["confirm_threshold_btn"] = 0.70
+    lo = AutoConfirmer(c_lo, log=lambda m: None)
+    ptr = P()
+    r = lo.run(get_frame=lambda: frame, pointer=ptr, to_screen=lambda x, y: (x, y))
+    chk(ptr.esc >= 1 or r.get("clicked"), f"0.70 阈值下动作触发（esc={ptr.esc}, reason={r.get('reason')}）")
+
+
 def main():
     for fn in (t1_find_and_map, t2_out_of_screen, t3_um_clicked_skip, t4_timeout,
                t5_click_ok, t6_retry, t7_no_template, t8_debounce,
-               t9_esc_ok, t10_esc_retry, t11_btn_roi_clamp):
+               t9_esc_ok, t10_esc_retry, t11_btn_roi_clamp,
+               t12_btn_low_score_passes):
         fn()
     print()
     if fail:
