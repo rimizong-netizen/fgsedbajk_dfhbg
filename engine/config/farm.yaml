@@ -482,6 +482,8 @@ um_bridge:
   confirm_action: esc
   confirm_esc_key: ESCAPE
   confirm_min_tpl_side: 48
+  confirm_use_shm: true
+  confirm_shm_name: LocalKVM_Frame_v1
 lie:
   enabled: false
   model: assets/minigame/shapes_target_fake_11s.onnx

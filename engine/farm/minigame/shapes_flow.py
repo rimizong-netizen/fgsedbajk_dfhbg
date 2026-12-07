@@ -228,6 +228,7 @@ class ShapesStateMachine:
     def _do_confirm(self) -> None:
         """结算确认：交给外部实现（auto_confirm），自带超时，失败也一定回 RECOVER"""
         ok = False
+        self.log("[lie] 结算确认开始（匹配成功弹窗 -> ESC 消除）")
         try:
             if self.confirm_fn is not None:
                 ok = bool(self.confirm_fn())
@@ -235,6 +236,7 @@ class ShapesStateMachine:
             self.stats["errors"] += 1
             self.last_error = f"confirm 失败: {e!r}"
             self.log(f"[lie] ⚠ {self.last_error}")
+        self.log(f"[lie] 结算确认结果: {'已消除弹窗' if ok else '未命中/未消除'}")
         if ok:
             self.stats["confirm_ok"] += 1
         self._enter(RECOVER, "confirm 完成" if ok else "confirm 超时/跳过")
@@ -499,6 +501,10 @@ class ShapesStateMachine:
         self._enter(RECOVER, why)
 
     def _on_success(self) -> None:
+        try:
+            self.log(f"[lie] ✅ 测谎通过（有效跟随 {getattr(self, '_moves_n', 0)} 次）-> 进入结算")
+        except Exception:                          # noqa: BLE001
+            pass
         """真正完成一次跟随 -> 退避与抑制都清零"""
         if self._false_streak or self._suppress_pos is not None:
             self.log(f"[lie] 有效跟随 {self._moves_n} 条 -> 清零退避/抑制")

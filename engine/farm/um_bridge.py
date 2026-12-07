@@ -648,6 +648,44 @@ class UmBridgeServer:
         self._release_buttons_only()
         self._resume_farm()
 
+    def _obtain_frame(self):
+        """取一帧：优先 frame_fn（挂机采集），拿不到就用 LKVM 共享内存（UM 会话帧）
+
+        挂机暂停/让渡时会 release 采集卡 -> frame_fn 返回 None，
+        结算确认就永远看不到画面（表现为"最高分 0.000 / 没按 ESC"）。
+        """
+        f = None
+        if self.frame_fn is not None:
+            try:
+                f = self.frame_fn()
+            except Exception:                      # noqa: BLE001
+                f = None
+        if f is not None:
+            return f
+        if not bool(self.confirm_cfg.get("confirm_use_shm", True)):
+            return None
+        try:
+            if getattr(self, "_shm_src", None) is None:
+                from core.lkvm import LkvmFrameSource
+                name = str(self.confirm_cfg.get("confirm_shm_name") or "LocalKVM_Frame_v1")
+                src = LkvmFrameSource(name, fps=30.0, log=lambda m: None)
+                if not src.start():
+                    self._shm_src = False
+                    return None
+                src.acquire("um_confirm")
+                self._shm_src = src
+                self.log(f"[confirm] 帧源兜底: 已接入 LKVM 共享内存 {name}")
+            if self._shm_src is False:
+                return None
+            _r = self._shm_src.latest()            # -> (frame, seq, t_seq)
+            fr = _r[0] if isinstance(_r, tuple) else _r
+            if fr is not None and getattr(fr, "shape", (0, 0))[0] > 0:
+                return fr
+        except Exception as e:                     # noqa: BLE001
+            self._shm_src = False
+            self.log(f"[confirm] LKVM 兜底帧源不可用: {e!r}")
+        return None
+
     def _auto_confirm(self):
         """结算弹窗自动点【确认】：检测 -> abs_snap -> 单击 -> 复检重试"""
         try:
@@ -672,7 +710,7 @@ class UmBridgeServer:
                 return
             # 先确保有原点（撞角过就不用重撞）
             r = conf.run(
-                get_frame=self.frame_fn,
+                get_frame=self._obtain_frame,
                 pointer=self.pointer,
                 to_screen=lambda cx, cy: self.to_screen(cx, cy,
                                                         self.panel_box[2] if len(self.panel_box) > 2 else 0,

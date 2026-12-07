@@ -155,11 +155,16 @@ class AutoConfirmer:
                          else deadline_ms / 1000.0)
         hits = 0
         best_seen = 0.0
+        none_n = 0
+        poll_n = 0
+        best_tpl = ""
 
         # ---------- 1) 等按钮出现（连续 min_hits 帧命中） ----------
         while now() < t_end:
             f = get_frame()
+            poll_n += 1
             if f is None:
+                none_n += 1
                 sleep(self.poll_ms / 1000.0)
                 continue
             hit = self.finder.find(f)
@@ -171,12 +176,20 @@ class AutoConfirmer:
                     break
             else:
                 hits = 0
+            if hit and sc > best_seen:
+                best_tpl = str(hit.get("tpl") or "")
             sleep(self.poll_ms / 1000.0)
         res["score"] = round(best_seen, 3)
+        if none_n and none_n >= max(1, poll_n // 2):
+            res["reason"] = "no_frame"
+            self.log(f"[confirm] ⚠ 帧源为空 {none_n}/{poll_n} 次 -> 无法判定弹窗"
+                     f"（挂机暂停时需 LKVM 兜底帧源 confirm_use_shm=true）")
+            return res
         if hits < self.min_hits:
             res["reason"] = "timeout"
             self.log(f"[confirm] {self.timeout_ms}ms 内未稳定命中"
-                     f"（最高分 {best_seen:.3f}）-> 直接收尾")
+                     f"（最高分 {best_seen:.3f} 模板={best_tpl or '-'} "
+                     f"阈值={self.threshold} 帧空={none_n}/{poll_n}）-> 直接收尾")
             return res
 
         # ---------- 2a) ESC 模式：按 ESC 消除弹窗（不动鼠标） ----------
