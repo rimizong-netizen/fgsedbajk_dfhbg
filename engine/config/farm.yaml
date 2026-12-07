@@ -480,7 +480,7 @@ um_bridge:
   confirm_fallback_click: true
 lie:
   enabled: false
-  model: assets/minigame/shapes_target_fake_11s.onnx
+  model: assets/minigame/shapes_target_fake_11n_final.onnx
   imgsz:
   - 512
   - 512
