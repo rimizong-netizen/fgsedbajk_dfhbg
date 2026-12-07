@@ -101,6 +101,16 @@ class MiniGamePageMixin:
                 holds = getattr(loop, "holds", None)
                 if inj is not None:
                     self._mini_log("桥接执行端复用挂机 KMBOX")
+                    # 若当前桥接用的是"独立连接", 立刻切到挂机这条并关掉旧的
+                    try:
+                        umb = getattr(self, "_umb", None)
+                        cur = getattr(getattr(umb, "pointer", None), "inj", None)
+                        if umb is not None and cur is not None and cur is not inj:
+                            from farm.um_bridge import InjectorPointer
+                            umb.set_pointer(InjectorPointer(inj))
+                            self._mini_log("已把桥接切到挂机连接（关闭独立连接，避免两客户端抢盒子）")
+                    except Exception as e:         # noqa: BLE001
+                        self._mini_log(f"切换桥接连接失败: {e!r}")
                     return inj, holds
         except Exception:                          # noqa: BLE001
             pass
@@ -120,6 +130,28 @@ class MiniGamePageMixin:
         return None
 
     # ---------------- UM 桥接执行端 ----------------
+    def _mini_umb_bind_farm_when_ready(self):
+        """后台轮询：挂机启动后把桥接从独立连接切到挂机连接（防 index 错位）"""
+        import threading
+
+        def _poll():
+            import time as _t
+            for _ in range(600):
+                try:
+                    inj, holds = self._umb_pick_injector()
+                    umb = getattr(self, "_umb", None)
+                    if inj is not None and umb is not None:
+                        cur = getattr(getattr(umb, "pointer", None), "inj", None)
+                        if cur is not None and cur is not inj:
+                            from farm.um_bridge import InjectorPointer
+                            umb.set_pointer(InjectorPointer(inj))
+                            self._mini_log("桥接已切到挂机 KMBOX（独立连接已关闭）")
+                        return
+                except Exception:                  # noqa: BLE001
+                    pass
+                _t.sleep(2.0)
+        threading.Thread(target=_poll, name="umb-bind", daemon=True).start()
+
     def _mini_umb_start(self):
         if getattr(self, "_umb", None) is not None:
             self._mini_log("UM 桥接已在运行")

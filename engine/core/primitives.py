@@ -21,7 +21,19 @@ def _serialized(fn):
     @functools.wraps(fn)
     def _w(self, *a, **k):
         with self._lk:
-            return fn(self, *a, **k)
+            try:
+                return fn(self, *a, **k)
+            except Exception as e:                 # noqa: BLE001
+                # KMBOX 应答错位/超时不该让整场挂机 FAIL：自救一次，本次动作作废
+                name = getattr(fn, "__name__", "?")
+                try:
+                    inj = getattr(self, "inj", None)
+                    if inj is not None and hasattr(inj, "resync"):
+                        inj.resync(f"{name}: {type(e).__name__}")
+                except Exception:                  # noqa: BLE001
+                    pass
+                print(f"[prim] {name} 注入异常（已跳过）: {type(e).__name__}: {e}")
+                return False
     return _w
 
 

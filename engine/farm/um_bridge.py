@@ -728,6 +728,24 @@ class UmBridgeServer:
             self.log(f"[confirm] 自动确认异常（不影响恢复挂机）: {e!r}")
 
     # ------------------------------------------------------------ 状态
+    def set_pointer(self, pointer, *, close_old: bool = True) -> None:
+        """运行中切换执行连接（把"独立连接"换成挂机的那个，避免两个客户端抢盒子）"""
+        old = self.pointer
+        self.pointer = pointer
+        self.pointer_name = getattr(pointer, "describe", lambda: "set")() if pointer else "none"
+        self.log(f"[umb] 执行端已切换 -> {self.pointer_name}")
+        if close_old and old is not None and old is not pointer:
+            old_inj = getattr(old, "inj", None)
+            new_inj = getattr(pointer, "inj", None) if pointer is not None else None
+            if old_inj is not None and old_inj is not new_inj:
+                try:
+                    fn = getattr(old_inj, "close", None)
+                    if callable(fn):
+                        fn()
+                        self.log("[umb] 已关闭旧的独立 KMBOX 连接")
+                except Exception as e:             # noqa: BLE001
+                    self.log(f"[umb] 关闭旧连接失败: {e!r}")
+
     def status(self) -> dict:
         st = dict(self.stats)
         st.update({

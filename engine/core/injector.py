@@ -248,6 +248,21 @@ class Injector:
         return bool(ok)
 
     # ---------------- 裸发送（不等 ACK） ----------------
+    def resync(self, reason: str = "") -> bool:
+        """协议错位自救：排空残留应答 + 重新握手（同一线程内调用）"""
+        with self._lk:
+            try:
+                self._drain_sock()
+            except Exception:                      # noqa: BLE001
+                pass
+            try:
+                self.client.connect()
+                print(f"[inject] 已 resync{(' (' + reason + ')') if reason else ''}")
+                return True
+            except Exception as e:                 # noqa: BLE001
+                print(f"[inject] resync 失败: {e!r}")
+                return False
+
     def _drain_sock(self) -> None:
         """非阻塞读空 socket 里的残留应答（防止旧包污染下一次校验）"""
         try:
@@ -543,10 +558,6 @@ class Injector:
                 try:
                     ok = bool(self.client.button(button, True))
                 except Exception as e:             # noqa: BLE001
-                    try:
-                        self._drain_sock()
-                    except Exception:              # noqa: BLE001
-                        pass
                     if i:
                         print(f"[inject] mouse_down {button} 失败: {e}")
                     ok = False
@@ -561,14 +572,11 @@ class Injector:
         last = None
         for i in range(max(1, int(retries))):
             try:
-                ok = bool(self.client.button(name, False))
+                with self._lk:
+                    ok = bool(self.client.button(name, False))
             except Exception as e:                 # noqa: BLE001
                 last = e
                 ok = False
-                try:
-                    self._drain_sock()
-                except Exception:                  # noqa: BLE001
-                    pass
                 time.sleep(0.03)
             if ok:
                 self._mouse_held.discard(name)
@@ -622,10 +630,6 @@ class Injector:
         held = getattr(self, "_mouse_held", set())
         if not flag and not held:
             return
-        try:
-            self._drain_sock()
-        except Exception:                          # noqa: BLE001
-            pass
         try:
             self.unmask_all()
         except Exception:                          # noqa: BLE001
@@ -758,8 +762,6 @@ class Injector:
                 flag = int(getattr(self.client, "_mask_flag", 0) or 0)
             except Exception:                      # noqa: BLE001
                 flag = 0
-            if held or flag:
-                self._drain_sock()
             for btn in held:
                 self.mouse_up(btn, retries=2)
             if flag:

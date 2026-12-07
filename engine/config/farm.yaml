@@ -38,7 +38,7 @@ vision:
   update_ms: 10
 mob:
   enabled: true
-  map: 地铁一号线2区
+  map: 野猪的领土
   lib_dir: C:/Users/Administrator/Desktop/kingsman/mob/shots/_frames
   mimi_max_per_mob: 0
   detect_conf: 0.6
@@ -305,7 +305,7 @@ route_point:
   tol_px: 16
 route:
   enabled: true
-  file: 遗迹之墓2
+  file: 遗迹发掘地3
   snap_dist: 10
   portal_key: up
   teleport_key: teleport
