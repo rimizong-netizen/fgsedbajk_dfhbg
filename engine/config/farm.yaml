@@ -468,11 +468,11 @@ um_bridge:
   confirm_min_hits: 2
 lie:
   enabled: false
-  model: assets/minigame/shapes_yolo11s.onnx
+  model: assets/minigame/shapes_target_fake_11s.onnx
   imgsz:
-  - 768
-  - 768
-  conf: 0.25
+  - 512
+  - 512
+  conf: 0.3
   iou: 0.45
   max_det: 8
   target_class: 0
@@ -532,7 +532,7 @@ lie:
   speed_split_px_s: 900
   imgsz_native:
   - 512
-  - 768
+  - 512
   trigger_threshold_mask: 0.86
   trigger_use_mask: true
   target_roi:
@@ -552,3 +552,4 @@ lie:
   success_moves: 20
   trigger_early_exit: true
   trigger_scale: 1.0
+  use_model_labels: true

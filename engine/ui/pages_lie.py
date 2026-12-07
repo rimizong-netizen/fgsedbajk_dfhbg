@@ -413,11 +413,16 @@ class LiePageMixin:
             r = trk.update(dets)
             # ---- 真假判别（对齐 UM：单类模型 + 时序 motion/透明 判假）----
             relabeled, chosen = [], None
-            try:
-                relabeled, chosen = self._sel.update(list(dets), fr)
-            except Exception as e:                 # noqa: BLE001
-                self._lie_log(f"[sel] 判别失败（忽略）: {e!r}")
+            dual = bool(cfg.get("use_model_labels")) and len(getattr(det, "names", {}) or {}) >= 2
+            if dual:
+                # 模型自带两类（ordinary_opening / true_makeup_opening）-> 直接采信类别
                 relabeled = list(dets)
+            else:
+                try:
+                    relabeled, chosen = self._sel.update(list(dets), fr)
+                except Exception as e:             # noqa: BLE001
+                    self._lie_log(f"[sel] 判别失败（忽略）: {e!r}")
+                    relabeled = list(dets)
             self._det_overlay = (relabeled, r.get("out"), trig_state())
             if r.get("out"):
                 x, y = r["out"]
