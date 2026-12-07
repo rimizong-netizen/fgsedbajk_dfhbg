@@ -537,41 +537,64 @@ class Injector:
 
     # ------------------------------------------------------------ 鼠标按键（真实抬放）
     def mouse_down(self, button: str = "left") -> bool:
-        """真实按下鼠标键"""
+        """真实按下鼠标键（异常先排空残留 ACK 再重试 1 次）"""
         with self._lk:
-            try:
-                ok = bool(self.client.button(button, True))
-            except Exception as e:                 # noqa: BLE001
-                print(f"[inject] mouse_down 异常: {e}")
-                ok = False
-            if ok:
-                self._mouse_held.add(str(button))
-            else:
-                print(f"[inject] mouse_down {button} ACK 失败")
-            return ok
+            for i in range(2):
+                try:
+                    ok = bool(self.client.button(button, True))
+                except Exception as e:             # noqa: BLE001
+                    try:
+                        self._drain_sock()
+                    except Exception:              # noqa: BLE001
+                        pass
+                    if i:
+                        print(f"[inject] mouse_down {button} 失败: {e}")
+                    ok = False
+                if ok:
+                    self._mouse_held.add(str(button))
+                    return True
+            return False
 
-    def mouse_up(self, button: str = "left", retries: int = 4) -> bool:
-        """真实抬起鼠标键（重试；失败留下等 release_all 重试）"""
+    def mouse_up(self, button: str = "left", retries: int = 2) -> bool:
+        """真实抬键：异常先排空残留 ACK 再重试（最多 2 次，避免洪泛）"""
         name = str(button)
+        last = None
         for i in range(max(1, int(retries))):
             try:
                 ok = bool(self.client.button(name, False))
             except Exception as e:                 # noqa: BLE001
-                print(f"[inject] mouse_up 异常({i + 1}): {e}")
+                last = e
                 ok = False
+                try:
+                    self._drain_sock()
+                except Exception:                  # noqa: BLE001
+                    pass
+                time.sleep(0.03)
             if ok:
                 self._mouse_held.discard(name)
                 return True
             time.sleep(0.02)
-        print(f"[inject] mouse_up {name} 重试仍失败 -> 留给 release_all")
+        if last is not None:
+            print(f"[inject] mouse_up {name} 失败（已排空重试）：{last}")
         self._mouse_held.add(name)
         return False
 
+    _MASK_BITS = (("mask_left", 0x01), ("mask_right", 0x02), ("mask_middle", 0x04),
+                  ("mask_side1", 0x08), ("mask_side2", 0x10), ("mask_wheel", 0x20),
+                  ("mask_x", 0x40), ("mask_y", 0x80))
+
     def unmask_all(self) -> bool:
-        """清盒子鼠标屏蔽位（mask_left=True 会让左键彻底失效）"""
+        """清掉盒子鼠标屏蔽位；**没有置位就 0 报文返回**（防 ACK 流水线错位）"""
+        try:
+            flag = int(getattr(self.client, "_mask_flag", 0) or 0)
+        except Exception:                          # noqa: BLE001
+            flag = 0xFF
+        if not flag:
+            return True
         ok_any = False
-        for nm in ("mask_left", "mask_right", "mask_middle", "mask_side1", "mask_side2",
-                   "mask_wheel", "mask_x", "mask_y"):
+        for nm, bit in self._MASK_BITS:
+            if not (flag & bit):
+                continue
             fn = getattr(self.client, nm, None)
             if not callable(fn):
                 continue
@@ -591,19 +614,24 @@ class Injector:
             return None
 
     def _preclick_clean(self) -> None:
-        """点击前清状态：解掩码 + 左右键各抬一次（幂等，2~4 个报文）"""
+        """点击前清状态：**只有真有残状态才发报文**（0 报文是最优解）"""
+        try:
+            flag = int(getattr(self.client, "_mask_flag", 0) or 0)
+        except Exception:                          # noqa: BLE001
+            flag = 0
+        held = getattr(self, "_mouse_held", set())
+        if not flag and not held:
+            return
+        try:
+            self._drain_sock()
+        except Exception:                          # noqa: BLE001
+            pass
         try:
             self.unmask_all()
         except Exception:                          # noqa: BLE001
             pass
-        fn = getattr(self.client, "button", None)
-        if callable(fn):
-            with self._lk:
-                for btn in ("left", "right"):
-                    try:
-                        fn(btn, False)
-                    except Exception:              # noqa: BLE001
-                        pass
+        if "left" in held:
+            self.mouse_up("left")
 
     def click_here(self, button: str = "left", ms: int = 60) -> bool:
         """在**光标当前位置**点击 (闭环已把光标挪到位, 这里不能再移动)。"""
@@ -723,11 +751,19 @@ class Injector:
     def release_all(self) -> None:
         if self._dry_ok():
             return True
-        # ★ 真实抬鼠标键 + 解掩码（原来只抬键盘 -> 左键卡按下 = 点不动）
+        # ★ 只处理实际存在的状态（没按下、没置位 -> 一个报文都不发）
         try:
-            for btn in (list(getattr(self, "_mouse_held", set())) or ["left", "right"]):
+            held = list(getattr(self, "_mouse_held", set()))
+            try:
+                flag = int(getattr(self.client, "_mask_flag", 0) or 0)
+            except Exception:                      # noqa: BLE001
+                flag = 0
+            if held or flag:
+                self._drain_sock()
+            for btn in held:
                 self.mouse_up(btn, retries=2)
-            self.unmask_all()
+            if flag:
+                self.unmask_all()
         except Exception:                          # noqa: BLE001
             pass
         """抬起所有按住的键。逐键容错: 一个超时不能连累其它键 (否则退出后

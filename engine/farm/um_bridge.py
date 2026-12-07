@@ -613,15 +613,29 @@ class UmBridgeServer:
             self._pointer_release()
         except Exception:                          # noqa: BLE001
             pass
-        up = getattr(self.pointer, "mouse_up", None)
-        um = getattr(self.pointer, "unmask_all", None)
-        for fn, kw in ((up, {"button": "left"}), (up, {"button": "right"}), (um, {})):
-            if fn is None:
-                continue
+        # 只对"实际按住的键 / 实际置位的掩码"补动作（无脑连发会打乱盒子 ACK 流水线）
+        try:
+            inj = getattr(self.pointer, "inj", None)
+            isdown = getattr(inj, "isdown", None)
+            up = getattr(self.pointer, "mouse_up", None)
+            um = getattr(self.pointer, "unmask_all", None)
+            for btn in ("left", "right"):
+                pressed = False
+                if callable(isdown):
+                    try:
+                        pressed = bool(isdown(btn))
+                    except Exception:              # noqa: BLE001
+                        pressed = False
+                if pressed and callable(up):
+                    up(button=btn)
             try:
-                fn(**kw)
-            except Exception as e:                 # noqa: BLE001
-                self.last_error = f"_release_buttons_only: {e!r}"
+                flag = int(getattr(getattr(inj, "client", None), "_mask_flag", 0) or 0)
+            except Exception:                      # noqa: BLE001
+                flag = 0
+            if flag and callable(um):
+                um()
+        except Exception as e:                     # noqa: BLE001
+            self.last_error = f"_release_buttons_only: {e!r}"
 
     def _resume_farm(self):
         if self.holds is not None:
