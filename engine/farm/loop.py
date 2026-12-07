@@ -2536,6 +2536,21 @@ class FarmLoop:
                 if self._atk_err % 200 == 0:
                     time.sleep(0.5)     # 持续故障时退避, 别 20Hz 刷屏
 
+    def _cf_log(self, msg: str) -> None:
+        """安全日志：FarmLoop 本身没有 .log，优先挂到宿主给的输出上"""
+        for name in ("log", "say", "info"):
+            fn = getattr(self, name, None)
+            if callable(fn):
+                try:
+                    fn(str(msg))
+                    return
+                except Exception:                      # noqa: BLE001
+                    pass
+        try:
+            print(str(msg), flush=True)
+        except Exception:                              # noqa: BLE001
+            pass
+
     # ------------------------------------------------------------ 战斗优先 1+2+3
     def _mobs_alive(self, frame, now: float) -> dict:
         """还有没有"活着的怪"：攻击框内 or engage_range 内（去抖由调用方做）"""
@@ -2608,7 +2623,7 @@ class FarmLoop:
                 self._fight_t0 = 0.0
                 self._fight_cool_until = now + max(0.5, float(getattr(self, "fight_cooldown_s", 3.0) or 0.0))
                 self._fight_until = 0.0
-                self.log(f"[combat] 攻击框内怪 {held:.0f}s 未清（够不着/无敌？）-> 冷却 "
+                self._cf_log(f"[combat] 攻击框内怪 {held:.0f}s 未清（够不着/无敌？）-> 冷却 "
                          f"{self.fight_cooldown_s:.0f}s 后强行寻路")
                 return False
             self._mobs_clear_n = 0
@@ -2689,18 +2704,18 @@ class FarmLoop:
         no_dps = (now - float(getattr(self, "_dps_t", now))) if self._dps_hp is not None else 0.0
         if self.no_dps_release_s > 0 and info.get("alive") and no_dps >= self.no_dps_release_s:
             self._clear_gave_up = True
-            self.log(f"[combat] 清怪 {no_dps:.0f}s 无伤害输出（HP 未变）-> 兜底放行 "
+            self._cf_log(f"[combat] 清怪 {no_dps:.0f}s 无伤害输出（HP 未变）-> 兜底放行 "
                      f"(in_box={info.get('in_box')} nearby={info.get('nearby')})")
             return False
         # 兜底 2：绝对上限
         waited = now - float(self._clear_t0)
         if self.clear_max_wait_s > 0 and waited >= self.clear_max_wait_s:
             self._clear_gave_up = True
-            self.log(f"[combat] 清怪等待 {waited:.0f}s 达上限 {self.clear_max_wait_s:.0f}s -> 兜底放行")
+            self._cf_log(f"[combat] 清怪等待 {waited:.0f}s 达上限 {self.clear_max_wait_s:.0f}s -> 兜底放行")
             return False
         if waited >= self.clear_wait_s and not getattr(self, "_clear_logged", False):
             self._clear_logged = True
-            self.log(f"[combat] 怪仍在（in_box={info.get('in_box')} nearby={info.get('nearby')}）"
+            self._cf_log(f"[combat] 怪仍在（in_box={info.get('in_box')} nearby={info.get('nearby')}）"
                      f"-> 继续等，不推进路线")
         return True
 

@@ -46,7 +46,7 @@ from vision.minimap import MapGate
 from vision.name import NameTagDetector
 
 APP_TITLE = "Kingsman · 游戏(怀旧服)挂机控制台"
-VERSION = "v0.10 (路线地图库)"
+VERSION = "v0.11 (战斗优先/站桩修复)"
 COUNTER_KEYS = ("atk", "jump", "walk", "hp_pot", "mp_pot", "break", "turn")
 FEATURE_KEYS = ("potion", "attack", "jump", "walk", "rest", "mob",
                 "pickup", "travel", "stand_farm", "pet", "buff")

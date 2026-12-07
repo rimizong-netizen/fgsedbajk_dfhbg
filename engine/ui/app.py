@@ -1,4 +1,7 @@
 # -*- coding: utf-8 -*-
+import os
+import sys
+import time
 """Kingsman UI 主窗 (拆分后: 参数/路线/预览/页面 见对应 mixin)"""
 from farm.supervisor import RestartPolicy
 from ui.common import (APP_TITLE, COUNTER_KEYS, MapGate, Session, VERSION, _QueueWriter, filedialog, livecheck_tool, load_config, messagebox, os, preflight_tool, queue, sys, threading, time, tk, ttk, yaml)
@@ -123,7 +126,13 @@ class KingsmanUI(ParamsMixin, RouteEditorMixin, PreviewMixin, MapViewMixin,
             self._hotkeys_bound = True
         except Exception as e:  # noqa: BLE001
             print(f"[ui] 热键绑定失败: {e!r}")
-        self.root.title(f"{APP_TITLE}  {VERSION}")
+        _exe = os.path.abspath(sys.executable if getattr(sys, "frozen", False) else __file__)
+        try:
+            _stamp = time.strftime("%m-%d %H:%M", time.localtime(os.path.getmtime(_exe)))
+        except Exception:                                  # noqa: BLE001
+            _stamp = "?"
+        self._build_stamp = f"{VERSION} · 构建 {_stamp}"
+        self.root.title(f"{APP_TITLE}  {self._build_stamp}")
         self.root.geometry("1380x900")
         self.root.minsize(1180, 760)
         # ---- 外观: 深色主题 + 左侧导航外壳 (对齐 MaiDuDu run.exe 风格) ----
