@@ -305,7 +305,7 @@ route_point:
   tol_px: 16
 route:
   enabled: true
-  file: 地铁一号线3区
+  file: 遗迹之墓2
   snap_dist: 10
   portal_key: up
   teleport_key: teleport
@@ -336,6 +336,8 @@ route:
   combat_first: true
   clear_max_wait_s: 60.0
   no_dps_release_s: 15.0
+  max_fight_hold_s: 20.0
+  fight_cooldown_s: 3.0
 autosell:
   enabled: false
   interval_minutes: 60

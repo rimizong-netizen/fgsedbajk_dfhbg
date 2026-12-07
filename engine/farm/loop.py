@@ -78,6 +78,10 @@ class FarmLoop:
         self._dps_hp = None
         self._dps_t = 0.0
         self._clear_logged = False
+        self.max_fight_hold_s = float(_rt_cfg.get("max_fight_hold_s", 20.0) or 0.0)
+        self.fight_cooldown_s = float(_rt_cfg.get("fight_cooldown_s", 3.0) or 0.0)
+        self._fight_t0 = 0.0
+        self._fight_cool_until = 0.0
         self.transition_suppress_px = float(
             _rt_cfg.get("transition_suppress_px", 40.0) or 0.0)
         self.use_route_attack_range = bool(_rt_cfg.get("use_route_attack_range", True))
@@ -2578,19 +2582,40 @@ class FarmLoop:
                     if best < 0 or d < best:
                         best = d
             out["dist"] = best
-        out["alive"] = bool(out["in_box"] > 0 or out["nearby"] > 0)
+        # ★ 只认"攻击框内"（用户语义：攻击范围内有怪才打，没怪就走）
+        # nearby(engage_range 内的远怪) 只用于日志/诊断，不占位寻路
+        out["alive"] = bool(out["in_box"] > 0)
         return out
 
     def _fight_hold(self, now: float, frame) -> bool:
-        """只要还有活怪就持续占用寻路；没活怪要连续 confirm 帧才算清空"""
+        """攻击框内有怪 -> 持续占用寻路；攻击框内没怪 -> 放行
+
+        安全阀：同一批怪在框内超过 max_fight_hold_s 还没死（够不着/无敌/隔墙），
+        冷却 fight_cooldown_s 后强制放行，避免永久站桩。
+        """
         if not getattr(self, "combat_first", True):
             return False
+        if now < float(getattr(self, "_fight_cool_until", 0.0)):
+            return False                      # 冷却中：先走路，别死磕
         info = self._mobs_alive(frame, now)
         need = max(1, int(getattr(self, "confirm_kill_frames", 2) or 2))
         if info["alive"]:
+            if float(getattr(self, "_fight_t0", 0.0)) <= 0:
+                self._fight_t0 = now
+            held = now - self._fight_t0
+            mx = float(getattr(self, "max_fight_hold_s", 20.0) or 0.0)
+            if mx > 0 and held >= mx:
+                self._fight_t0 = 0.0
+                self._fight_cool_until = now + max(0.5, float(getattr(self, "fight_cooldown_s", 3.0) or 0.0))
+                self._fight_until = 0.0
+                self.log(f"[combat] 攻击框内怪 {held:.0f}s 未清（够不着/无敌？）-> 冷却 "
+                         f"{self.fight_cooldown_s:.0f}s 后强行寻路")
+                return False
             self._mobs_clear_n = 0
             self._fight_until = max(self._fight_until, now + 0.5)
             return True
+        # 框内清空 -> 连续 confirm 帧确认
+        self._fight_t0 = 0.0
         self._mobs_clear_n = int(getattr(self, "_mobs_clear_n", 0)) + 1
         if self._mobs_clear_n < need:
             self._fight_until = max(self._fight_until, now + 0.2)

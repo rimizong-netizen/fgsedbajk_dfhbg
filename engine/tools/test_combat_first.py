@@ -82,14 +82,41 @@ def test_fight_hold():
     assert lp._fight_hold(now + 1, lp._frame) is True, "怪没死 -> 仍然占用"
     print("  有怪 -> 持续占用 PASS（不再只压 0.25s）")
 
-    lp.combat = _Combat(in_box=0, nearby=1)          # 只有中距离怪
-    assert lp._fight_hold(now + 2, lp._frame) is True, "engage 内中距离怪也算活着"
-    print("  engage_range 内的怪也算活 -> 占用 PASS")
+    lp.combat = _Combat(in_box=0, nearby=1)          # 只有中距离怪（engage_range 内、攻击框外）
+    lp._mobs_clear_n = 0
+    assert lp._fight_hold(now + 2, lp._frame) is True, "第1帧还不能放行（confirm 帧）"
+    assert lp._fight_hold(now + 2.5, lp._frame) is False, \
+        "攻击框外的远怪不应占用寻路（用户口径：攻击范围有怪才打）"
+    print("  engage 内但框外的远怪 -> 不占位 PASS")
 
     lp.combat = _Combat(in_box=0, nearby=0)          # 清空
+    lp._mobs_clear_n = 0                              # 关键：从"已清空"重新计数
     assert lp._fight_hold(now + 3, lp._frame) is True, "第 1 帧清空还不放行（confirm=2）"
     assert lp._fight_hold(now + 35, lp._frame) is False, "连续 2 帧清空 -> 放行"
     print("  清空需连续 2 帧确认 PASS")
+
+
+
+def test_fight_timeout():
+    print("\n[1] 安全阀：框内怪超时未死 -> 冷却后强行寻路")
+    lp = FarmLoop.__new__(FarmLoop)
+    lp.combat_first = True
+    lp.confirm_kill_frames = 2
+    lp.max_fight_hold_s = 5.0
+    lp.fight_cooldown_s = 3.0
+    lp._fight_until = 0.0
+    lp._mobs_clear_n = 0
+    lp._fight_t0 = 0.0
+    lp._fight_cool_until = 0.0
+    lp._frame = object()
+    lp.log = lambda m: None
+    lp.combat = _Combat(in_box=1)
+    assert lp._fight_hold(100.0, lp._frame) is True, "开始打"
+    assert lp._fight_hold(103.0, lp._frame) is True, "5s 内继续打"
+    assert lp._fight_hold(106.0, lp._frame) is False, "超 5s -> 放行"
+    assert lp._fight_hold(107.0, lp._frame) is False, "冷却期内也放行（先走路）"
+    assert lp._fight_hold(110.0, lp._frame) is True, "冷却结束、怪还在框内 -> 继续打"
+    print("  超时放开 + 冷却后重打 PASS")
 
 
 def test_clear_wait():
@@ -180,6 +207,7 @@ def main():
     print("[6] 受击抑制窗仅梯上/空中生效 PASS")
 
     test_fight_hold()
+    test_fight_timeout()
     test_clear_wait()
     print("COMBAT FIRST TEST PASS")
 
