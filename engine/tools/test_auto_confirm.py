@@ -267,9 +267,15 @@ def t10_esc_retry():
     class P2:
         def __init__(self):
             self.esc = 0
+            self.clicks = 0
             self.inj = type("I", (), {"screen_w": 1920, "screen_h": 1080})()
         def press_esc(self, ms=60):
             self.esc += 1
+            return True
+        def absolute_frame(self, x, y):
+            return True
+        def click_here(self, button="left"):
+            self.clicks += 1
             return True
 
     cfg = {"auto_confirm_enabled": True, "confirm_templates": [p],
@@ -280,7 +286,8 @@ def t10_esc_retry():
     conf = AutoConfirmer(cfg, log=lambda m: None)
     ptr = P2()
     r = conf.run(get_frame=lambda: frame, pointer=ptr, to_screen=lambda x, y: (x, y))
-    chk(ptr.esc == 3, f"共按 ESC {ptr.esc} 次（1 次 + 2 次重试）")
+    chk(ptr.esc == 1, f"先按 ESC {ptr.esc} 次")
+    chk(getattr(ptr, "clicks", 0) == 2, f"ESC 无效后兜底点击 {getattr(ptr, 'clicks', 0)} 次")
     chk(r.get("escaped") is True, "标记已按过 ESC")
 
 

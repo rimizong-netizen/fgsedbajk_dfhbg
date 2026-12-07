@@ -30,7 +30,8 @@ DEFAULTS = {
     "confirm_click_hold_ms": 70,
     "confirm_action": "esc",        # esc=按 ESC 消除弹窗（推荐） / click=移动+点击
     "confirm_esc_key": "ESCAPE",
-    "confirm_min_tpl_side": 48,      # 模板最小边（小于它的图标在 ESC 模式下忽略）
+    "confirm_min_tpl_side": 0,       # 模板最小边（0=不限制；真机模板本身够特征）
+    "confirm_fallback_click": True,  # ESC 没消掉 -> 点确认按钮兜底
     "confirm_verify_ms": 260,
 }
 
@@ -118,6 +119,7 @@ class AutoConfirmer:
         self.click_hold_ms = max(20, int(c.get("confirm_click_hold_ms") or 70))
         self.action = str(c.get("confirm_action") or "esc").strip().lower()
         self.esc_key = str(c.get("confirm_esc_key") or "ESCAPE")
+        self.fallback_click = bool(c.get("confirm_fallback_click", True))
         self.verify_ms = max(80, int(c.get("confirm_verify_ms") or 260))
         self.finder = ConfirmFinder(c, log=log)
         self.threshold = self.finder.threshold
@@ -207,29 +209,53 @@ class AutoConfirmer:
                         res["reason"] = "gone"
                         self.log("[confirm] ESC 前弹窗已消失 -> 无需动作")
                     return res
-                res["frame_pos"] = (hit["cx"], hit["cy"])
-                self.log(f"[confirm] 命中 {hit['tpl']} 分值 {hit['score']:.3f} "
-                         f"位置({hit['cx']},{hit['cy']}) -> 按 ESC 第{attempt}次")
-                ok = False
-                try:
-                    fn = getattr(pointer, "press_esc", None)
-                    if callable(fn):
-                        ok = bool(fn())
-                    else:
-                        fn2 = getattr(pointer, "key_press", None)
-                        ok = bool(fn2(self.esc_key)) if callable(fn2) else False
-                except Exception as e:             # noqa: BLE001
-                    self.log(f"[confirm] ESC 失败: {e!r}")
-                    res["reason"] = f"esc_fail:{e!r}"
-                    return res
-                res["escaped"] = True
-                res["reason"] = "esc_sent" if ok else "esc_ack_fail"
+                cx, cy = hit["cx"], hit["cy"]
+                res["frame_pos"] = (cx, cy)
+                use_click = bool(self.fallback_click and attempt >= 2)
+                if use_click:
+                    # 兜底：ESC 没消掉 -> 直接点【确认】按钮中心（模板本身就在按钮上）
+                    tx, ty = to_screen(cx, cy)
+                    self.log(f"[confirm] 命中 {hit['tpl']} 分值 {hit['score']:.3f} "
+                             f"ESC 未消除 -> 点确认按钮 屏幕({tx},{ty}) 第{attempt}次")
+                    try:
+                        if move_fn is not None:
+                            move_fn(tx, ty)
+                        else:
+                            pointer.absolute_frame(tx, ty)
+                        sleep(0.09)
+                        if click_fn is not None:
+                            click_fn()
+                        else:
+                            pointer.click_here()
+                        res["clicked"] = True
+                        res["screen_pos"] = (tx, ty)
+                    except Exception as e:         # noqa: BLE001
+                        self.log(f"[confirm] 兜底点击失败: {e!r}")
+                        res["reason"] = f"click_fail:{e!r}"
+                        return res
+                else:
+                    self.log(f"[confirm] 命中 {hit['tpl']} 分值 {hit['score']:.3f} "
+                             f"位置({cx},{cy}) -> 按 ESC 第{attempt}次")
+                    ok = False
+                    try:
+                        fn = getattr(pointer, "press_esc", None)
+                        if callable(fn):
+                            ok = bool(fn())
+                        else:
+                            fn2 = getattr(pointer, "key_press", None)
+                            ok = bool(fn2(self.esc_key)) if callable(fn2) else False
+                    except Exception as e:         # noqa: BLE001
+                        self.log(f"[confirm] ESC 失败: {e!r}")
+                        res["reason"] = f"esc_fail:{e!r}"
+                        return res
+                    res["escaped"] = True
+                    res["reason"] = "esc_sent" if ok else "esc_ack_fail"
                 sleep(self.verify_ms / 1000.0)
                 f2 = get_frame()
                 hit2 = self.finder.find(f2) if f2 is not None else None
                 if not hit2 or hit2["score"] < self.threshold:
                     res["reason"] = "ok"
-                    self.log(f"[confirm] 第{attempt}次 ESC 后弹窗消失 -> 完成")
+                    self.log(f"[confirm] 第{attempt}次动作后弹窗消失 -> 完成")
                     return res
             self.log("[confirm] ESC 重试后弹窗仍在 -> 收尾交给后续流程")
             return res
