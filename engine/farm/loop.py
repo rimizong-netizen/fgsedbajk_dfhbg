@@ -69,6 +69,15 @@ class FarmLoop:
         #   close_threat_px        —— 近身威胁: 这么近的怪先打完再走 (战斗优先)
         _rt_cfg = cfg.get("route") or {}
         self.clear_wait_s = float(_rt_cfg.get("clear_wait_s", 3.0) or 0.0)
+        # ---- 战斗优先 1+2+3 ----
+        self.combat_first = bool(_rt_cfg.get("combat_first", True))
+        self.confirm_kill_frames = int((cfg.get("mob") or {}).get("confirm_frames", 2) or 2)
+        self.clear_max_wait_s = float(_rt_cfg.get("clear_max_wait_s", 60.0) or 0.0)
+        self.no_dps_release_s = float(_rt_cfg.get("no_dps_release_s", 15.0) or 0.0)
+        self._mobs_clear_n = 0
+        self._dps_hp = None
+        self._dps_t = 0.0
+        self._clear_logged = False
         self.transition_suppress_px = float(
             _rt_cfg.get("transition_suppress_px", 40.0) or 0.0)
         self.use_route_attack_range = bool(_rt_cfg.get("use_route_attack_range", True))
@@ -1434,13 +1443,15 @@ class FarmLoop:
                 self._clear_gave_up = False
             # ---- 战斗优先 (对齐麦嘟嘟 handle_combat_priority) ----            # 近身怪先打完再走: 否则"边走边打"被贴身追砍 -> 掉血、打断过渡动作。
             # 只压制导航, 不压制攻击 (攻击线程照常出手)。
-            if (self.close_threat_px > 0 and self.nav is not None
-                    and self._feat.get("attack", True)
-                    and not self._nav_no_attack()
-                    and not self.nav.clear_before_action):
-                _td = self.combat.target_delta(self._frame)
-                if _td is not None and abs(_td[0]) <= self.close_threat_px:
-                    self._fight_until = max(self._fight_until, now + 0.25)
+            # 战斗优先（1+2+3）：活怪没清掉就一直占住寻路（原来只压 0.25s）
+            if not self._fight_hold(now, self._frame):
+                if (self.close_threat_px > 0 and self.nav is not None
+                        and self._feat.get("attack", True)
+                        and not self._nav_no_attack()
+                        and not self.nav.clear_before_action):
+                    _td = self.combat.target_delta(self._frame)
+                    if _td is not None and abs(_td[0]) <= self.close_threat_px:
+                        self._fight_until = max(self._fight_until, now + 0.25)
 
             # ---- 简易巡逻 (Mdd 式; 不依赖路线/小地图/跳跃) ----
             if self.nav is not None:
@@ -2521,6 +2532,71 @@ class FarmLoop:
                 if self._atk_err % 200 == 0:
                     time.sleep(0.5)     # 持续故障时退避, 别 20Hz 刷屏
 
+    # ------------------------------------------------------------ 战斗优先 1+2+3
+    def _mobs_alive(self, frame, now: float) -> dict:
+        """还有没有"活着的怪"：攻击框内 or engage_range 内（去抖由调用方做）"""
+        out = {"alive": False, "in_box": 0, "nearby": 0, "dist": -1.0}
+        if self.combat is None:
+            return out
+        snap = None
+        try:
+            snap = self.combat.perception_snapshot()
+        except Exception:                          # noqa: BLE001
+            snap = None
+        if not snap:
+            try:
+                out["in_box"] = int(self.combat.n_mobs_in_range(frame))
+            except Exception:                      # noqa: BLE001
+                out["in_box"] = 0
+            out["alive"] = out["in_box"] > 0
+            return out
+        try:
+            out["in_box"] = len(snap.get("mobs") or [])
+        except Exception:                          # noqa: BLE001
+            out["in_box"] = 0
+        engage = float(getattr(self.combat, "engage", 0.0) or 0.0)
+        band = float(getattr(self.combat, "band_y", 80.0) or 80.0)
+        try:
+            cx, cy = self.combat.ref_pt(frame)
+        except Exception:                          # noqa: BLE001
+            cx = cy = None
+        if (cx is None or engage <= 0) and len(snap.get("mobs_all") or []) > out["in_box"]:
+            # 没有画面/没有参照点时：其他已检测到的怪也按"附近"处理（宁可多打不打空）
+            out["nearby"] = len(snap.get("mobs_all") or []) - out["in_box"]
+        if cx is not None and engage > 0:
+            best = -1.0
+            for m in (snap.get("mobs_all") or []):
+                try:
+                    mx, my = self.combat._c(m)
+                except Exception:                  # noqa: BLE001
+                    continue
+                if abs(my - cy) > (band if band > 0 else 80):
+                    continue
+                d = abs(mx - cx)
+                if d <= engage:
+                    out["nearby"] += 1
+                    if best < 0 or d < best:
+                        best = d
+            out["dist"] = best
+        out["alive"] = bool(out["in_box"] > 0 or out["nearby"] > 0)
+        return out
+
+    def _fight_hold(self, now: float, frame) -> bool:
+        """只要还有活怪就持续占用寻路；没活怪要连续 confirm 帧才算清空"""
+        if not getattr(self, "combat_first", True):
+            return False
+        info = self._mobs_alive(frame, now)
+        need = max(1, int(getattr(self, "confirm_kill_frames", 2) or 2))
+        if info["alive"]:
+            self._mobs_clear_n = 0
+            self._fight_until = max(self._fight_until, now + 0.5)
+            return True
+        self._mobs_clear_n = int(getattr(self, "_mobs_clear_n", 0)) + 1
+        if self._mobs_clear_n < need:
+            self._fight_until = max(self._fight_until, now + 0.2)
+            return True
+        return False
+
     def _nav_no_attack(self) -> bool:
         """导航正处在"一攻击就会崩"的动作里 (爬梯/传送/瞬移)。
 
@@ -2564,12 +2640,44 @@ class FarmLoop:
             return False
         if self._clear_t0 <= 0.0:
             self._clear_t0 = now
-            return True
-        if now - self._clear_t0 <= self.clear_wait_s:
-            return True
-        self._clear_t0 = 0.0
-        self._clear_gave_up = True
-        return False
+        # ---- 战斗优先 3：不再 3s 硬超时放行，一直等到"确认清空" ----
+        frame = getattr(self, "_frame", None)
+        info = self._mobs_alive(frame, now) if getattr(self, "combat_first", True) else {"alive": False}
+        need = max(1, int(getattr(self, "confirm_kill_frames", 2) or 2))
+        if info.get("alive"):
+            self._mobs_clear_n = 0
+        else:
+            self._mobs_clear_n = int(getattr(self, "_mobs_clear_n", 0)) + 1
+            if self._mobs_clear_n >= need:
+                return False                    # 确认清空 -> 放行
+        # 兜底 1：长时间无伤害输出（HP 没掉、怪也没少）
+        hp = None
+        try:
+            hp = (self.st or {}).get("hp")
+        except Exception:                       # noqa: BLE001
+            hp = None
+        if hp is not None:
+            if self._dps_hp is None:
+                self._dps_hp, self._dps_t = float(hp), now
+            elif abs(float(hp) - self._dps_hp) >= 0.5:
+                self._dps_hp, self._dps_t = float(hp), now
+        no_dps = (now - float(getattr(self, "_dps_t", now))) if self._dps_hp is not None else 0.0
+        if self.no_dps_release_s > 0 and info.get("alive") and no_dps >= self.no_dps_release_s:
+            self._clear_gave_up = True
+            self.log(f"[combat] 清怪 {no_dps:.0f}s 无伤害输出（HP 未变）-> 兜底放行 "
+                     f"(in_box={info.get('in_box')} nearby={info.get('nearby')})")
+            return False
+        # 兜底 2：绝对上限
+        waited = now - float(self._clear_t0)
+        if self.clear_max_wait_s > 0 and waited >= self.clear_max_wait_s:
+            self._clear_gave_up = True
+            self.log(f"[combat] 清怪等待 {waited:.0f}s 达上限 {self.clear_max_wait_s:.0f}s -> 兜底放行")
+            return False
+        if waited >= self.clear_wait_s and not getattr(self, "_clear_logged", False):
+            self._clear_logged = True
+            self.log(f"[combat] 怪仍在（in_box={info.get('in_box')} nearby={info.get('nearby')}）"
+                     f"-> 继续等，不推进路线")
+        return True
 
     def _check_bgr_once(self, frame) -> None:
         """第一帧做一次通道顺序体检 (BGR vs RGB) —— 只做一次, 开销可忽略"""

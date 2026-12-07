@@ -48,6 +48,98 @@ def _loop(state="LADDER", mounted=False, held=None, ax=None, dot=(100.0, 50.0),
     return lp
 
 
+
+class _Combat:
+    """假 CombatController：可控 in_box / nearby"""
+    def __init__(self, in_box=0, nearby=0, engage=420.0, band=80):
+        self._in_box = in_box
+        self._nearby = nearby
+        self.engage = engage
+        self.band_y = band
+    def perception_snapshot(self):
+        return {"mobs": [{}] * self._in_box, "mobs_all": [{}] * (self._in_box + self._nearby)}
+    def ref_pt(self, frame):
+        return (100.0, 50.0)
+    def _c(self, m):
+        return (100.0 + 200.0, 50.0)      # engage 内、box 外
+    def n_mobs_in_range(self, frame):
+        return self._in_box
+
+
+def test_fight_hold():
+    print("\n[1+2] 战斗占位：有活怪持续占用，清空需连续 confirm 帧")
+    lp = FarmLoop.__new__(FarmLoop)
+    lp.combat_first = True
+    lp.confirm_kill_frames = 2
+    lp._fight_until = 0.0
+    lp._mobs_clear_n = 0
+    lp._frame = object()
+    lp.combat = _Combat(in_box=1, nearby=0)
+    now = 100.0
+    assert lp._fight_hold(now, lp._frame) is True
+    assert lp._fight_until >= now + 0.4, "应持续占用（>0.4s）"
+    lp._fight_until = 0.0
+    assert lp._fight_hold(now + 1, lp._frame) is True, "怪没死 -> 仍然占用"
+    print("  有怪 -> 持续占用 PASS（不再只压 0.25s）")
+
+    lp.combat = _Combat(in_box=0, nearby=1)          # 只有中距离怪
+    assert lp._fight_hold(now + 2, lp._frame) is True, "engage 内中距离怪也算活着"
+    print("  engage_range 内的怪也算活 -> 占用 PASS")
+
+    lp.combat = _Combat(in_box=0, nearby=0)          # 清空
+    assert lp._fight_hold(now + 3, lp._frame) is True, "第 1 帧清空还不放行（confirm=2）"
+    assert lp._fight_hold(now + 35, lp._frame) is False, "连续 2 帧清空 -> 放行"
+    print("  清空需连续 2 帧确认 PASS")
+
+
+def test_clear_wait():
+    print("\n[3] 清怪等待：不再 3s 硬超时")
+    lp = FarmLoop.__new__(FarmLoop)
+    lp.combat_first = True
+    lp.confirm_kill_frames = 2
+    lp.clear_wait_s = 3.0
+    lp.clear_max_wait_s = 60.0
+    lp.no_dps_release_s = 15.0
+    lp._mobs_clear_n = 0
+    lp._dps_hp = None
+    lp._dps_t = 0.0
+    lp._clear_gave_up = False
+    lp._clear_t0 = 0.0
+    lp._clear_logged = False
+    lp.st = {"hp": 500.0}
+    lp._frame = object()
+    lp.log = lambda m: None
+    lp.combat = _Combat(in_box=1, nearby=0)
+    assert lp._clear_wait_ok(100.0) is True, "第一次进入要等"
+    assert lp._clear_wait_ok(104.0) is True, "超过 3s 仍要等（新语义）"
+    assert lp._clear_wait_ok(110.0) is True, "10s 无伤害仍要等（未到 15s 兜底）"
+    # HP 一直不掉 -> 15s 无 DPS，兜底放行
+    lp._dps_t = 100.0
+    ok = lp._clear_wait_ok(116.0)
+    assert ok is False and lp._clear_gave_up is True, "无伤害 15s 兜底放行"
+    print("  3s 不再硬走 + 15s 无伤害兜底放行 PASS")
+
+    lp2 = FarmLoop.__new__(FarmLoop)
+    lp2.combat_first = True
+    lp2.confirm_kill_frames = 2
+    lp2.clear_wait_s = 3.0
+    lp2.clear_max_wait_s = 60.0
+    lp2.no_dps_release_s = 999.0
+    lp2._mobs_clear_n = 0
+    lp2._dps_hp = None
+    lp2._dps_t = 0.0
+    lp2._clear_gave_up = False
+    lp2._clear_t0 = 100.0
+    lp2._clear_logged = False
+    lp2.st = {"hp": 500.0}
+    lp2._frame = object()
+    lp2.log = lambda m: None
+    lp2.combat = _Combat(in_box=0, nearby=0)
+    assert lp2._clear_wait_ok(101.0) is True
+    assert lp2._clear_wait_ok(102.0) is False, "连续 2 帧无怪 -> 立即放行"
+    print("  清空后立即放行 PASS")
+
+
 def main():
     now = time.monotonic()
 
@@ -87,6 +179,8 @@ def main():
         "梯子上的受击抑制窗必须保留"
     print("[6] 受击抑制窗仅梯上/空中生效 PASS")
 
+    test_fight_hold()
+    test_clear_wait()
     print("COMBAT FIRST TEST PASS")
 
 

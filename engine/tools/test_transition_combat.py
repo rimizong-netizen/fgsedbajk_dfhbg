@@ -39,6 +39,29 @@ def _nav():
     return nav
 
 
+class _Combat:
+    # 假 CombatController：只回答"还有没有怪"
+
+    def __init__(self, in_box=0, nearby=0, engage=420.0, band=80):
+        self._in_box = in_box
+        self._nearby = nearby
+        self.engage = engage
+        self.band_y = band
+
+    def perception_snapshot(self):
+        return {"mobs": [{}] * self._in_box,
+                "mobs_all": [{}] * (self._in_box + self._nearby)}
+
+    def ref_pt(self, frame):
+        return (100.0, 50.0)
+
+    def _c(self, m):
+        return (300.0, 50.0)
+
+    def n_mobs_in_range(self, frame):
+        return self._in_box
+
+
 def _loop(cfg=None):
     from tools.test_loop_pause import _loop as mk_loop
     lp = mk_loop()
@@ -158,17 +181,82 @@ def test_do_attack_suppressed():
 
 
 def test_clear_wait():
+    print("\n[7] 过渡前清怪：新语义（不再 3s 硬超时，改为确认清空 / 无伤害兜底 / 绝对上限）")
     loop = _loop()
     loop.clear_wait_s = 1.0
+    loop.clear_max_wait_s = 60.0
+    loop.no_dps_release_s = 15.0
+    loop.combat_first = True
+    loop.confirm_kill_frames = 2
     loop._clear_t0 = 0.0
+    loop._mobs_clear_n = 0
+    loop._dps_hp = None
+    loop._dps_t = 0.0
+    loop._clear_gave_up = False
+    loop._clear_logged = False
+    loop.st = {"hp": 500.0}
+    loop.log = lambda m: None
     t = time.monotonic()
+
+    # 无怪：第一次进入建立计时，第二帧即确认清空 -> 放行
+    loop.combat = _Combat(in_box=0)
     assert loop._clear_wait_ok(t) is True, "第一次应开始等待"
-    assert loop._clear_wait_ok(t + 0.5) is True
-    assert loop._clear_wait_ok(t + 1.2) is False, "超过上限应放行走"
-    assert loop._clear_t0 == 0.0
-    loop.clear_wait_s = 0.0
-    assert loop._clear_wait_ok(t) is False, "关闭时不等"
-    print("[7] 过渡前清怪等待上限 PASS")
+    assert loop._clear_wait_ok(t + 0.1) is False, "连续 2 帧无怪 -> 清空放行"
+
+    # 有怪：超过 clear_wait_s 也必须继续等（新语义，旧实现这里会放行）
+    loop2 = _loop()
+    loop2.clear_wait_s = 1.0
+    loop2.clear_max_wait_s = 60.0
+    loop2.no_dps_release_s = 15.0
+    loop2.combat_first = True
+    loop2.confirm_kill_frames = 2
+    loop2._clear_t0 = 0.0
+    loop2._mobs_clear_n = 0
+    loop2._dps_hp = None
+    loop2._dps_t = 0.0
+    loop2._clear_gave_up = False
+    loop2._clear_logged = False
+    loop2.st = {"hp": 500.0}
+    loop2.log = lambda m: None
+    loop2.combat = _Combat(in_box=1)
+    t2 = time.monotonic()
+    assert loop2._clear_wait_ok(t2) is True, "有怪：开始等"
+    assert loop2._clear_wait_ok(t2 + 1.2) is True, "超过 1s 仍然要等（关键变化）"
+    assert loop2._clear_wait_ok(t2 + 5.0) is True, "5s 仍在等"
+    assert loop2._clear_t0 != 0.0, "超时不再把计时清零"
+
+    # 无伤害 15s -> 兜底放行
+    loop2._dps_hp = 500.0
+    loop2._dps_t = t2
+    assert loop2._clear_wait_ok(t2 + 16.0) is False, "15s 无伤害 -> 兜底放行"
+    assert loop2._clear_gave_up is True
+
+    # 绝对上限
+    loop3 = _loop()
+    loop3.clear_wait_s = 1.0
+    loop3.clear_max_wait_s = 10.0
+    loop3.no_dps_release_s = 999.0
+    loop3.combat_first = True
+    loop3.confirm_kill_frames = 2
+    loop3._clear_t0 = 0.0
+    loop3._mobs_clear_n = 0
+    loop3._dps_hp = None
+    loop3._dps_t = 0.0
+    loop3._clear_gave_up = False
+    loop3._clear_logged = False
+    loop3.st = {"hp": 500.0}
+    loop3.log = lambda m: None
+    loop3.combat = _Combat(in_box=1)
+    t3 = time.monotonic()
+    assert loop3._clear_wait_ok(t3) is True
+    assert loop3._clear_wait_ok(t3 + 11.0) is False, "达绝对上限 10s -> 放行"
+
+    # 关闭清怪（clear_wait_s = 0）-> 立即不等
+    loop4 = _loop()
+    loop4.clear_wait_s = 0.0
+    loop4.combat = _Combat(in_box=1)
+    assert loop4._clear_wait_ok(time.monotonic()) is False, "关闭时不等"
+    print("[7] 清怪等待：持续等 + 15s 无伤害兜底 + 绝对上限 PASS")
 
 
 def test_route_attack_range():
