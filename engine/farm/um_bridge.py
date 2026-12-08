@@ -77,6 +77,11 @@ class InjectorPointer:
         ix, iy = int(round(x)), int(round(y))
         if not (0 <= ix < sw and 0 <= iy < sh):
             raise RuntimeError(f"目标越界 ({ix},{iy}) 超出屏幕 {sw}x{sh}")
+        # ★ 固件绝对定位优先：不依赖原点，也就没有"撞角没到位 -> 整场偏移"
+        if str(getattr(self.inj, "abs_move", "relative")).lower() == "auto":
+            move_to = getattr(self.inj, "abs_move_to", None)
+            if callable(move_to) and move_to(ix, iy):
+                return
         if not self.inj.abs_snap(ix, iy):
             raise RuntimeError("abs_snap 失败")
 
@@ -585,6 +590,11 @@ class UmBridgeServer:
             return
         _cfg = getattr(self, "cfg", None) or {}
         if not bool(_cfg.get("resync_on_start", True)):
+            return
+        # 固件 move_to 是绝对坐标：不需要原点，跳过撞角（省 700ms 且更稳）
+        _inj = getattr(self.pointer, "inj", None)
+        if str(getattr(_inj, "abs_move", "relative")).lower() == "auto":
+            self.log(f"[umb] 原点同步({reason}): 跳过（abs_move=auto，固件 move_to 绝对定位）")
             return
         fn = getattr(self.pointer, "resync", None)
         if fn is None:

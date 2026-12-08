@@ -570,9 +570,12 @@ class Injector:
         with self._lk:
             try:
                 if self.abs_move == "auto":
-                    self.client.move_to(tx, ty)
+                    _ok = bool(self.client.move_to(tx, ty))
                     self._abs_xy = (tx, ty)
-                    self._abs_ok = True
+                    self._abs_ok = bool(_ok)
+                    if not _ok:
+                        self.abs_fail += 1
+                        self._guard_log(f"move_to({tx},{ty}) 返回失败 -> 本帧用相对兜底")
                 else:
                     if not getattr(self, "_abs_ok", False):
                         # 没有已知原点 -> **先撞角定原点** (RLock 可重入 ✓)
@@ -585,7 +588,8 @@ class Injector:
                     dx, dy = tx - self._abs_xy[0], ty - self._abs_xy[1]
                     self._move_steps(dx, dy)
                     self._abs_xy = (tx, ty)
-                if self.mouse_settle > 0:
+                # move_to 是固件绝对定位：不需要 wait_settle，否则 700ms 会把跟随压到 1.4Hz
+                if self.mouse_settle > 0 and self.abs_move != "auto":
                     time.sleep(self.mouse_settle)
                 return True
             except Exception as e:  # noqa: BLE001
