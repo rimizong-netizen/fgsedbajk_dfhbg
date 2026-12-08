@@ -1,4 +1,4 @@
-"""肉眼确认盒子固件 move_to 是否准确：依次去 5 个已知点。
+r"""肉眼确认盒子固件 move_to 是否准确：依次去 5 个已知点。
 
 用法（先关挂机/桥接）：
     .venv\Scripts\python.exe tools\probe_abs_move.py
