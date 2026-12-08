@@ -1738,20 +1738,23 @@ class FarmLoop:
         否则边走边打会把怪走出攻击框, 目标丢失后看起来像"打一半放弃"。
         """
         now = time.monotonic() if now is None else now
+        nav = getattr(self, "nav", None)
+        state = str(getattr(nav, "state", "")).upper()
+        # ★ 跨平台步 (爬梯/起跳/下跳) 必须**先于**停步打放行:
+        #   否则"停步打"把导航整个冻住 -> 到了下跳点却不下跳 -> 黄点 3s 未移动
+        #   触发重定位 -> 在怪堆里干等挨打 (战斗侧仍由 drop_critical 抑制出刀)
+        if state == "LADDER":
+            return True
+        if getattr(nav, "airborne", False) or getattr(nav, "drop_critical", False):
+            return True
         if self._turn_guard_active(now):
             return False
         if now < self._stand_until:
             return False
-        nav = getattr(self, "nav", None)
         if (self.combat.route_first_attack
                 or not self.combat.owns_movement):
             return True
-        state = str(getattr(nav, "state", "")).upper()
-        if state == "LADDER":
-            return True
-        # ★ 真空中 / 地面边缘段 都是导航自己的跨平台步 -> 必须放行 tick
-        #   (战斗抢方向由 primitives.direction_guard 兜住；攻击由 ground_edge_move 兜住)
-        if getattr(nav, "airborne", False) or getattr(nav, "ground_edge_move", False):
+        if getattr(nav, "ground_edge_move", False):
             return True
         return False
 
@@ -2858,17 +2861,21 @@ class FarmLoop:
             # 下跳/走边缘的前半段人还在地面上（见 nav.ground_edge_move），
             # 不能当"空中"处理 —— 否则 face_first_attack 的转身会被绕过（反向空挥）
             _ground_edge = bool(getattr(self.nav, "ground_edge_move", False))
+            _drop_crit = bool(getattr(self.nav, "drop_critical", False))
             _cross_air = (_nav_air and _nav_state in ("JUMP", "DROP")
                           and not _ground_edge)
             if _ground_edge:
-                # 导航正在走位/走出边缘：本帧不出刀也不转身（转身会把人拽回平台中间），
-                # 同时清掉"上一帧已经转身但还没出刀"的中间态，落地后必然重新过 _face_gate
+                # 地面边缘段（含走向边缘 TO_X 与退回边缘）：清掉"已转身未出刀"的中间态，
+                # 免得落地后拿着过期 settle 不转身直接砍
                 self._face_settle_until = 0.0
                 self._stand_until = 0.0
                 self._hold_t = 0.0
+            if _drop_crit:
+                # 只有"走出边缘 / 刚按完 ↓+跳 的起跳宽限"这两个关键瞬间才全禁刀
+                # （转身会把人拽回平台中间、破坏下跳轨迹）
                 if now - getattr(self, "_ge_log_t", 0.0) > 1.0:
                     self._ge_log_t = now
-                    print("[atk] 下跳/走边缘中 -> 本帧不出刀（落地后先转身再打）")
+                    print("[atk] 下跳关键瞬间 -> 本帧不出刀（落地后先转身再打）")
                 return
 
             # 纵向够不着(隔层/隔墙)的目标: 超时释放并冷却 (2026-10-24 P0-A)
@@ -2886,10 +2893,22 @@ class FarmLoop:
             _snap = self.combat.target_snapshot()
             _target = _snap["target"]
             if not _snap["actionable"] or _target is None:
-                self._stand_until = 0.0
-                self._stand_logged = False
-                self._hold_t = 0.0
-                return
+                # 漏检/待确认期: 立刻在攻击框内补锁, 别让"冻结导航但不打"的空窗发呆
+                _prom = None
+                try:
+                    _prom = self.combat.promote_in_range(frame, now)
+                except Exception:                  # noqa: BLE001
+                    _prom = None
+                if _prom is None:
+                    self._stand_until = 0.0
+                    self._stand_logged = False
+                    self._hold_t = 0.0
+                    return
+                if now - getattr(self, "_prom_log_t", 0.0) > 1.0:
+                    self._prom_log_t = now
+                    print(f"[atk] 目标不可用({_snap.get('status')}) -> 快速切换攻击框内目标")
+                _target = _prom
+                _snap = self.combat.target_snapshot()
 
             # 超距/上下层目标不追也不等; 路线继续, 下一次扫描会重新选范围内目标。
             _facing = self._get_facing()
@@ -3007,11 +3026,25 @@ class FarmLoop:
         if abs(dx) <= dead:
             return False
         tap = self.face_turn_ms if self.face_first else self.combat.target_turn_tap_ms
+        # 防吞键: 0.6s 内重复要转同一方向 -> 上一次大概率被客户端吞了(攻击后摇/
+        # 落地/导航切瞬间), 这次按 1.6 倍时长补转, 并清掉"已转身"的乐观假设
+        _last_dir = getattr(self, "_face_try_dir", None)
+        _last_t = float(getattr(self, "_face_try_t", 0.0))
+        if (self.face_first and _last_dir == direction
+                and 0.0 <= now - _last_t <= 0.6):
+            tap = min(260.0, tap * 1.6)
+            if now - getattr(self, "_face_retry_log_t", 0.0) > 1.0:
+                self._face_retry_log_t = now
+                print(f"[atk] 转身疑似被吞 -> 加长重转 {direction} (tap={tap:.0f}ms)")
+        self._face_try_dir = direction
+        self._face_try_t = now
         # ★ force=True: 战斗自己的转身必须能过方向锁 (否则被导航锁挡住 -> 反向空挥)
+        _tap_t0 = time.monotonic()
         try:
             _sent = self.prim.walk_tap(direction, tap, force=True)
         except TypeError:                  # 测试桩没有 force 形参
             _sent = self.prim.walk_tap(direction, tap)
+        _tap_dt = max(0.0, time.monotonic() - _tap_t0)
         if not _sent:
             return True                      # 按键没发出去 -> 本帧别打
         self._set_facing(direction)
@@ -3019,7 +3052,10 @@ class FarmLoop:
                              0.35 if self.face_first else 0.0))
         if not self.face_first:
             return False                     # 老行为: 转身后同一帧就出手
-        self._face_settle_until = now + self.face_settle_s
+        # ★ 停稳等待必须从"按键真的发出去之后"算起:
+        #   用 进函数前的 now + 发包实际耗时(_tap_dt) —— 保持注入时钟域
+        #   (生产 now==monotonic; 离线测试用假时钟也不会永远等不到窗口结束)
+        self._face_settle_until = now + float(_tap_dt) + self.face_settle_s
         if now - self._face_log_t > 1.0:
             self._face_log_t = now
             print(f"[atk] 先转身 -> {direction} (dx={dx:+.0f})")

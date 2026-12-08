@@ -993,6 +993,62 @@ class CombatController:
         self._lock_serial += 1          # 新目标 -> 攻击线程可立刻打第一下
         return target
 
+    def promote_in_range(self, frame, now: float = None):
+        """目标不可用(missing/acquiring)时**立刻**补锁攻击框内最近的怪。
+
+        旧口径: 主循环按"框内有怪"冻结导航, 攻击线程却只认 status=="locked",
+        于是怪刚死/被遮挡的那几个扫描周期里: 不走、也不打 = 原地发呆。
+        这里在漏检窗口内直接切换, 不等 target_acquire_frames。
+        """
+        now = time.monotonic() if now is None else now
+        with self._lock:
+            if self._target_status == "locked" and self._target is not None:
+                return self._target
+            # ★ 只接管"原目标丢失(missing)"：acquiring 的确认帧必须保留
+            #   (MIMI 契约: 新目标要经过 target_acquire_frames 才出手,
+            #    否则同帧切框 = 见怪就砍, 会把刚死/被遮挡的旧框当成新目标)
+            if self._target_status != "missing":
+                return None
+            _lost = self._locked_target
+            _lost_name = str((_lost or {}).get("name") or "")
+            _lost_c = self._c(_lost) if _lost else None
+
+            def _is_lost(m):
+                if _lost is None or _lost_c is None:
+                    return False
+                return (str(m.get("name") or "") == _lost_name
+                        and self._dist(self._c(m), _lost_c)
+                        <= max(1.0, self.target_lock_radius))
+
+            matches = [m for m in (self._mobs or [])
+                       if not self._ignored_target(m, now) and not _is_lost(m)]
+            if self.route_first_attack:
+                try:
+                    anchor = self._anchor
+                except Exception:                      # noqa: BLE001
+                    anchor = None
+                if anchor is not None:
+                    matches = [m for m in matches
+                               if self._center_in_engage_at(m, anchor)]
+            if not matches:
+                return None
+            try:
+                anchor = self._anchor
+            except Exception:                          # noqa: BLE001
+                anchor = None
+            best = min(matches, key=lambda m: self._dist(
+                self._c(m), anchor if anchor is not None else self._c(matches[0])))
+            self._locked_target = best
+            self._target = best
+            self._target_status = "locked"
+            self._target_missing_n = 0
+            self._target_acquire_n = 0
+            self._target_acquire_center = None
+            self._target_unreachable_since = None
+            self._target_atk = 0
+            self._lock_serial += 1
+            return best
+
     # ---------- 判定 ----------
     def attack_box(self, frame, facing):
         """攻击框 (角色周围矩形, 分左右朝向) — 移植上游 get_attack_range"""

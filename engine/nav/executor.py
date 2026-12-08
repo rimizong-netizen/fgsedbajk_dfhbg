@@ -421,6 +421,19 @@ class Navigator:
         return self._air
 
     @property
+    def drop_critical(self) -> bool:
+        """**下跳关键瞬间**：走出边缘 / 刚按完 ↓+跳 的起跳宽限。
+
+        只有这两个窗口才值得全禁刀（转身会破坏轨迹）。走向边缘(TO_X)阶段
+        人还在地面走路，允许"先转身再打"；否则整段 DROP 全程禁刀 = 在怪堆里干站。
+        """
+        if str(self.state).upper() != "DROP":
+            return False
+        if self.phase == EDGE:
+            return True
+        return self.ground_edge_move and self.phase == WAIT
+
+    @property
     def airborne(self) -> bool:
         """**真的离地**（跳跃弧线中 / 下跳已离平台），不含地面边缘与起跳宽限期。"""
         if not self._air:
@@ -1805,7 +1818,9 @@ class Navigator:
                 self._release_walk()
                 self._t_next = now + 0.05
                 return None
-            if abs(x - s["from_x"]) <= self.tol:
+            # 到位容差放宽到 8px: 下跳点常画在台阶交界/吸附带边缘, 卡 5px 会在
+            # 附近来回微调直到 1.5s 判卡死 -> 迟迟不执行 ↓+跳
+            if abs(x - s["from_x"]) <= max(self.tol, 8.0):
                 self.phase, self._t_act = EDGE, now
                 self._drop_bx, self._drop_bt = float(x), now
                 self._air = True    # 走边缘段: 预期即将离平台 (放行 plat=None)

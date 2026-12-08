@@ -76,14 +76,14 @@ mob:
   close_threat_px: 130
   route_first_attack: true
   face_first_attack: true
-  face_turn_ms: 70
-  face_settle_ms: 60
-  face_first_dead_zone_px: 10
+  face_turn_ms: 110
+  face_settle_ms: 80
+  face_first_dead_zone_px: 4
   stand_and_attack: true
   combat_nav_hold_s: 0.8
   target_lock_radius_px: 160
-  target_acquire_frames: 2
-  target_lost_frames: 8
+  target_acquire_frames: 1
+  target_lost_frames: 3
   target_unreachable_timeout_s: 3.0
   target_unreachable_cooldown_s: 2.0
   combat_vertical_chase_enabled: false

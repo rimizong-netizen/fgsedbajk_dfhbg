@@ -101,6 +101,9 @@ class Nav:
     def __getattr__(self, name):
         if name == "ground_edge_move":
             return self._ge
+        if name == "drop_critical":
+            # 与产品语义一致: 走出边缘(EDGE) / WAIT 起跳宽限 = 关键瞬间
+            return bool(self._ge) and str(self.phase).upper() in ("EDGE", "WAIT")
         raise AttributeError(name)
 
 
