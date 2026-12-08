@@ -483,6 +483,9 @@ class Injector:
                 dx = tx - self._abs_xy[0]
                 dy = ty - self._abs_xy[1]
 
+                _tr = str(os.environ.get("KINGSMAN_ABS_TRACE", "")).lower() in ("1", "true", "yes")
+                if _tr:
+                    print(f"[abs] 目标({tx},{ty}) 原点基准={self._abs_xy} 差量=({dx},{dy})")
                 guard = int(getattr(self, "abs_jump_guard_px", 400) or 0)
                 win = float(getattr(self, "abs_sync_window_s", 4.0) or 4.0)
                 fresh = (time.monotonic() - getattr(self, "_abs_synced_t", 0.0)) < win
@@ -506,7 +509,8 @@ class Injector:
                     dur = max(60, min(400, int(getattr(self, "abs_glide_ms", 300) or 300)))
                     self._need_glide = False
                 else:
-                    dur = self._auto_dur(dx, dy)
+                    dur = int(getattr(self, "abs_track_dur_ms", 18) or 18)
+                    dur = max(6, min(60, dur + int(max(abs(dx), abs(dy)) / 400)))
                 use_auto = bool(getattr(self, "abs_auto_move", True))
 
                 if use_auto:
@@ -518,6 +522,12 @@ class Injector:
                     sent_x = int(round(dx / gain))
                     sent_y = int(round(dy / gain))
                     n = 1
+                    # ★ 等固件把这一帧动画走完再记账：不等的话下一帧会叠在动画上，
+                    #   位移会累积成"越跟越偏"，最终光标满屏乱飞
+                    if bool(getattr(self, "abs_wait_anim", True)):
+                        time.sleep(dur / 1000.0 + 0.004)
+                    if _tr:
+                        print(f"[abs]   auto 发送 ({sent_x},{sent_y}) dur={dur}")
                 else:
                     # 兜底：分块裸 move，严格间隔与单包上限
                     step = 300

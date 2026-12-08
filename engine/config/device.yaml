@@ -32,7 +32,7 @@ kmbox:
   mouse_step_gap_ms: 400
   mouse_off_x: 0
   mouse_off_y: 0
-  abs_move: auto
+  abs_move: relative
   abs_gain: 1.0
   abs_step_px: 300
   abs_pace_ms: 250
@@ -47,6 +47,8 @@ kmbox:
   abs_snap_max_reports: 16
   abs_deadband_px: 2
   abs_max_px_per_frame: 1200
+  abs_track_dur_ms: 18
+  abs_wait_anim: true
 game:
   resolution: null
   display_mode: duplicate
