@@ -114,6 +114,9 @@ class FarmLoop:
                                 and bool(self.st.get("gate", False)),
                                 self.st.get("conf", 0.0))
         self.prim = Primitives(injector, self.gate_fn)
+        # ★ 方向锁接线: 战斗转身保护窗 / 停步打期间禁止导航抢方向键
+        #   (以前这个回调一直是 None -> 20Hz 攻击线程与导航线程抢同一份按键账本)
+        self.prim.direction_guard = self._direction_guard
         self.um_bridge = None
         self.stats = {"atk": 0, "aoe": 0, "jump": 0, "walk": 0,
                       "hp_pot": 0, "mp_pot": 0,
@@ -593,6 +596,8 @@ class FarmLoop:
                         self.nav = Navigator(_m, rt, self.prim,
                                              dot_src=self._fresh_route_dot,
                                              can_move=self._nav_can_move)
+                        # 导航按住/重按方向成功 -> 立刻回传朝向, 消除账本滞后
+                        self.nav.on_direction = self._set_facing
                         print(f"[nav] 路线导航就绪: {len(_m.stations)} 站桩轮巡  "
                               f"burst={rt.get('burst_ms', 100)}ms  "
                               f"air={rt.get('air_ms', 260)}ms  "
@@ -1506,7 +1511,8 @@ class FarmLoop:
                         if self._nav_err_n <= 3 or self._nav_err_n % 200 == 0:
                             print(f"[nav] 异常(第{self._nav_err_n}次, 已跳过): {e!r}")
                     self._sec["nav"] += time.monotonic() - _t_sec
-                if ok and self.nav.last_dir:
+                # ok 可能是 None (WAIT/过渡动作里): 只要不是明确 False 就同步朝向
+                if ok is not False and self.nav.last_dir:
                     _prev_dir = self._get_facing()
                     self._set_facing(self.nav.last_dir)
                     # 导航真的改了朝向（下跳/走边缘/过渡动作）-> 未完成的攻击中间态作废，
@@ -1703,6 +1709,26 @@ class FarmLoop:
         with self._facing_lock:
             return base < self._turn_guard_until
 
+    def _direction_guard(self) -> bool:
+        """方向注入守卫: True = 导航这一拍不许动方向键。
+
+        来源两处:
+          1) 战斗刚转过身 (_turn_guard_active): 转身键按住期间导航抢回 -> 朝向乱
+          2) 停步打 (_stand_until): 角色被战斗定住, 导航按方向只会把怪走出框
+        这两条以前只写在 _nav_can_move 里给导航自己看, 但 20Hz 攻击线程的
+        walk_tap 与导航的 walk_start 是两条线程 -> 需要底层 Primitives._lk 内再判一次
+        (direction_guard 就是那个在锁内被调的回调)。
+        """
+        now = time.monotonic()
+        try:
+            if self._turn_guard_active(now):
+                return True
+            if now < float(getattr(self, "_stand_until", 0.0) or 0.0):
+                return True
+        except Exception:                              # noqa: BLE001
+            return True
+        return False
+
     def _nav_can_move(self, now: float = None):
         """路线优先: 战斗目标状态不冻结导航；跨平台动作仍由导航接管。
 
@@ -1721,7 +1747,9 @@ class FarmLoop:
         state = str(getattr(nav, "state", "")).upper()
         if state == "LADDER":
             return True
-        if state in ("JUMP", "DROP") and getattr(nav, "mid_air", False):
+        # ★ 真空中 / 地面边缘段 都是导航自己的跨平台步 -> 必须放行 tick
+        #   (战斗抢方向由 primitives.direction_guard 兜住；攻击由 ground_edge_move 兜住)
+        if getattr(nav, "airborne", False) or getattr(nav, "ground_edge_move", False):
             return True
         return False
 
@@ -2974,7 +3002,12 @@ class FarmLoop:
         if not self.face_first and abs(dx) <= dead:
             return False
         tap = self.face_turn_ms if self.face_first else self.combat.target_turn_tap_ms
-        if not self.prim.walk_tap(direction, tap):
+        # ★ force=True: 战斗自己的转身必须能过方向锁 (否则被导航锁挡住 -> 反向空挥)
+        try:
+            _sent = self.prim.walk_tap(direction, tap, force=True)
+        except TypeError:                  # 测试桩没有 force 形参
+            _sent = self.prim.walk_tap(direction, tap)
+        if not _sent:
             return True                      # 按键没发出去 -> 本帧别打
         self._set_facing(direction)
         self._guard_turn(max(self.combat.target_turn_guard_s,

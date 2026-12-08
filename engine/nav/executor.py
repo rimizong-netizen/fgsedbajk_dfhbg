@@ -208,6 +208,16 @@ class Navigator:
         # 走路卡死是否解卡跳 (false=只重按方向不乱跳; 便于单平台巡逻/排查)
         self.stuck_jump = bool(rt.get("stuck_jump", True))
         self.teleport_key = str(rt.get("teleport_key", "teleport"))
+        # ---- 下跳起跳宽限 / 边缘撞墙判定 (2026-12-09) ----
+        # ↓+跳 之后 dot 可能还吸附在源平台上 1~2 帧: 以前一看到 plat==源平台
+        # 就判"下跳没穿透" -> 误切退回边缘 -> 在墙边反复顶。这里给一段真实起跳宽限。
+        self.drop_grace_s = float(rt.get("drop_grace_s", 0.35) or 0.0)
+        # 走出/退回边缘时"顶着墙不动"的判定: 超过这个时长 x 没变 -> 提前失败
+        self.drop_stall_s = float(rt.get("drop_stall_s", 0.6) or 0.0)
+        self._drop_bx = None        # EDGE 段 x 参考 (停滞检测)
+        self._drop_bt = 0.0
+        # 朝向回传: loop 装配时接 self._set_facing, 按住/重按方向成功即刻同步账本
+        self.on_direction = None
 
         # 路线执行状态
         self.state = "IDLE"      # IDLE | WALK | LADDER | JUMP | DROP
@@ -325,12 +335,48 @@ class Navigator:
             finally:
                 self.prim._held_dir = None
 
+    def _notify_direction(self, dirn) -> None:
+        """按住/重按方向成功后把朝向同步给 loop (avoid _facing 账本与实际脱节)"""
+        if dirn not in ("left", "right"):
+            return
+        if getattr(self, "on_direction", None) is None:
+            return
+        try:
+            self.on_direction(dirn)
+        except Exception:                              # noqa: BLE001
+            pass
+
+    def _walk_start(self, dirn: str, force: bool = False) -> bool:
+        try:
+            ok = bool(self.prim.walk_start(dirn, force=force))
+        except TypeError:                  # 测试桩没有 force 形参
+            ok = bool(self.prim.walk_start(dirn))
+        if ok:
+            self.last_dir = dirn
+            self._notify_direction(dirn)
+        return ok
+
+    def _walk_repress(self, dirn: str, force: bool = False) -> bool:
+        try:
+            ok = bool(self.prim.walk_repress(dirn, force=force))
+        except TypeError:                  # 测试桩没有 force 形参
+            ok = bool(self.prim.walk_repress(dirn))
+        if ok:
+            self.last_dir = dirn
+            self._notify_direction(dirn)
+        return ok
+
     def _movement_allowed(self):
         """外部（战斗）是否允许导航移动；跨平台动作由导航自己持有移动权。"""
         state = str(self.state).upper()
         if state == "LADDER":
             return True
-        if state in ("JUMP", "DROP") and self._air:
+        # ★ 只有**真的离地**才由导航独占移动权; DROP/to_x|edge|wait 起跳宽限期内
+        #   人还踩在平台上, 必须交回外部(can_move)判定, 否则会绕开战斗让路--
+        #   - 表现为"刚按完下跳就抢着出刀/转身空挥"
+        # JUMP/DROP 是导航自己的跨平台步：无论真空中还是地面边缘段，导航都要能走。
+        # 战斗层另有门禁（loop.ground_edge_move 期间不出刀），两者互不冲突。
+        if state in ("JUMP", "DROP") and (self.airborne or self.ground_edge_move):
             return True
         if self._can_move is None:
             return True
@@ -375,6 +421,15 @@ class Navigator:
         return self._air
 
     @property
+    def airborne(self) -> bool:
+        """**真的离地**（跳跃弧线中 / 下跳已离平台），不含地面边缘与起跳宽限期。"""
+        if not self._air:
+            return False
+        if str(self.state).upper() not in ("JUMP", "DROP"):
+            return False
+        return not self.ground_edge_move
+
+    @property
     def ground_edge_move(self) -> bool:
         """**仍在地面上**走向/走出平台边缘（下跳与走边缘的前半段）。
 
@@ -384,12 +439,24 @@ class Navigator:
         st = str(self.state).upper()
         if st not in ("JUMP", "DROP"):
             return False
-        if self.phase not in (TO_X, EDGE):
+        if self.phase not in (TO_X, EDGE, WAIT):
             return False
         # 已按过 ↓+跳 且不是"下跳没穿透退回边缘" -> 真的离地了
         if (self.phase == EDGE and getattr(self, "_drop_jumped", False)
                 and not getattr(self, "_drop_walk_fb", False)):
             return False
+        # ★ WAIT 起跳宽限期: 刚按完 ↓+跳 的 drop_grace_s 内, dot 可能还没离地,
+        #   这段时间仍算"在地面"(战斗不能跳过转身, 导航也不能无条件抢移动权)
+        if self.phase == WAIT:
+            if not (getattr(self, "_drop_jumped", False)
+                    and not getattr(self, "_drop_walk_fb", False)):
+                return True                       # 还没按 ↓+跳 / 已退回边缘 -> 地面
+            _now = getattr(self, "_tick_now", None)
+            if _now is None:
+                import time as _t
+                _now = _t.monotonic()
+            # 起跳宽限内 dot 可能还没离地 -> 仍按地面处理; 宽限过后才是真下跳
+            return (_now - float(getattr(self, "_t_grace", 0.0))) < self.drop_grace_s
         return True
 
     @property
@@ -448,6 +515,7 @@ class Navigator:
 
     def tick(self, now: float, dot, plat):
         """执行一步 -> None (无动作) | True/False (注入 ACK)"""
+        self._tick_now = now          # 本 tick 时间基准 (供地面/空中派生属性用)
         self.last_dir = None
         # 被门禁暂停过 (tick 间隔大) -> 阶段计时重开, 冻结期不计超时
         # 阈值放到 1.2s: 怪物模板扫描会让循环周期到 ~0.4s, 0.5 会把"慢循环"
@@ -954,7 +1022,12 @@ class Navigator:
             self.last_dir = dirn
             if self._yield_to_movement_lock(now):
                 return None
-            self.prim.walk_start(dirn)      # 按住 (不是爆发)
+            # 按住 (不是爆发)。direction_guard 在 Primitives._lk 内再校验一次:
+            # 这里若被挡下(战斗刚抢到方向权)不当作失败, 直接交回主循环重新判让路
+            if not self._walk_start(dirn):
+                if getattr(self.prim, "last_direction_blocked", False):
+                    self._t_next = now + 0.02
+                    return None
             if not _tight:                  # 老行为: 交回主循环
                 self._t_next = now + 0.05
                 return True
@@ -1038,7 +1111,7 @@ class Navigator:
             dirn = "right" if tx > x else "left"
             print(f"[nav] 卡死: x={x:.0f} 目标{tx} {el:.1f}s没动 -> 重按方向{dirn}")
             try:
-                self.prim.walk_repress(dirn)
+                self._walk_repress(dirn, force=True)   # 解卡重按: 必须能盖过战斗保护窗
             except Exception:
                 pass
             self._t_next = now + 0.05
@@ -1646,7 +1719,7 @@ class Navigator:
                   f"p{s['platform']}@{s['from_x']}→p{s['to']}@{s['to_x']}")
             # 方向按住 (空中保持 -> 跳得远) + 点跳(不阻塞); 落地成功则下一步
             # 无缝续接, 起跳没离地则由下面 short_grace 松手重跳
-            self.prim.walk_start(dirn)
+            self._walk_start(dirn, force=True)   # 起跳: 导航自持移动权
             time.sleep(0.05)      # 方向提前量: 先按住方向再跳, 原地起跳也跳得远/高
             # 跳键按住时长: 每次重试递增加长 (跳得更高更远) -> 够不到的高台阶
             # 前 3 次都失败的问题 (以前固定 95ms 小跳, 重试等于白试)
@@ -1665,11 +1738,13 @@ class Navigator:
             # 只在起跳弧窗口内按住方向(跳远); 跳失败时继续按住会一路漂出平台边缘,
             # 落不到任何平台上 -> "落地未确认" 无限等
             if now - self._t_grace < 0.5:
-                self.prim.walk_start(dirn)       # 空中持续按住 (跳远)
+                self._walk_start(dirn, force=True)       # 空中持续按住 (跳远)
             else:
                 self._release_walk()
             return None
         if plat.id == s["to"]:
+            self._release_walk()          # 落地先松方向, 免得继续顶边缘
+            self._drop_bx, self._drop_bt = None, 0.0
             self._air = False
             print(f"[nav] 步 {self.si + 1}/{len(self.steps)} 落地 "
                   f"p{plat.id} x={dot[0]:.0f} (尝试{self._attempts})")
@@ -1731,6 +1806,7 @@ class Navigator:
                 return None
             if abs(x - s["from_x"]) <= self.tol:
                 self.phase, self._t_act = EDGE, now
+                self._drop_bx, self._drop_bt = float(x), now
                 self._air = True    # 走边缘段: 预期即将离平台 (放行 plat=None)
             else:
                 r = self._exec_walk(now, dot, plat, target=s["from_x"])
@@ -1755,7 +1831,9 @@ class Navigator:
                 # 高差 ≤ 2*吸附: 直接吸附到下层平台 (从未显式离平台)
                 print(f"[nav] 步 {self.si + 1}/{len(self.steps)} 落地 "
                       f"p{plat.id} x={x:.0f}")
+                self._release_walk()        # 落地立刻松方向, 免得继续顶边缘
                 self._air = False
+                self._drop_bx, self._drop_bt = None, 0.0
                 self._next_step(now, dot, plat)
                 return True
             if plat is None:
@@ -1774,7 +1852,11 @@ class Navigator:
                 self._drop_jumped = True
                 self._release_walk()
                 self.prim.down_jump()
+                # ★ 用"这一 tick 的 now"重记起跳: 主循环慢 tick 时 now 已过期,
+                #   若沿用 EDGE 进入时刻, 起跳宽限会被提前耗掉 -> 误判"没穿透"
+                #   (不用 time.monotonic: 离线测试走注入时钟, 混用会让超时判定失效)
                 self._t_grace = now
+                self._drop_bx, self._drop_bt = None, 0.0
                 self.phase, self._t_act = WAIT, now
                 self._t_next = now + 0.05
                 return None
@@ -1824,16 +1906,32 @@ class Navigator:
             self._edge_dir = None
             self._t_next = now + 0.05
             self.last_dir = dirn
+            # ★ 撞墙/停滞: 顶着墙按方向 x 不变 (以前要等 step_timeout 3~6s)
+            if self._drop_bx is None:
+                self._drop_bx, self._drop_bt = float(x), now
+            elif abs(float(x) - self._drop_bx) >= 2.0:
+                self._drop_bx, self._drop_bt = float(x), now
+            elif (self.drop_stall_s > 0
+                  and now - self._drop_bt >= self.drop_stall_s):
+                self._release_walk()
+                self._drop_bx, self._drop_bt = None, 0.0
+                self._air = False
+                return self._fail_step(
+                    now, dot, plat,
+                    f"走出边缘卡住 {self.drop_stall_s:.1f}s (x={x:.0f} 没动, 可能顶墙)",
+                    count=False)
             # 连续按住方向走出边缘 (段式爆发走一停一顿 -> 肉眼蠕动)
-            return self.prim.walk_start(dirn)
+            return self._walk_start(dirn, force=True)
         # WAIT: 等落地确认
         if plat is None:
             if now - min(self._t_act, self._t_grace) > self.step_timeout:
                 if self._drop_jumped and not self._drop_walk_fb:
                     # 下跳没落下去 (脚下不是可穿透平台/位置不对) -> 退回"走出边缘"
                     print("[nav] 下跳未落地 -> 退回走出边缘")
+                    self._release_walk()
                     self._drop_walk_fb = True
                     self.phase, self._t_act = EDGE, now
+                    self._drop_bx, self._drop_bt = float(dot[0]), now
                     return None
                 self._air = False
                 return self._fail_step(now, dot, plat,
@@ -1842,7 +1940,7 @@ class Navigator:
             dirn = "right" if s["to_x"] >= s["from_x"] else "left"
             self.last_dir = dirn
             self._t_next = now + 0.05
-            self.prim.walk_start(dirn)
+            self._walk_start(dirn, force=True)
             return None
         if plat.id == s["to"]:
             self._air = False
@@ -1852,10 +1950,17 @@ class Navigator:
             return True
         if (self._drop_jumped and not self._drop_walk_fb
                 and plat.id == s["platform"]):
+            # ★ 起跳宽限内 dot 还吸附源平台是正常现象: 这段时间不许判"没穿透"
+            if (self.drop_grace_s > 0 and now - float(getattr(self, "_t_grace", 0.0))
+                    < self.drop_grace_s):
+                self._t_next = now + 0.05
+                return None
             # 下跳按了但没穿透 (脚下是实体平台/要站在边缘才行) -> 退回走出边缘
             print("[nav] 下跳没穿透 -> 退回走出边缘")
+            self._release_walk()          # 别带着方向键去撞边缘
             self._drop_walk_fb = True
             self.phase, self._t_act = EDGE, now
+            self._drop_bx, self._drop_bt = float(x), now
             return None
         self._air = False
         return self._fail_step(now, dot, plat,

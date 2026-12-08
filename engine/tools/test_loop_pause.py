@@ -133,8 +133,12 @@ def test_route_first_target_does_not_hold_route():
     assert loop._facing == "left"
     assert loop._stand_until == 0.0
     assert loop.prim.held_dir is None
+    # 2026-12-09: 方向锁接线后，转身保护窗内导航**不许**抢方向键；
+    # 战斗自己的转身 / 导航跨平台步(force=True) 才能过闸。
     loop.prim.walk_start("right")
-    assert loop.prim.held_dir == "right"
+    assert loop.prim.held_dir is None, "转身保护窗内导航不许抢方向键"
+    loop.prim.walk_start("right", force=True)
+    assert loop.prim.held_dir == "right", "force=True 应能过方向锁"
 
     # 状态机释放目标 -> 继续路线。
     loop.combat._mobs = []
