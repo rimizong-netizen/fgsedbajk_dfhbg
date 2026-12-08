@@ -24,8 +24,14 @@ for tgt in ((300, 200), (1200, 800), (1900, 1070)):
     inj._abs_xy = (0, 0)
     inj.abs_snap(*tgt)
     durs.append(inj.client.autos[-1][2])
-chk(all(30 <= d <= 120 for d in durs), f"三档距离时长均在 [30,120]：{durs}")
+# V372：跟踪档改用短动画（abs_track_dur_ms 默认 18，范围 [6,60]），
+# 首跳/ glide 档仍是 [60,400]。这里按新语义校验。
+chk(all(6 <= d <= 60 for d in durs), f"跟踪档三档时长均在 [6,60]：{durs}")
 chk(durs[0] <= durs[-1], f"距离越大时长不缩短：{durs}")
+chk(int(km.get("abs_track_dur_ms", 18)) <= 30,
+    f"abs_track_dur_ms={km.get('abs_track_dur_ms')} <= 30（跟踪档要短）")
+chk(bool(km.get("abs_wait_anim", True)),
+    f"abs_wait_anim={km.get('abs_wait_anim')}（必须等动画结束再记账，否则累积漂移）")
 
 print()
 print("跟随参数验证 PASS" if not fail else f"跟随参数验证 FAIL ({len(fail)} 项)")

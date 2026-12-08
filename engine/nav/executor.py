@@ -375,6 +375,24 @@ class Navigator:
         return self._air
 
     @property
+    def ground_edge_move(self) -> bool:
+        """**仍在地面上**走向/走出平台边缘（下跳与走边缘的前半段）。
+
+        与 mid_air 的区别：mid_air 表示"预期离平台"（loop 用来暂停 off-route 计数），
+        本属性只关心"脚是不是还踩在平台上"，供战斗层判断能不能安全转身出刀。
+        """
+        st = str(self.state).upper()
+        if st not in ("JUMP", "DROP"):
+            return False
+        if self.phase not in (TO_X, EDGE):
+            return False
+        # 已按过 ↓+跳 且不是"下跳没穿透退回边缘" -> 真的离地了
+        if (self.phase == EDGE and getattr(self, "_drop_jumped", False)
+                and not getattr(self, "_drop_walk_fb", False)):
+            return False
+        return True
+
+    @property
     def in_transition(self) -> bool:
         """当前步是否为跨平台动作 (起跳/下跳/平接) — loop 据此先清怪再执行"""
         if not self.steps or self.si >= len(self.steps):

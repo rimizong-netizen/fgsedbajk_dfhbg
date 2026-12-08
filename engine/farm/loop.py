@@ -1507,7 +1507,16 @@ class FarmLoop:
                             print(f"[nav] 异常(第{self._nav_err_n}次, 已跳过): {e!r}")
                     self._sec["nav"] += time.monotonic() - _t_sec
                 if ok and self.nav.last_dir:
+                    _prev_dir = self._get_facing()
                     self._set_facing(self.nav.last_dir)
+                    # 导航真的改了朝向（下跳/走边缘/过渡动作）-> 未完成的攻击中间态作废，
+                    # 否则朝向账本与实际朝向脱节，下一次出刀就不再转身
+                    if (self.nav.last_dir != _prev_dir
+                            and (getattr(self.nav, "ground_edge_move", False)
+                                 or getattr(self.nav, "in_transition", False))):
+                        self._face_settle_until = 0.0
+                        self._stand_until = 0.0
+                        self._hold_t = 0.0
 
             # ---- 随机走 (仅非路线模式) ----
             elif (self.nav is None and self._feat.get("walk", True) and not _sf
@@ -2816,7 +2825,21 @@ class FarmLoop:
 
             _nav_state = str(getattr(self.nav, "state", "")).upper()
             _nav_air = bool(self.nav is not None and self.nav.mid_air)
-            _cross_air = _nav_air and _nav_state in ("JUMP", "DROP")
+            # 下跳/走边缘的前半段人还在地面上（见 nav.ground_edge_move），
+            # 不能当"空中"处理 —— 否则 face_first_attack 的转身会被绕过（反向空挥）
+            _ground_edge = bool(getattr(self.nav, "ground_edge_move", False))
+            _cross_air = (_nav_air and _nav_state in ("JUMP", "DROP")
+                          and not _ground_edge)
+            if _ground_edge:
+                # 导航正在走位/走出边缘：本帧不出刀也不转身（转身会把人拽回平台中间），
+                # 同时清掉"上一帧已经转身但还没出刀"的中间态，落地后必然重新过 _face_gate
+                self._face_settle_until = 0.0
+                self._stand_until = 0.0
+                self._hold_t = 0.0
+                if now - getattr(self, "_ge_log_t", 0.0) > 1.0:
+                    self._ge_log_t = now
+                    print("[atk] 下跳/走边缘中 -> 本帧不出刀（落地后先转身再打）")
+                return
 
             # 纵向够不着(隔层/隔墙)的目标: 超时释放并冷却 (2026-10-24 P0-A)
             # 以前这个方法没有任何调用者 -> target_unreachable_timeout_s 完全失效,
@@ -2876,7 +2899,9 @@ class FarmLoop:
                     self._stand_until = 0.0
 
             # JUMP/DROP 中照常攻击，但绝不 stop/turn，避免破坏跳跃轨迹。
+            # 空中转身无效：把"已转身未出刀"的中间态清掉，落地后会重新校验朝向。
             if _cross_air:
+                self._face_settle_until = 0.0
                 if now >= self._deadlines.get("atk", 0.0):
                     self._attack_target(
                         now, frame, allow_reverse=False, target=_target)
