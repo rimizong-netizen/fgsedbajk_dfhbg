@@ -637,7 +637,8 @@ class UmBridgeServer:
                          f"掩码 {r.get('mask')} 项 / 键盘补抬 {r.get('key_up')} 个"
                          f" / dry={getattr(inj, 'dry', None)}"
                          f" / client={'有' if getattr(inj, 'client', None) is not None else '无'}"
-                         f" / keys={len(getattr(inj, 'keys', {}) or {})}")
+                         f" / keys={len(getattr(inj, 'keys', {}) or {})}"
+                         f" / mask_flag={r.get('mask_flag')}")
             except Exception as e:                 # noqa: BLE001
                 self.last_error = f"_release_buttons_only hard: {e!r}"
             return

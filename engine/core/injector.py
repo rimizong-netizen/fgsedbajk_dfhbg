@@ -358,6 +358,29 @@ class Injector:
         with self._lk:
             try:
                 self._hc_t0 = time.monotonic()
+                # ★ 撞角前必须先把鼠标掩码清掉：mask_x/mask_y 开着时
+                #   move/move_auto 会被固件直接屏蔽（鼠标原地不动，但 _abs_xy 照记）
+                _m0 = int(getattr(self.client, "_mask_flag", 0) or 0)
+                try:
+                    self._unmask_all_locked(force=True)
+                    self._drain_sock()
+                except Exception as e:             # noqa: BLE001
+                    print(f"[inject] 撞角前解掩码异常: {e!r}")
+                _m1 = int(getattr(self.client, "_mask_flag", 0) or 0)
+                if _m1:
+                    print(f"[inject] ⚠ 掩码未清干净 mask_flag={_m1:#x}（原 {_m0:#x}）"
+                          f" -> resync 后重试")
+                    try:
+                        self.client.connect()
+                        self._unmask_all_locked(force=True)
+                        self._drain_sock()
+                        _m1 = int(getattr(self.client, "_mask_flag", 0) or 0)
+                    except Exception as e:         # noqa: BLE001
+                        print(f"[inject] resync 后解掩码仍失败: {e!r}")
+                if _m1:
+                    print(f"[inject] ❌ 掩码清不掉（mask_flag={_m1:#x}），撞角无效；"
+                          f"请到「过测谎」页点「解除卡键」后重试")
+                    return False
                 w = int(getattr(self, "screen_w", 1920) or 1920)
                 h = int(getattr(self, "screen_h", 1080) or 1080)
                 gain = max(0.05, float(getattr(self, "abs_gain", 1.0) or 1.0))
@@ -620,16 +643,18 @@ class Injector:
                   ("mask_side1", 0x08), ("mask_side2", 0x10), ("mask_wheel", 0x20),
                   ("mask_x", 0x40), ("mask_y", 0x80))
 
-    def unmask_all(self) -> bool:
-        """清掉盒子鼠标屏蔽位；**没有置位就 0 报文返回**（防 ACK 流水线错位）"""
+    def unmask_all(self, force: bool = False) -> bool:
+        """清掉盒子鼠标屏蔽位；force=True 时**忽略本地缓存**，8 个掩码全发一遍"""
         with self._lk:
-            return self._unmask_all_locked()
+            return self._unmask_all_locked(force)
 
-    def _unmask_all_locked(self) -> bool:
+    def _unmask_all_locked(self, force: bool = False) -> bool:
         try:
             flag = int(getattr(self.client, "_mask_flag", 0) or 0)
         except Exception:                          # noqa: BLE001
             flag = 0xFF
+        if force:
+            flag = 0xFF                            # 全清（本地缓存可能是过期的 0）
         if not flag:
             return True
         ok_any = False
@@ -844,7 +869,25 @@ class Injector:
         #   导致 home_cursor 之后第一条 abs_snap 编号对不上（初始定位失效）
         self._lk.acquire()
         try:
-            return self._hard_release_locked(out, cli, quiet)
+            res = self._hard_release_locked(out, cli, quiet)
+            # ★ 一条都没成功 = 连接已错位（ACK 对不上），resync 后重试一次
+            if not res.get("mouse_up") and not res.get("mask") and not res.get("key_up"):
+                print(f"[inject] ⚠ 硬释放全部失败（errors={res.get('errors')[:3]}）"
+                      f" -> resync 后重试一次")
+                try:
+                    self._drain_sock()
+                    self.client.connect()
+                except Exception as e:             # noqa: BLE001
+                    print(f"[inject] resync 失败: {e!r}")
+                out2 = {"mouse_up": [], "mask": 0, "key_up": 0, "errors": []}
+                res = self._hard_release_locked(out2, cli, quiet)
+            if res.get("errors"):
+                print(f"[inject] 硬释放异常明细（前3）: {res['errors'][:3]}")
+            try:
+                res["mask_flag"] = int(getattr(cli, "_mask_flag", 0) or 0)
+            except Exception:                      # noqa: BLE001
+                res["mask_flag"] = -1
+            return res
         finally:
             self._lk.release()
 
