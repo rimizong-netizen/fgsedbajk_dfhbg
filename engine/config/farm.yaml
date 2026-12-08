@@ -8,7 +8,7 @@ potion:
   mp_retry_ms: 1500
   warmup_reads: 6
 macro:
-  attack_interval_ms: 300
+  attack_interval_ms: 600
   attack_on_mob: true
   attack_jitter: 0.1
   jump_every_s:
@@ -38,7 +38,7 @@ vision:
   update_ms: 10
 mob:
   enabled: true
-  map: 野猪的领土
+  map: 遗迹发掘地3
   lib_dir: C:/Users/Administrator/Desktop/kingsman/mob/shots/_frames
   mimi_max_per_mob: 0
   detect_conf: 0.6
@@ -75,7 +75,7 @@ mob:
   range_explicit: true
   close_threat_px: 130
   route_first_attack: true
-  face_first_attack: false
+  face_first_attack: true
   face_turn_ms: 140
   face_settle_ms: 90
   stand_and_attack: true

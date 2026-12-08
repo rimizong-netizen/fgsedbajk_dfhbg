@@ -589,11 +589,24 @@ class UmBridgeServer:
         fn = getattr(self.pointer, "resync", None)
         if fn is None:
             return
-        try:
-            ok = fn()
-            self.log(f"[umb] 原点同步({reason}): {'OK' if ok else '失败'}")
-        except Exception as e:                     # noqa: BLE001
-            self.log(f"[umb] 原点同步异常: {e!r}")
+        import time as _t
+        for _try in range(2):
+            t0 = _t.monotonic()
+            try:
+                ok = bool(fn())
+            except Exception as e:                 # noqa: BLE001
+                ok = False
+                self.log(f"[umb] 原点同步异常（第{_try + 1}次）: {e!r}")
+            dt = (_t.monotonic() - t0) * 1000
+            if ok:
+                self.log(f"[umb] 原点同步({reason}): OK（第{_try + 1}次，{dt:.0f}ms）")
+                return
+            self.log(f"[umb] 原点同步({reason}): 失败（第{_try + 1}次，{dt:.0f}ms）"
+                     f"，重试前先排空残留应答")
+            try:
+                self.pointer.inj._drain_sock()
+            except Exception:                      # noqa: BLE001
+                pass
 
     def _pause_farm(self):
         if self.holds is not None:

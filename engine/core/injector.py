@@ -345,6 +345,14 @@ class Injector:
         """
         if self._dry_ok():
             return True
+        for _try in range(2):
+            ok = self._home_cursor_once(_try + 1)
+            if ok:
+                return True
+        print("[inject] home_cursor 两次都失败（盒子应答错位？先跑 tools\\unstick_mouse.py）")
+        return False
+
+    def _home_cursor_once(self, attempt: int) -> bool:
         with self._lk:
             try:
                 w = int(getattr(self, "screen_w", 1920) or 1920)
@@ -374,9 +382,15 @@ class Injector:
                 self._abs_synced_t = time.monotonic()
                 self._abs_send_t = time.monotonic()
                 self._need_glide = True        # 首跳用滑行时长（用户要滑过去，不要闪现）
+                if attempt > 1:
+                    print(f"[inject] home_cursor 第 {attempt} 次成功")
                 return True
             except Exception as e:                     # noqa: BLE001
-                print(f"[inject] home_cursor 异常: {e}")
+                print(f"[inject] home_cursor 第 {attempt} 次异常: {e}")
+                try:
+                    self._drain_sock()
+                except Exception:                      # noqa: BLE001
+                    pass
                 return False
 
     def _move_steps(self, dx: int, dy: int) -> None:
@@ -600,6 +614,10 @@ class Injector:
 
     def unmask_all(self) -> bool:
         """清掉盒子鼠标屏蔽位；**没有置位就 0 报文返回**（防 ACK 流水线错位）"""
+        with self._lk:
+            return self._unmask_all_locked()
+
+    def _unmask_all_locked(self) -> bool:
         try:
             flag = int(getattr(self.client, "_mask_flag", 0) or 0)
         except Exception:                          # noqa: BLE001
@@ -621,7 +639,11 @@ class Injector:
         return ok_any
 
     def isdown(self, button: str = "left"):
-        """查当前按键状态（真机排查用）"""
+        """查当前按键状态（真机排查用，持锁防止与移动/发键交错）"""
+        with self._lk:
+            return self._isdown_locked(button)
+
+    def _isdown_locked(self, button: str = "left"):
         fn = getattr(self.client, f"isdown_{button}", None)
         try:
             return bool(fn()) if callable(fn) else None
@@ -774,6 +796,15 @@ class Injector:
         cli = getattr(self, "client", None)
         if cli is None:
             return out
+        # ★ 必须与发键/移动同一把锁：否则这些命令会把 ACK 编号插队，
+        #   导致 home_cursor 之后第一条 abs_snap 编号对不上（初始定位失效）
+        self._lk.acquire()
+        try:
+            return self._hard_release_locked(out, cli, quiet)
+        finally:
+            self._lk.release()
+
+    def _hard_release_locked(self, out, cli, quiet: bool) -> dict:
 
         def _try(fn, *a, **k):
             try:
@@ -809,9 +840,16 @@ class Injector:
             if _try(cli.key_up, k):
                 out["key_up"] += 1
                 self._held.discard(name)
+        # 收尾：排掉可能多出来的应答，并重新握手，把 盒子/本端 index 对齐
+        try:
+            self._drain_sock()
+            self.client.connect()
+            out["resynced"] = True
+        except Exception as e:                     # noqa: BLE001
+            out["errors"].append(f"resync: {e!r}")
         if not quiet:
             print(f"[inject] 硬释放完成: 鼠标键 {out['mouse_up']} / 掩码 {out['mask']} 项 "
-                  f"/ 键盘补抬 {out['key_up']} 个"
+                  f"/ 键盘补抬 {out['key_up']} 个 / 重握手={'OK' if out.get('resynced') else 'FAIL'}"
                   + (f" / 异常 {out['errors'][:2]}" if out["errors"] else ""))
         return out
 
