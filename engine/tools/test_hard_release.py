@@ -81,7 +81,7 @@ def mk():
 
 
 def main():
-    print("① connect() 成功后自动硬释放")
+    print("① connect() 只做轻量解卡（残留 -> 1~3 个报文；干净 -> 0 个）")
     inj = mk()
     calls.clear()
     ok = inj.connect()
@@ -90,12 +90,20 @@ def main():
     chk(any(c[1] == "left" for c in ups), "左键被抬起（残留按下态被清）")
     chk(inj.client.down["left"] is False, "盒子侧 left 已不是按下态")
     masks = [c for c in calls if c[0].startswith("mask_")]
-    chk(all(c[1] is False for c in masks) and len(masks) == 8, f"8 个鼠标掩码全部清成 False（{len(masks)}）")
-    kups = [c for c in calls if c[0] == "key_up"]
-    chk(len(kups) >= 1, f"键盘 key_up 补发 {len(kups)} 个")
-    umk = [c for c in calls if c[0] == "unmask_keyboard"]
-    chk(len(umk) >= 1, f"键盘 unmask {len(umk)} 个")
-    chk(not inj._held and not inj._mouse_held, "按键账本已清空")
+    chk(masks and all(c[1] is False for c in masks) and len(masks) < 8,
+        f"只清置位的掩码（{len(masks)} 个，不再是 8 个洪泛）")
+    sent = [c for c in calls if c[0] != "connect"]
+    chk(len(sent) <= 6, f"connect 期间除握手外报文数 {len(sent)} <= 6（不插队 ACK）")
+
+    print("①b 干净状态 connect：0 报文")
+    inj_clean = mk()
+    inj_clean.client._mask_flag = 0
+    inj_clean.client.down = {"left": False}
+    inj_clean._mouse_held.clear()
+    calls.clear()
+    inj_clean.connect()
+    sent = [c for c in calls if c[0] != "connect"]
+    chk(not sent, f"干净状态除握手外报文数 {len(sent)}（{sent}）")
 
     print("② 硬释放是幂等的（再调一次不抛、仍清）")
     calls.clear()

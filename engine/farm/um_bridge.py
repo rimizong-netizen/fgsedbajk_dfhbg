@@ -599,7 +599,8 @@ class UmBridgeServer:
                 self.log(f"[umb] 原点同步异常（第{_try + 1}次）: {e!r}")
             dt = (_t.monotonic() - t0) * 1000
             if ok:
-                self.log(f"[umb] 原点同步({reason}): OK（第{_try + 1}次，{dt:.0f}ms）")
+                self.log(f"[umb] 原点同步({reason}): OK（第{_try + 1}次，{dt:.0f}ms，"
+                         f"resync_on_start={bool(_cfg.get('resync_on_start', True))}）")
                 return
             self.log(f"[umb] 原点同步({reason}): 失败（第{_try + 1}次，{dt:.0f}ms）"
                      f"，重试前先排空残留应答")
@@ -633,7 +634,10 @@ class UmBridgeServer:
             try:
                 r = hard()
                 self.log(f"[umb] 接管结束硬释放: 鼠标键 {r.get('mouse_up')} / "
-                         f"掩码 {r.get('mask')} 项 / 键盘补抬 {r.get('key_up')} 个")
+                         f"掩码 {r.get('mask')} 项 / 键盘补抬 {r.get('key_up')} 个"
+                         f" / dry={getattr(inj, 'dry', None)}"
+                         f" / client={'有' if getattr(inj, 'client', None) is not None else '无'}"
+                         f" / keys={len(getattr(inj, 'keys', {}) or {})}")
             except Exception as e:                 # noqa: BLE001
                 self.last_error = f"_release_buttons_only hard: {e!r}"
             return

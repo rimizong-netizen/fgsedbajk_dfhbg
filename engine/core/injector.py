@@ -150,11 +150,13 @@ class Injector:
                       f"(检查盒子电源/网线/IP/端口)")
                 return False
         if ok:
-            # ★ 关键：新连接上来先清一次残留（鼠标按下态/掩码/键盘按住）
+            # ★ 只做"轻量解卡"：有残留才发 1~3 个报文；
+            #   不再在这里跑 hard_release_all（20 个报文会插到桥接第一条 move 前面，
+            #   把 home_cursor 的 ACK 编号顶乱，表现为"初始定位失效"）
             try:
-                self.hard_release_all()
+                self._unstuck_cheap()
             except Exception as e:                 # noqa: BLE001
-                print(f"[inject] 启动硬释放异常（忽略）: {e!r}")
+                print(f"[inject] 轻量解卡异常（忽略）: {e!r}")
         return ok
 
     def _key(self, name: str):
@@ -355,6 +357,7 @@ class Injector:
     def _home_cursor_once(self, attempt: int) -> bool:
         with self._lk:
             try:
+                self._hc_t0 = time.monotonic()
                 w = int(getattr(self, "screen_w", 1920) or 1920)
                 h = int(getattr(self, "screen_h", 1080) or 1080)
                 gain = max(0.05, float(getattr(self, "abs_gain", 1.0) or 1.0))
@@ -382,8 +385,13 @@ class Injector:
                 self._abs_synced_t = time.monotonic()
                 self._abs_send_t = time.monotonic()
                 self._need_glide = True        # 首跳用滑行时长（用户要滑过去，不要闪现）
-                if attempt > 1:
-                    print(f"[inject] home_cursor 第 {attempt} 次成功")
+                dt = 0.0
+                try:
+                    dt = (time.monotonic() - float(getattr(self, "_hc_t0", time.monotonic()))) * 1000
+                except Exception:                  # noqa: BLE001
+                    pass
+                print(f"[inject] home_cursor 归零成功: 方式={'auto' if ok else 'fallback'} "
+                      f"第{attempt}次 {dt:.0f}ms")
                 return True
             except Exception as e:                     # noqa: BLE001
                 print(f"[inject] home_cursor 第 {attempt} 次异常: {e}")
@@ -784,6 +792,40 @@ class Injector:
     _SAFE_KEYS = ("left", "right", "up", "down", "jump", "attack", "pickup",
                   "up_key", "down_key", "pot", "buff", "pet")
 
+    def _unstuck_cheap(self) -> None:
+        """轻量解卡：只在真有残留时动手（1~3 个报文，不改 ACK 节奏）"""
+        cli = getattr(self, "client", None)
+        if cli is None or self._dry_ok():
+            return
+        done = []
+        try:
+            flag = int(getattr(cli, "_mask_flag", 0) or 0)
+        except Exception:                          # noqa: BLE001
+            flag = 0
+        if not flag and not getattr(self, "_mouse_held", set()):
+            return                                 # 干净：一个报文都不发
+        with self._lk:
+            for btn in ("left", "right"):
+                try:
+                    if bool(getattr(cli, f"isdown_{btn}", lambda: False)()):
+                        cli.button(btn, False)
+                        done.append(f"up:{btn}")
+                except Exception:                  # noqa: BLE001
+                    pass
+            if flag:
+                for nm, bit in self._MASK_BITS:
+                    if not (flag & bit):
+                        continue
+                    fn = getattr(cli, nm, None)
+                    if callable(fn):
+                        try:
+                            fn(False)
+                            done.append(nm)
+                        except Exception:          # noqa: BLE001
+                            pass
+        if done:
+            print(f"[inject] 轻量解卡: {done}")
+
     def hard_release_all(self, *, quiet: bool = False) -> dict:
         """硬释放：抬鼠标键 + 清鼠标/键盘掩码 + 对常用键补抬（幂等）
 
@@ -795,6 +837,8 @@ class Injector:
             return out
         cli = getattr(self, "client", None)
         if cli is None:
+            if not quiet:
+                print("[inject] 硬释放跳过：client 未连接")
             return out
         # ★ 必须与发键/移动同一把锁：否则这些命令会把 ACK 编号插队，
         #   导致 home_cursor 之后第一条 abs_snap 编号对不上（初始定位失效）

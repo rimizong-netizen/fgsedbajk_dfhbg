@@ -101,6 +101,10 @@ class ConfirmFinder:
         self.log = log
         self.threshold = float(c.get("confirm_threshold") or 0.82)
         self.threshold_btn = float(c.get("confirm_threshold_btn") or 0.70)
+        # 兜底：按钮是小图标，实机帧分值常掉到 0.72~0.80；配置若被旧文件/内嵌配置带成 0.82，
+        # 这里强制压到 <=0.78，避免"永远 timeout"
+        if self.threshold_btn > 0.78:
+            self.threshold_btn = 0.78
         self.min_tpl_side = int(c.get("confirm_min_tpl_side") or 0)
         self.roi = list(c.get("confirm_roi") or [0, 0, 0, 0])
         self.min_hits = max(1, int(c.get("confirm_min_hits") or 2))
@@ -123,6 +127,12 @@ class ConfirmFinder:
                 self.log(f"[confirm] 模板读取异常 {p0}: {e!r}")
         if not self.tpls:
             self.log("[confirm] ⚠ 没有可用模板（confirm_templates 全读不到）")
+        else:
+            thrs = ", ".join(
+                f"{n}={'%.2f' % (self.threshold_btn if 'confirm_btn' in n else self.threshold)}"
+                for n, _ in self.tpls)
+            self.log(f"[confirm] 模板 {len(self.tpls)} 张 thr: {thrs} "
+                     f"(thr_btn={self.threshold_btn}, thr={self.threshold})")
 
     # ------------------------------------------------------------------
     def _roi_of(self, frame):
