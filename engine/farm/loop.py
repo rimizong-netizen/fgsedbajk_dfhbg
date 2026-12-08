@@ -243,6 +243,8 @@ class FarmLoop:
         self.face_first = bool(_mo_f.get("face_first_attack", False))
         self.face_turn_ms = float(_mo_f.get("face_turn_ms", 140) or 140)
         self.face_settle_s = float(_mo_f.get("face_settle_ms", 90) or 0) / 1000.0
+        self.face_first_dead_zone = float(
+            _mo_f.get("face_first_dead_zone_px", 10) or 0)
         self._face_settle_until = 0.0
         self._face_log_t = 0.0
         # 射程/高度带「以感知页设置为准」(2026-10-24 修用户报的"设置了不生效"):
@@ -2998,8 +3000,11 @@ class FarmLoop:
             if self.face_first and now < self._face_settle_until:
                 return True                  # 还在等上一帧的转身生效
             return False
-        dead = 0.0 if self.face_first else self.combat.target_facing_dead_zone
-        if not self.face_first and abs(dx) <= dead:
+        # face_first 也保留一个小死区(默认 10px): 贴脸怪 dx=±19 这种,
+        # 视觉扫描 9~12Hz 的错位会把方向判反 -> 来回翻面
+        dead = (float(getattr(self, "face_first_dead_zone", 10.0))
+                if self.face_first else self.combat.target_facing_dead_zone)
+        if abs(dx) <= dead:
             return False
         tap = self.face_turn_ms if self.face_first else self.combat.target_turn_tap_ms
         # ★ force=True: 战斗自己的转身必须能过方向锁 (否则被导航锁挡住 -> 反向空挥)

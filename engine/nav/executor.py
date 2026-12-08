@@ -1019,13 +1019,14 @@ class Navigator:
             if self._stuck(now, dot, plat, x, tx, target is not None):
                 return None                 # 解卡跳/步失败 -> 下次再续
             dirn = "right" if tx > x else "left"
-            self.last_dir = dirn
             if self._yield_to_movement_lock(now):
                 return None
             # 按住 (不是爆发)。direction_guard 在 Primitives._lk 内再校验一次:
             # 这里若被挡下(战斗刚抢到方向权)不当作失败, 直接交回主循环重新判让路
             if not self._walk_start(dirn):
                 if getattr(self.prim, "last_direction_blocked", False):
+                    # 没按出去的方向绝不能回传朝向 (否则 _facing 反、下一刀背对怪)
+                    self.last_dir = None
                     self._t_next = now + 0.02
                     return None
             if not _tight:                  # 老行为: 交回主循环
@@ -1188,7 +1189,9 @@ class Navigator:
             # 微调短爆发 (对齐用 60% 段长, 防过冲振荡)
             self._t_next = now + self.burst_s * 0.6
             ok = self.prim.walk(dirn, max(45.0, self.burst_s * 600.0))
-            self.last_dir = dirn
+            if ok:                       # 只在真的按出去之后才写朝向
+                self.last_dir = dirn
+                self._notify_direction(dirn)
             return ok
 
         # CLIMB —— 抓梯 (实测姿势): 游戏(怀旧服)**站着按住 ↑ 不抓梯** ——
@@ -1714,7 +1717,6 @@ class Navigator:
             self.phase, self._t_act = WAIT, now
             self._t_grace = now           # 起跳时刻 (宽限期基准, 不被慢 tick 顺延)
             self._jx_best, self._jx_t = None, 0.0   # 重跳时重新算对位进展
-            self.last_dir = dirn
             print(f"[nav] 起跳 #{self._attempts} {dirn} "
                   f"p{s['platform']}@{s['from_x']}→p{s['to']}@{s['to_x']}")
             # 方向按住 (空中保持 -> 跳得远) + 点跳(不阻塞); 落地成功则下一步
@@ -1733,7 +1735,6 @@ class Navigator:
                 return self._fail_step(now, dot, plat,
                                        f"落地未确认 {self.step_timeout:.0f}s (悬空?)")
             dirn = "right" if s["to_x"] >= s["from_x"] else "left"
-            self.last_dir = dirn
             self._t_next = now + 0.05
             # 只在起跳弧窗口内按住方向(跳远); 跳失败时继续按住会一路漂出平台边缘,
             # 落不到任何平台上 -> "落地未确认" 无限等
@@ -1905,7 +1906,6 @@ class Navigator:
                 "right" if s["to_x"] >= s["from_x"] else "left")
             self._edge_dir = None
             self._t_next = now + 0.05
-            self.last_dir = dirn
             # ★ 撞墙/停滞: 顶着墙按方向 x 不变 (以前要等 step_timeout 3~6s)
             if self._drop_bx is None:
                 self._drop_bx, self._drop_bt = float(x), now
@@ -1938,7 +1938,6 @@ class Navigator:
                                        f"下落未落地 {self.step_timeout:.0f}s")
             # 下落中保持朝落点方向 (保住水平动量跨过间隙落到 to_x)
             dirn = "right" if s["to_x"] >= s["from_x"] else "left"
-            self.last_dir = dirn
             self._t_next = now + 0.05
             self._walk_start(dirn, force=True)
             return None

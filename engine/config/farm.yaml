@@ -69,15 +69,16 @@ mob:
   cv_threads: 4
   mimi_workers: 6
   detect_range: full
-  engage_range: 420.0
-  engage_band_y: 120.0
+  engage_range: 220.0
+  engage_band_y: 80.0
   stand_band_y: 80
   range_explicit: true
   close_threat_px: 130
   route_first_attack: true
   face_first_attack: true
-  face_turn_ms: 140
-  face_settle_ms: 90
+  face_turn_ms: 70
+  face_settle_ms: 60
+  face_first_dead_zone_px: 10
   stand_and_attack: true
   combat_nav_hold_s: 0.8
   target_lock_radius_px: 160
