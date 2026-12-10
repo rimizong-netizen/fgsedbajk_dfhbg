@@ -15,12 +15,26 @@ from vision.cursor import cursor_at, cursor_like, diff_blobs
 
 # 黄点抗丢失 (2026-10-27): 角色标记偶尔被怪物/特效挡住 -> 单帧判丢会触发
 # OFF_ROUTE 暂停注入; 装饰黄块被选中时坐标又会突然跳到图外。
-# 黄点跳变保护常量: 已随 DotTracker 搬到 farm/dot_track.py (此处导入保持引用)
-from farm.dot_track import (_DOT_HOLD_S, _DOT_JUMP_GRACE_S,
-                           _DOT_JUMP_N, _DOT_JUMP_PX)
+_DOT_HOLD_S = 0.8        # 丢失后沿用上次位置的时间 (秒)
+_DOT_JUMP_PX = 26.0      # 一帧跳这么远先当噪声 (路线坐标/原生裁剪同尺度)
+_DOT_JUMP_GRACE_S = 1.5  # 跳变保护的有效窗口 (超时说明真传送/被击飞)
+_DOT_JUMP_N = 3          # 连续这么多帧都跳这么远才认
 
-# 帧差判定已抽到 farm/frame_diff.py (loop 与 login_flow 共用)
-from farm.frame_diff import changed as _changed
+def _changed(a, b, min_px: int = 3000) -> bool:
+    """两帧是否有"实质变化" (整屏变化像素数 > min_px) —— 判断一次点击有没有生效。
+
+    阈值 3000px: 实测登录界面完全静止时是 0; 但**频道界面有场景动画** (负载条闪动等)
+    按钮/选中高亮变化是几千 px 以上。取 400 兼顾"光标自己动"不算数。
+    """
+    if a is None or b is None or a.shape != b.shape:
+        return False
+    try:
+        import cv2 as _cv
+        d = _cv.absdiff(_cv.cvtColor(a, _cv.COLOR_BGR2GRAY),
+                        _cv.cvtColor(b, _cv.COLOR_BGR2GRAY))
+        return int((d > 18).sum()) > min_px
+    except Exception:  # noqa: BLE001
+        return False
 from core.primitives import Primitives
 from combat.controller import CombatController
 
@@ -124,7 +138,7 @@ class FarmLoop:
             self.stats_tracker = StatsTracker(self.cfg)
         except Exception:  # noqa: BLE001
             self.stats_tracker = None
-        self._pot_cd = {"hp": 0.0, "mp": 0.0}      # Step 2b: 由 PotionUnit 接管(工厂里同引用)
+        self._pot_cd = {"hp": 0.0, "mp": 0.0}
         # 2026-10-27: 回血优先级最高 -> 独立线程 (主循环慢/导航紧循环时也能按)
         self._pot_lock = threading.RLock()
         self._pot_stop = threading.Event()
@@ -175,8 +189,6 @@ class FarmLoop:
         self._ack_resync_seen = 0      # injector.resync_serial 的上次值 (变化=已自救 -> 清零)
         self._ack_heal_until = 0.0     # ACK 自救冷却截止 (期间不再重复释放/resync)
         self._survive_hold_until = 0.0  # 低血保命窗口 (期间不出刀, 优先撤离)
-        self._arb_prev = None          # Step3 前置: 仲裁探针上次结论
-        self._arbiter_trace = True     # 由 _arb_probe 首次调用时按配置刷新
         self._emerg_cd = 0.0           # 门禁期间保命喝药的最小间隔
         self.holds.pause("gate")     # 启动即暂停注入, 等第一帧门禁通过再恢复
         self._break_until = 0.0
@@ -686,9 +698,14 @@ class FarmLoop:
     def _pick_dot(self, hit):
         """平台感知 + 就近跟踪 重选黄点候选 (地图含黄蘑菇/花等干扰)。
 
-        ★ Step 2c-3: 打分逻辑在 farm/dot_track.pick_candidate(); 这里只负责
-        align_base 对齐、asc 门槛、候选字段归一、写回 hit 与平台归属。
-        打分 keys(动过/底图静态/图外/可吸附/就近/面积) 见 dot_track 的 docstring。
+        黄色连通域常不止一个 (本例 测试地图 有黄蘑菇顶), 单纯"最大面积"
+        会锁到静态蘑菇上 -> 黄点坐标不动 -> 误判「卡死」。把每个候选映射到
+        路线坐标后打分取最优:
+          1) 能吸附到路线平台者优先 (角色在平台上, 干扰物多在别处/贴地)
+          2) 距上一确认点近者优先 (跟踪, 防止跨帧乱跳别处)
+          3) 面积大者优先 (同等条件下取更显眼的)
+        选中的写回 hit["x"]/["y"] (供两帧确认), 并缓存
+        hit["route"]=(rx,ry,plat) 与 hit["asc"], 供门禁直接使用。
         """
         if hit is None or not hit.get("cands"):
             return
@@ -703,30 +720,79 @@ class FarmLoop:
             if "cx" not in c:
                 c["cx"] = c.get("x", 0.0)
                 c["cy"] = c.get("y", 0.0)
-        rmap = self.route_map
+        rmap, prev = self.route_map, self._dot
+        base_y = self._base_yellow
         try:                       # 路线 x 范围 (给"出图候选"打罚分用)
             _xmin = min(float(p.x0) for p in rmap.platforms) - 8.0
             _xmax = max(float(p.x1) for p in rmap.platforms) + 8.0
         except (ValueError, AttributeError):
             _xmin = _xmax = None
-        from farm.dot_track import pick_candidate
-        _got = pick_candidate(hit["cands"], rmap.to_route, rmap.snap_point,
-                              self._base_yellow, dx, dy, self._dot,
-                              getattr(self, "_dot_excl", None) or {},
-                              time.monotonic(), _xmin, _xmax)
-        if _got is None:
+        best = None
+        best_all = None          # 忽略拉黑时的最优 (全部被拉黑就退回它, 别丢点)
+        best_in = None           # 只含"在整张图 x 范围内"的候选
+        _excl = getattr(self, "_dot_excl", None) or {}
+        _now = time.monotonic()
+        for c in hit["cands"]:
+            rr = rmap.to_route(c["cx"] - dx, c["cy"] - dy)
+            plat = rmap.snap_point(rr[0], rr[1], marker=True)
+            if prev is not None:
+                d = ((c["cx"] - prev[0]) ** 2
+                     + (c["cy"] - prev[1]) ** 2) ** 0.5
+            else:
+                d = 0.0
+            # 底图同位置也是黄 -> 静态块(装饰/蘑菇); 只有"底图处非黄"才是活标记
+            static = False
+            if base_y is not None:
+                ix, iy = int(c["cx"] - dx), int(c["cy"] - dy)
+                if 0 <= iy < base_y.shape[0] and 0 <= ix < base_y.shape[1]:
+                    static = bool(base_y[iy, ix])
+            # 候选落在整张图的 x 范围之外 (小地图边缘的装饰黄块) -> 重罚,
+            # 角色永远不可能站在那里 (实机 x≈273 反复被选中就是它)
+            _offmap = 0
+            if _xmin is not None and not (_xmin - 8 <= rr[0] <= _xmax + 8):
+                _offmap = 2
+            k = (0 if c.get("moving") else 1,
+                 1 if static else 0,
+                 _offmap,
+                 0 if plat is not None else 1, d, -c["area"])
+            if best_all is None or k < best_all[0]:
+                best_all = (k, c, rr, plat)
+            if _offmap == 0 and (best_in is None or k < best_in[0]):
+                best_in = (k, c, rr, plat)
+            # 被 _note_dot_motion 拉黑的候选桶 (静态干扰/不动的点): 3s 内跳过
+            if _excl:
+                b = (round(c["cx"] / 6.0), round(c["cy"] / 6.0))
+                _until = _excl.get(b)
+                if _until is not None and _until > _now:
+                    continue
+            if best is None or k < best[0]:
+                best = (k, c, rr, plat)
+        if best is None:
+            best = best_all          # 全被拉黑 -> 用一个, 总比丢点好
+        # 图外候选 (小地图边缘的装饰黄块, 实测 x≈184/191) 只准在"图内无候选"时用
+        if best_in is not None and best is not None and best[0][2]:
+            best = best_in
+        if best is None:
             return
-        c, rr, _plat = _got
+        _, c, rr, plat = best
         hit["x"], hit["y"] = c["cx"], c["cy"]
         hit["cand"] = c
         hit["route"] = (rr[0], rr[1], self._dot_plat_of(rr[0], rr[1]))
+
     def _dot_plat_of(self, rx, ry):
         """黄点 -> 平台归属 (确定性, 不再用 EMA)。
 
-        ★ Step 2c: 纯几何判定已搬到 farm/dot_track.assign_platform();
-        这里只负责取 route_map、写滞后状态 (_dot_plat/_dot_tier)。
-        规则细节见 dot_track.assign_platform 的文档(①x 容差 ②y 容差 ③打分
-        ④分层 x-in/x-out ⑤同档滞后 <=2px)。
+        2026-10-27 重写. 旧实现: 先对 y 做 EMA 平滑, 再拿"平滑值 +2"去 snap_point,
+        容差只有 snap(10px). 实机表现为**吸附错误**:
+          · 下跳/走台阶那一瞬间 y 跳 10~14px, EMA 只走 35% -> 平滑值滞后 6~9px;
+          · 滞后值再 +2 向下偏 -> 落到平台容差之外 -> snap_point 返回 None ->
+            平台判空 -> `[dot] 黄点(199,49) 不在路线平台上 Δy=0 Δx=0` 明明正对着
+            平台却报离线, 门禁反复暂停 (用户: "本来在P0吸附到其他平台")。
+        新规则 (纯几何, 无状态滞后):
+          ① x 落在平台范围 ±max(3,snap) 内才考虑 (snap=10 -> 允许 10px 偏差);
+          ② |平台y - 黄点y| <= max(10, snap+4) px;
+          ③ 打分 = |dy| + (黄点在平台上方超过3px 时 +4) —— 优先判"脚下那条";
+          ④ 只在"新旧平台分数差 <=2px"时保持旧平台 (防 ±1px 抖动翻平台)。
         """
         rm = self.route_map
         if rm is None:
@@ -736,43 +802,100 @@ class FarmLoop:
             y = float(ry)
         except (TypeError, ValueError):
             return None
-        from farm.dot_track import assign_platform
-        plat, _tier = assign_platform(rm.platforms, getattr(rm, "snap", 10),
-                                      x, y, prev_plat=self._dot_plat,
-                                      prev_tier=getattr(self, "_dot_tier", None))
+        tol = max(10.0, float(getattr(rm, "snap", 10)) + 4.0)
+        # x 方向容差用 route_map.snap (默认 10px), 不能写死 3px:
+        # 实测 黄点(55,69) vs 平台 p1 x[62,119] -> 差 7px, 被 3px 容差判"不在平台上"
+        # -> 连续 12 帧 OFF_ROUTE -> 暂停注入 -> 角色永远走不动(用户报"无法启动挂机")
+        _tol_x = max(3.0, float(getattr(rm, "snap", 10)))
+
+        def _collect(_tx):
+            out = []
+            for p in rm.platforms:
+                if not (float(p.x0) - _tx <= x <= float(p.x1) + _tx):
+                    continue
+                _dy = float(p.y) - y          # >0: 平台在黄点下方
+                if abs(_dy) > tol:
+                    continue
+                # 黄点在平台上方太多(>3px) 说明多半是上面那条, 加点罚分
+                out.append((abs(_dy) + (4.0 if _dy < -3.0 else 0.0), abs(_dy), p))
+            return out
+
+        # ★ 分层 (2026-12-10「一直撞墙」): 先只在"x 真落在平台内(±1px)"里挑, 找不到
+        #   才放宽到 snap。否则 p0[12,104] 与 p2[17,41] 这种 x 重叠、y 只差 12px 的
+        #   台阶, 会被容差把黄点判到"错的上一层" -> 站错平台 -> 重规划 -> 同一条路死循环。
+        cands = _collect(1.0)
+        _tier = "x-in"
+        if not cands:
+            cands = _collect(_tol_x)
+            _tier = "x-out"
+        if not cands:
+            return None
+        cands.sort(key=lambda t: (t[0], t[1]))
+        plat = cands[0][2]
+        lp = self._dot_plat
+        # 滞后只处理"同一档 + 几乎并列(分数差 <=2px)":
+        # 跨档一定按新结果走 (爬梯/下台阶后必须能换平台, 否则永远判不到达)。
+        # **不能按高度差做滞后** —— 地铁图里 6~8px 的真梯子/台阶到处都是。
+        if (lp is not None and plat.id != lp.id
+                and _tier == getattr(self, "_dot_tier", _tier)
+                and float(lp.x0) - 3.0 <= x <= float(lp.x1) + 3.0):
+            _old_sc = None
+            for _sc, _a, _p in cands:
+                if _p.id == lp.id:
+                    _old_sc = _sc
+                    break
+            if _old_sc is not None and _old_sc - cands[0][0] <= 2.0:
+                plat = lp
         self._dot_tier = _tier
-        # 自身维护滞后状态: 有的调用路径只读不写 -> 滞后分支失效会来回翻平台
+        # 自身维护滞后状态: 调用方 (_update_dot) 也会写, 但这里自洽更稳
+        # (有的调用路径只读不写 -> 滞后分支失效 -> 平台来回翻)
         self._dot_plat = plat
         return plat
-    def _motion(self):
-        """懒加载 DotTracker 的 MotionLock (Step 2c-2: 静态干扰拉黑从 loop 抽出)。"""
-        m = getattr(self, "_motion_lock", None)
-        if m is not None:
-            return m
-        from farm.dot_track import MotionLock
-        m = MotionLock()
-        self._motion_lock = m
-        self._dot_excl = m.excl          # 兼容: _pick_dot 仍读 self._dot_excl
-        return m
 
     def _note_dot_motion(self, now):
         """反馈式纠错: 按着方向黄点仍不动 -> 该候选是静态干扰(黄蘑菇), 临时拉黑。
 
-        ★ Step 2c-2: 判定逻辑在 farm/dot_track.MotionLock.tick(), 这里只负责
-        取当前事实(nav 方向/候选/平台/路线x)并把返回的日志打出来。
+        黄点识别在地图含黄蘑菇/黄花时, "最大面积/平台优先"可能锁到静止物上 ->
+        黄点坐标恒不动 -> nav 误判「卡死」反复重按/跳。这里用"我们明明在按方向、
+        黄点却不动"这一事实把该候选桶拉黑 3s (_pick_dot 跳过它), 逼它换下一个候选;
+        真黄点会随角色移动 -> 桶不断变化 -> 不会被拉黑。拉黑到点会自然过期。
         """
-        nav_dir = None
-        if self.nav is not None:
-            try:
-                nav_dir = self.nav.intent().last_dir
-            except Exception:                      # noqa: BLE001
-                nav_dir = None
-        _cands = (self._dot_hit or {}).get("cands") or []
-        _plat = self._dot_plat
-        _rx = self._dot_route[0] if self._dot_route else None
-        _msg = self._motion().tick(now, self._dot, nav_dir, _cands, _plat, _rx)
-        if _msg:
-            print(_msg)
+        # 过期清理
+        for k in [k for k, ex in self._dot_excl.items() if ex <= now]:
+            del self._dot_excl[k]
+        d = self._dot
+        if d is None:
+            return
+        b = (round(d[0] / 6), round(d[1] / 6))
+        lp = self._dot_lock_pos
+        moved = (lp is None
+                 or (d[0] - lp[0]) ** 2 + (d[1] - lp[1]) ** 2 > 9.0)
+        if moved or self._dot_lock_bucket != b:
+            self._dot_lock_pos = d
+            self._dot_lock_bucket = b
+            self._dot_lock_t = now
+            return
+        if (now - self._dot_lock_t >= 1.0 and self.nav is not None
+                and self.nav.last_dir is not None and b not in self._dot_excl):
+            # 还有别的候选可换才拉黑 (否则全黑 -> 反而无点可用)
+            cands = (self._dot_hit or {}).get("cands") or []
+            others = [c for c in cands
+                      if (round(c.get("cx", c.get("x", 0)) / 6),
+                          round(c.get("cy", c.get("y", 0)) / 6)) != b]
+            # 黄点已贴平台 x 边缘 -> 走不动是"到边"正常, 不是静态干扰
+            plat, rx = self._dot_plat, None
+            if self._dot_route:
+                rx = self._dot_route[0]
+            at_edge = (plat is not None and rx is not None
+                       and (abs(rx - plat.x0) <= 15
+                            or abs(rx - plat.x1) <= 15))
+            self._dot_lock_t = now
+            if not others or at_edge:
+                return
+            self._dot_excl[b] = now + 3.0
+            print(f"[dot] 候选({d[0]:.0f},{d[1]:.0f}) 按住"
+                  f"{self.nav.last_dir}仍不动 — 疑似静态干扰(蘑菇), 临时换候选")
+
     def _schedule(self, now: float, first: bool) -> None:
         r = self.rng
         self._deadlines["atk"] = now + (r.uniform(0.8, 1.6) if first else r.uniform(*self.resume_delay))
@@ -781,66 +904,60 @@ class FarmLoop:
             self._deadlines["walk"] = now + r.uniform(*self.walk_every)
         self._deadlines["break"] = now + r.uniform(*self.break_every)
 
-    def _potion(self):
-        """懒加载 PotionUnit (Step 2b: 喝药/保命状态机从 loop 抽出)。"""
-        u = getattr(self, "_potion_unit", None)
-        if u is not None:
-            return u
-        from farm.potion import PotionUnit
-        _feat = getattr(self, "_feat", {}) or {}
-        u = PotionUnit(
-            tap=self.inj.tap,
-            stats=self.stats,
-            rng=self.rng,
-            state_fn=lambda: getattr(self, "st", {}) or {},
-            paused_fn=self.holds.is_paused,
-            active_holders_fn=self.holds.active,
-            clear_stand_fn=self._clear_stand_until,
-            gate_ok_fn=lambda: bool((getattr(self, "st", {}) or {}).get("gate")),
-            potion_alive_fn=self._pot_alive,
-            warmup=getattr(self, "pot_warmup", 0),
-            cd_s=getattr(self, "pot_cd", 1.0),
-            retry_s=getattr(self, "pot_retry", {}),
-            low_hp=float(getattr(self, "hp_low", 0.0) or 0.0),
-            crit_hp=float(getattr(self, "hp_crit", 0.0) or 0.0),
-            enabled_fn=lambda: bool(_feat.get("potion", True)),
-        )
-        # 兼容: 任何残留读取 self._pot_* 的地方继续可用 (同一个 dict)
-        self._pot_cd = u.cd
-        self._pot_rearm = u.rearm
-        self._pot_latched = u.latched
-        self._pot_at = u.at
-        self._pot_reads = u.reads
-        self._pot_last = u.last
-        self._pot_flat = u.flat
-        self._potion_unit = u
-        return u
-
-    def _clear_stand_until(self) -> None:
-        """保命时让导航继续走 (停步打让路)。"""
-        self._stand_until = 0.0
-
     def _try_potion(self, kind: str, value, threshold: float, now: float):
-        """委托 PotionUnit.try_potion (Step 2b)。锁留在 loop: potion 线程与主循环共用。"""
-        unit = self._potion()
+        """-> None=无需喝药/门禁暂停/闩住未解 / True=已按成功 / False=ACK失败"""
+        if value is None:
+            return None
         if self._pot_lock is not None:
             with self._pot_lock:
-                return unit.try_potion(kind, value, threshold, now)
-        return unit.try_potion(kind, value, threshold, now)
+                return self._try_potion_locked(kind, value, threshold, now)
+        return self._try_potion_locked(kind, value, threshold, now)
 
-    def _holds_block_potion(self) -> bool:
-        """委托 PotionUnit.holds_block_potion (Step 2b)。"""
-        return self._potion().holds_block_potion()
-
-    def _potion_while_paused(self, now: float) -> None:
-        """委托 PotionUnit.while_paused (Step 2b)。"""
-        self._potion().while_paused(now)
-
-    def _survive_tick(self, now: float) -> bool:
-        """委托 PotionUnit.survive_tick (Step 2b); 镜像 hold_until 供攻击线程读取。"""
-        unit = self._potion()
-        ok = unit.survive_tick(now)
-        self._survive_hold_until = unit.hold_until
+    def _try_potion_locked(self, kind: str, value, threshold: float, now: float):
+        if value is None:
+            return None
+        # ① warmup: 前 N 次有效读数不喝 (首帧未渲染会读成 0% -> 一进游戏就空喝)
+        n_read = self._pot_reads.get(kind, 0) + 1
+        self._pot_reads[kind] = n_read
+        if self.pot_warmup > 0 and n_read <= self.pot_warmup:
+            return None
+        # ② rearm: 回到安全线以上 -> 解闩, 本轮算完成
+        _rearm = self._pot_rearm.get(kind) or (threshold + 0.05)
+        if value >= min(1.0, _rearm) and self._pot_latched.get(kind):
+            self._pot_latched[kind] = False
+        # ③ latch: 刚喝过, 等它生效; 只有超过 retry 时间还没回升才强制再喝一瓶
+        if self._pot_latched.get(kind):
+            if now - self._pot_at.get(kind, 0.0) < self.pot_retry.get(kind, 2.0):
+                return None
+            self._pot_latched[kind] = False
+            print(f"[pot] {kind.upper()} 喝过 {self.pot_retry.get(kind, 2.0):.1f}s 仍低于 "
+                  f"{threshold:.2f} (当前 {value:.3f}) -> 允许再喝一瓶")
+        if not 0.0 <= value < threshold or now < self._pot_cd[kind]:
+            return None
+        if self.holds.is_paused() or not (self.st or {}).get("gate"):
+            return None      # 门禁/暂停来源活跃: 不乱按键 (也不计 ACK 失败)
+        key = f"{kind}_pot"
+        ok = self.inj.tap(key, self.rng.uniform(70, 110))
+        if ok:
+            self._pot_cd[kind] = now + self.pot_cd
+            self._pot_latched[kind] = True       # 上闩: 等回升/等 retry 才允许再喝
+            self._pot_at[kind] = now
+            self.stats[f"{kind}_pot"] += 1
+            print(f"[pot] {kind.upper()} {value:.3f} < {threshold} -> {key}")
+            # 连按却没回升 -> 多半是键位/药水不对 (实测: 按了 71 次 HP 从 0.53 掉到 0.08,
+            # 角色被怪连续打退 -> 走不到起跳点/跳不上去, 看起来"呆傻"). 每 5 次提示一遍。
+            _last = self._pot_last.get(kind)
+            if _last is not None and value <= _last + 1e-6:
+                self._pot_flat[kind] = self._pot_flat.get(kind, 0) + 1
+            else:
+                self._pot_flat[kind] = 0
+            self._pot_last[kind] = value
+            if self._pot_flat.get(kind, 0) and self._pot_flat[kind] % 5 == 0:
+                print(f"[pot] {kind.upper()} 连按 {self._pot_flat[kind]} 次都没见回升 "
+                      f"(还在 {value:.3f}) — 检查 keybinds.yaml 的 {key} / 背包里有没有药")
+                # 无效按药先停 15s: 实测 84 次按药把主循环拖到 0.6-0.77s/圈,
+                # 血照掉 (键位/背包问题), 行走/起跳的重试全被拖慢 -> 看起来"更呆"
+                self._pot_cd[kind] = now + 15.0
         return ok
 
     def _ack_fail_step(self) -> int:
@@ -858,85 +975,126 @@ class FarmLoop:
             return 0
         return int(getattr(self, "_ack_fail", 0) or 0) + 1
 
-    # ------------------------------------------------------------ 仲裁探针
-    def _arb_probe(self, now: float) -> None:
-        """Step 3 前置: 用 decide() 算一次"本帧该怎么裁决", **只打日志不执行**。
+    def _holds_block_potion(self) -> bool:
+        """门禁来源里只有"路线/采集(gate)"时, 保命按键(喝药)仍然允许。
 
-        用来在接线前验证决策表与现有行为一致(尤其 attack_hold / hold_but_no_target
-        这两行——历史上 missing/acquiring 死区就出在这里)。
+        用户暂停 / 掉线 / 安全守卫这类才是真该禁按键的来源。
         """
         try:
-            if getattr(self, "_arb_cfg_read", False) is False:
-                _rt = ((getattr(self, "cfg", {}) or {}).get("route") or {})
-                self._arbiter_trace = bool(_rt.get("arbiter_trace", True))
-                self._arb_cfg_read = True
-            if not getattr(self, "_arbiter_trace", False):
-                return
-            if getattr(self, "nav", None) is None:
-                return
-            from core.action import decide
-            from combat.intent import CombatIntent
-            nav_i = self.nav.intent()
-            _snap = {}
-            try:
-                _snap = self.combat.target_snapshot() or {}
-            except Exception:                       # noqa: BLE001
-                _snap = {}
-            _settle = float(getattr(self, "_face_settle_until", 0.0) or 0.0)
-            combat_i = CombatIntent(
-                target_status=str(_snap.get("status") or "searching"),
-                has_target=_snap.get("target") is not None,
-                can_attack=bool(_snap.get("actionable")),
-                wants_hold=bool(now < float(getattr(self, "_stand_until", 0.0) or 0.0)),
-                hold_reason="stand_and_attack",
-                face_ready=not (now < _settle),
-                suppress_attack=bool(now < float(getattr(self, "_survive_hold_until", 0.0) or 0.0)),
-                turn_guard_active=bool(self._turn_guard_active(now)),
-            )
-            d = decide(nav_i, combat_i, paused=bool(self.holds.is_paused()))
-            key = (d.move_owner, d.allow_move, d.allow_turn, d.allow_attack,
-                   d.guard_direction, d.why)
-            if key != getattr(self, "_arb_prev", None):
-                self._arb_prev = key
-                print(f"[arbiter] move={d.move_owner} move_ok={int(d.allow_move)} "
-                      f"turn={int(d.allow_turn)} atk={int(d.allow_attack)} "
-                      f"guard={int(d.guard_direction)} why={d.why}")
-        except Exception:                           # noqa: BLE001
-            pass
+            for h in self.holds.active():
+                if h not in ("gate",):
+                    return True
+        except Exception:                          # noqa: BLE001
+            return True
+        return False
 
-    def _guard(self):
-        """懒加载 InputGuard (Step 2a: 注入层自救从 loop 抽出)。"""
-        g = getattr(self, "_input_guard", None)
-        if g is not None:
-            return g
-        from farm.input_guard import InputGuard
-        g = InputGuard(
-            inj=getattr(self, "inj", None),
-            stats=self.stats,
-            mobs_fn=(lambda: self.combat.mobs_snapshot()) if getattr(self, "combat", None) else None,
-            cfg_fn=lambda: getattr(self, "cfg", {}) or {},
-        )
-        self._input_guard = g
-        return g
+    def _potion_while_paused(self, now: float) -> None:
+        """★ 门禁/暂停期间只做一件事: 血低就喝药 (不吃药就不打怪、不移动)。
+
+        实测 2026-12-10 死亡: OFF_ROUTE 门禁 -> 主循环 `continue` 跳过喝药 ->
+        HP 0.85 -> 0, 角色站桩被打死。保命动作必须绕过门禁。
+        """
+        if not self._feat.get("potion", True) or self._holds_block_potion():
+            return
+        hp = (self.st or {}).get("hp")
+        if hp is None:
+            return
+        thr = max(float(self.hp_t), float(getattr(self, "hp_low", 0.0) or 0.0))
+        if hp >= thr:
+            return
+        if now < float(getattr(self, "_emerg_cd", 0.0) or 0.0):
+            return
+        try:
+            ok = self.inj.tap("hp_pot", 90)
+        except Exception as e:                     # noqa: BLE001
+            print(f"[pot] 门禁保命喝药失败: {e!r}")
+            return
+        self._emerg_cd = now + 0.8
+        if ok:
+            self.stats["hp_pot"] = int(self.stats.get("hp_pot", 0) or 0) + 1
+            self._pot_at["hp"] = now
+            print(f"[pot] HP {hp:.3f} < {thr:.2f} (门禁中保命) -> hp_pot")
+
+    def _survive_tick(self, now: float) -> bool:
+        """★ 低血保命: 停输出 + 强制喝药 + 让导航把人带走 (不死磕)。
+
+        HP < safety.crit_hp 时把保命窗口拉长 (不给攻击线程抢后摇的机会)。
+        返回 True = 本拍处于保命状态。
+        """
+        hp = (self.st or {}).get("hp")
+        low = float(getattr(self, "hp_low", 0.32) or 0.0)
+        crit = float(getattr(self, "hp_crit", 0.18) or 0.0)
+        if low <= 0.0 or hp is None or hp >= low:
+            self._survive_hold_until = 0.0
+            return False
+        self._survive_hold_until = now + (1.0 if hp < crit else 0.5)
+        self._stand_until = 0.0        # 停步打让路: 让导航继续走(撤离)
+        # 保命不看冷却/节流: 直接解锁药, 交给正常喝药分支去按
+        self._pot_cd["hp"] = 0.0
+        self._pot_latched["hp"] = False
+        if now - float(getattr(self, "_surv_log_t", 0.0) or 0.0) > 2.0:
+            self._surv_log_t = now
+            _lvl = "危" if hp < crit else "低"
+            print(f"[survive] HP {hp:.3f} {_lvl} (< {low:.2f}) -> 停输出+强喝药, "
+                  f"保命窗口 {self._survive_hold_until - now:.1f}s")
+        return True
 
     def _ack_heal(self, where: str = "") -> bool:
-        """★ 委托 InputGuard.heal() (Step 2a: 注入层自救已抽出)。
+        """连续 ACK 失败 -> **不停机**, 就地自救 (用户要求"一直挂机")。
 
-        这里只负责 watchdog 自己的计数复位; 硬释放/resync/冷却都在 InputGuard 里。
+        实测 2026-12-10: 停机 = 死因。程序一停就不再发键, 角色站在怪堆里被打死。
+        所以这里: 硬释放(避免卡键) -> injector.resync(序号归零) -> 3s 冷却 -> 计数清零。
+        冷却期内失败不再叠加, 主循环继续走路线/打怪, 盒子恢复后自动接上。
         """
-        ok = self._guard().heal(int(getattr(self, "_ack_fail", 0) or 0), where)
-        if ok:
-            self._ack_fail = 0
+        inj = getattr(self, "inj", None)
+        now = time.monotonic()
+        if now < float(getattr(self, "_ack_heal_until", 0.0) or 0.0):
+            return False                           # 冷却中: 等盒子恢复
+        self.stats["ack_heal"] = int(self.stats.get("ack_heal", 0) or 0) + 1
+        print(f"[farm] 连续 {self._ack_fail} 次 ACK 失败({where}) -> 自救: "
+              f"释放+resync, 不停机 (第 {self.stats['ack_heal']} 次)")
+        if inj is not None:
             try:
-                inj = getattr(self, "inj", None)
-                self._ack_resync_seen = int(getattr(inj, "resync_serial", 0) or 0)
-            except Exception:                      # noqa: BLE001
-                pass
-        return ok
+                inj.hard_release_all()
+            except Exception as e:                 # noqa: BLE001
+                print(f"[farm] 自救: 硬释放失败 {e!r}")
+            try:
+                inj.resync(f"ack-fail x{self._ack_fail}")
+            except Exception as e:                 # noqa: BLE001
+                print(f"[farm] 自救: resync 失败 {e!r}")
+        self._ack_fail = 0
+        try:
+            self._ack_resync_seen = int(getattr(inj, "resync_serial", 0) or 0)
+        except Exception:                          # noqa: BLE001
+            pass
+        self._ack_heal_until = now + 3.0
+        return True
 
     def _stop_safety(self, why: str = "") -> None:
-        """★ 委托 InputGuard.stop_safety() (Step 2a: 停机止损已抽出)。"""
-        self._guard().stop_safety(why)
+        """★ 停机止损: 程序一停就不再发键, 角色会站在原地被打死 (2026-12-10 实测)。
+
+        停之前只做两件事: ①硬释放所有键/鼠标键 ②攻击框里还有怪就补一瓶 HP 药。
+        **不回城** —— 用户要求一直挂机, 停机不等于要撤离这张图。
+        """
+        inj = getattr(self, "inj", None)
+        if inj is None:
+            return
+        try:
+            out = inj.hard_release_all()
+            print(f"[safety] 停机止损({why}): 硬释放 {out}")
+        except Exception as e:                     # noqa: BLE001
+            print(f"[safety] 停机止损({why}): 硬释放失败 {e!r}")
+        try:
+            mobs, _all = self.combat.mobs_snapshot()
+        except Exception:                          # noqa: BLE001
+            mobs = ()
+        _s = ((getattr(self, "cfg", {}) or {}).get("safety") or {})
+        try:
+            if mobs and bool(_s.get("potion_on_stop", True)):
+                inj.tap("hp_pot", 90)
+                print(f"[safety] 停机止损({why}): 框内还有 {len(mobs)} 只怪 -> 补一瓶 HP 药")
+        except Exception as e:                     # noqa: BLE001
+            print(f"[safety] 停机止损({why}): 应急按键失败 {e!r}")
 
     def _status(self, now: float) -> None:
         if now - self._t_status < 10.0:
@@ -966,8 +1124,7 @@ class FarmLoop:
                     if _d is not None else
                     (" dot=-" if self._dot_hit is None else " dot?"))
         if self.nav is not None:
-            _ni = self.nav.intent()
-            dsuf += f" nav={_ni.state}/{_ni.phase or '-'}"
+            dsuf += f" nav={self.nav.state}/{self.nav.phase or '-'}"
         _mob_n = len(self.combat.mobs_snapshot()[1])
         # [perf] CPU/内存/实际扫描频率 (卡顿排查: 用户只要看这一行)
         _cpu = ""
@@ -1263,7 +1420,7 @@ class FarmLoop:
                         # 落地确认/超时由 nav 收口 (超时后 _air 清除照常计数)
                         plat, rx, ry, asc = (self._dot_plat, self._dot_rx,
                                              self._dot_ry, self._dot_asc)
-                        transit = ((self.nav is not None and self.nav.intent().mid_air)
+                        transit = ((self.nav is not None and self.nav.mid_air)
                                    or now < self._chase_until)
                         if self.route_debug and now - self._t_dbg >= 0.5:
                             self._t_dbg = now
@@ -1401,8 +1558,6 @@ class FarmLoop:
 
             # ---- 低血保命 (先于攻击/停步打) ----
             self._survive_tick(now)
-            # ---- 仲裁探针 (Step3 前置: 只记录 decide() 结论, 不改执行) ----
-            self._arb_probe(now)
 
             # ---- 喝药优先 ----
             pot = None
@@ -1479,9 +1634,9 @@ class FarmLoop:
                     print(f"[travel] 无怪赶路 -> {_tk}")
 
             # 不在"过渡前清怪"场景 -> 清等待计时 (下次过渡重新计时)
-            if self.nav is None or not self.nav.intent().clear_before_action:
+            if self.nav is None or not self.nav.clear_before_action:
                 self._clear_t0 = 0.0
-                self._hold().reset_clear()
+                self._clear_gave_up = False
             # ---- 战斗优先 (对齐麦嘟嘟 handle_combat_priority) ----            # 近身怪先打完再走: 否则"边走边打"被贴身追砍 -> 掉血、打断过渡动作。
             # 只压制导航, 不压制攻击 (攻击线程照常出手)。
             # 战斗优先（1+2+3）：活怪没清掉就一直占住寻路（原来只压 0.25s）
@@ -1489,7 +1644,7 @@ class FarmLoop:
                 if (self.close_threat_px > 0 and self.nav is not None
                         and self._feat.get("attack", True)
                         and not self._nav_no_attack()
-                        and not self.nav.intent().clear_before_action):
+                        and not self.nav.clear_before_action):
                     _td = self.combat.target_delta(self._frame)
                     if _td is not None and abs(_td[0]) <= self.close_threat_px:
                         self._fight_until = max(self._fight_until, now + 0.25)
@@ -1498,8 +1653,8 @@ class FarmLoop:
             if self.nav is not None:
                 # 2026-10-24 P1-7: 告诉导航这次没跑是不是真暂停 —— 门禁暂停才顺延
                 # 计时; 单纯慢循环(>1.2s/tick)不许清超时与卡死窗口
-                self.nav.set_paused_hint(bool(self.holds.is_paused()
-                                             or not (self.st or {}).get("gate")))
+                self.nav.paused_hint = bool(self.holds.is_paused()
+                                            or not (self.st or {}).get("gate"))
             if (self.patrol_on and self._feat.get("walk", True) and not _sf
                     and now >= self._fight_until
                     and not self.combat.owns_movement
@@ -1516,7 +1671,7 @@ class FarmLoop:
                     and (self._nav_climbing() or self._nav_can_move(now))
                     and not (self._feat.get("attack", True)
                              and self.monster_clear
-                             and self.nav.intent().clear_before_action
+                             and self.nav.clear_before_action
                              and self.combat.mob_near(self._frame)
                              and self._clear_wait_ok(now))):
                 if getattr(self.nav, "degraded_until", 0.0) > now:
@@ -1529,7 +1684,7 @@ class FarmLoop:
                         _hold = max(float(self._stand_until or 0.0),
                                     (now + 0.25) if self.combat.owns_movement else 0.0)
                         if _hold > getattr(self.nav, "combat_hold_until", 0.0):
-                            self.nav.set_combat_hold(_hold)
+                            self.nav.combat_hold_until = _hold
                     except Exception:  # noqa: BLE001
                         pass
                     try:
@@ -1542,19 +1697,16 @@ class FarmLoop:
                         self._nav_err_n = getattr(self, "_nav_err_n", 0) + 1
                         if self._nav_err_n <= 3 or self._nav_err_n % 200 == 0:
                             print(f"[nav] 异常(第{self._nav_err_n}次, 已跳过): {e!r}")
-                            if self._nav_err_n <= 3:
-                                import traceback as _tb
-                                print(_tb.format_exc())
                     self._sec["nav"] += time.monotonic() - _t_sec
                 # ok 可能是 None (WAIT/过渡动作里): 只要不是明确 False 就同步朝向
-                _ni = self.nav.intent()
-                if ok is not False and _ni.last_dir:
+                if ok is not False and self.nav.last_dir:
                     _prev_dir = self._get_facing()
-                    self._set_facing(_ni.last_dir)
+                    self._set_facing(self.nav.last_dir)
                     # 导航真的改了朝向（下跳/走边缘/过渡动作）-> 未完成的攻击中间态作废，
                     # 否则朝向账本与实际朝向脱节，下一次出刀就不再转身
-                    if (_ni.last_dir != _prev_dir
-                            and (_ni.ground_edge or _ni.in_transition)):
+                    if (self.nav.last_dir != _prev_dir
+                            and (getattr(self.nav, "ground_edge_move", False)
+                                 or getattr(self.nav, "in_transition", False))):
                         self._face_settle_until = 0.0
                         self._stand_until = 0.0
                         self._hold_t = 0.0
@@ -1612,17 +1764,94 @@ class FarmLoop:
             return self._update_dot_locked(frame, hit)
 
     def _update_dot_locked(self, frame, hit):
-        """Step 1c: 逻辑在 farm/dot_track.update_dot_locked。"""
-        from farm.dot_track import update_dot_locked
-        return update_dot_locked(self, frame, hit)
+        """黄点 -> 路线坐标/平台 (M6c 核心)。主循环与导航的走步紧循环共用。
+
+        为什么要抽出来: 对齐 Mdd 的 _walk_to_x —— 他们 30ms 走一小步、**每步重新读
+        小地图黄点**; 我们原来是"走一段 -> 等下一圈主循环(0.6s) -> 再走一步", 过冲了
+        也要等半秒才知道 -> 过冲->回头->又过冲 = 用户说的"走路呆傻"。
+        返回 (路线坐标 or None, 平台 or None); 中间量存 self._dot_hit/_dot_rx/_dot_ry/
+        _dot_asc/_dot_route/_dot_plat 供日志与导航使用。
+        """
+        self._dot_n += 1
+        _now = time.monotonic()
+        if self._dot_t0 <= 0.0:
+            self._dot_t0 = _now
+        elif _now - self._dot_t0 >= 1.0:
+            self.dot_hz = self._dot_n / (_now - self._dot_t0)
+            self._dot_n = 0
+            self._dot_t0 = _now
+        pos, ok2 = self.ppoint.feed(hit)
+        # --- 抗丢失 / 抗跳变 (2026-10-27) ---
+        _now = time.monotonic()
+        if ok2 and pos is not None:
+            _hp = self._dot_hold
+            _far = (_hp is not None
+                    and (_now - self._dot_last_ok_t) <= _DOT_JUMP_GRACE_S
+                    and ((pos[0] - _hp[0]) ** 2
+                         + (pos[1] - _hp[1]) ** 2) ** 0.5 > _DOT_JUMP_PX)
+            if _far:
+                self._dot_jump_n += 1
+                if self._dot_jump_n < _DOT_JUMP_N:
+                    pos = _hp            # 当噪声: 沿用上次位置
+                else:
+                    self._dot_jump_n = 0
+                    self._dot_hold = pos
+                    self._dot_last_ok_t = _now
+            else:
+                self._dot_jump_n = 0
+                self._dot_hold = pos
+                self._dot_last_ok_t = _now
+        elif self._dot_hold is not None:
+            # 本帧没认出 (被挡住/门禁暂停): 短时间内沿用上次位置, 别报丢
+            if (_now - self._dot_last_ok_t) <= _DOT_HOLD_S:
+                pos, ok2 = self._dot_hold, True
+            else:
+                self._dot_jump_n = 0
+        self._dot = pos if ok2 else None
+        self._dot_hit = hit
+        self._dot_rx = self._dot_ry = None
+        self._dot_asc, self._dot_plat, self._dot_route = -1.0, None, None
+        if self.route_map is None or self.patrol_on or self._dot is None:
+            return self._dot_route, self._dot_plat   # 非路线模式: 不换算路线坐标
+        # 路线模式: 没有内嵌坐标 -> 底图对齐(asc)换算; 对齐失败不可信 -> None
+        rr = hit.get("route") if hit else None
+        if rr is None:
+            from vision.marker import align_base
+            dx, dy, asc = align_base(hit.get("crop") if hit else None,
+                                     self.route_base)
+            self._dot_asc = asc
+            if asc >= 0.6:
+                rx = self._dot[0] - dx
+                ry = self._dot[1] - dy
+                rx, ry = self.route_map.to_route(rx, ry)
+                rr = (rx, ry, self._dot_plat_of(rx, ry))
+        else:
+            self._dot_asc = hit.get("asc", -1.0) if hit else -1.0
+        if rr is not None and self._dot_asc >= 0.6:
+            rx, ry, plat = rr
+            self._dot_rx, self._dot_ry = rx, ry
+            # 原样位置: 离平台不清空 (nav 落地等待要用)
+            self._dot_route = (rx, ry)
+            self._dot_plat = plat
+        return self._dot_route, self._dot_plat
+
     def _fresh_route_dot(self):
-        """Step 1c: 逻辑在 farm/dot_track.fresh_route_dot。"""
-        from farm.dot_track import fresh_route_dot
-        return fresh_route_dot(self)
+        """导航走步紧循环专用: 现读一帧 -> 黄点 -> 路线坐标/平台 (Mdd 同款每步重读)。
+        拿不到新帧/锚点 -> 返回上次结果 (导航交回主循环等待)。"""
+        with self._dot_lock:
+            return self._fresh_route_dot_locked()
+
     def _fresh_route_dot_locked(self):
-        """Step 1c: 逻辑在 farm/dot_track.fresh_route_dot_locked。"""
-        from farm.dot_track import fresh_route_dot_locked
-        return fresh_route_dot_locked(self)
+        try:
+            frame, _, _ = self.cap.latest()
+            if frame is None or self.dec.box is None:
+                return self._dot_route, self._dot_plat
+            hit = self.ppoint.locate(frame, self.dec)
+            self._pick_dot(hit)
+            return self._update_dot(frame, hit)
+        except Exception:  # noqa: BLE001
+            return self._dot_route, self._dot_plat
+
     def _dot_loop(self):
         """黄点独立刷新: 30Hz 读最新帧 -> 定位 -> 路线坐标/平台。
 
@@ -1677,99 +1906,119 @@ class FarmLoop:
         """
         now = time.monotonic()
         try:
-            from core.action import guard_direction as _gd
-            return _gd(paused=bool(self.holds.is_paused()),
-                       turn_guard_active=bool(self._turn_guard_active(now)),
-                       wants_hold=bool(now < float(getattr(self, "_stand_until", 0.0) or 0.0)))
+            if self._turn_guard_active(now):
+                return True
+            if now < float(getattr(self, "_stand_until", 0.0) or 0.0):
+                return True
         except Exception:                              # noqa: BLE001
             return True
+        return False
 
     def _nav_can_move(self, now: float = None):
         """路线优先: 战斗目标状态不冻结导航；跨平台动作仍由导航接管。
 
-        ★ Step 3b: 这份"移动权归谁"的判定已收进 core.action.decide(),
-        这里只负责把两侧事实组装成 CombatIntent 并把结论读出来。
-        行顺序与历史实现逐条等价:
-          梯上/真空中/出边缘 -> 放行 ; 刚转身/停步打 -> 冻结 ;
-          路线优先或战斗不管移动 -> 放行 ; 地面边缘 -> 放行 ; 否则冻结。
+        例外: 停步打 (_stand_until, mob.stand_and_attack) 期间不许导航抢方向键 ——
+        否则边走边打会把怪走出攻击框, 目标丢失后看起来像"打一半放弃"。
         """
-        from core.action import decide
-        from combat.intent import CombatIntent
         now = time.monotonic() if now is None else now
         nav = getattr(self, "nav", None)
-        if nav is None:
+        state = str(getattr(nav, "state", "")).upper()
+        # ★ 跨平台步 (爬梯/起跳/下跳) 必须**先于**停步打放行:
+        #   否则"停步打"把导航整个冻住 -> 到了下跳点却不下跳 -> 黄点 3s 未移动
+        #   触发重定位 -> 在怪堆里干等挨打 (战斗侧仍由 drop_critical 抑制出刀)
+        if state == "LADDER":
             return True
-        nav_i = nav.intent()
-        combat_i = CombatIntent(
-            wants_hold=bool(now < float(getattr(self, "_stand_until", 0.0) or 0.0)),
-            hold_reason="stand_and_attack",
-            turn_guard_active=bool(self._turn_guard_active(now)),
-            face_ready=not (now < float(getattr(self, "_face_settle_until", 0.0) or 0.0)),
-            owns_movement=bool(getattr(self.combat, "owns_movement", False)),
-            route_first_attack=bool(getattr(self.combat, "route_first_attack", True)),
-        )
-        d = decide(nav_i, combat_i, paused=False,
-                   turn_guard_active=combat_i.turn_guard_active,
-                   owns_movement=combat_i.owns_movement,
-                   route_first_attack=combat_i.route_first_attack)
-        self._last_move_decision = d
-        return bool(d.allow_move)
-    def _recon(self):
-        """懒加载 ReconnectDetector (Step 2d-1: 三层检测从 loop 抽出)。"""
-        d = getattr(self, "_recon_det", None)
-        if d is not None:
-            return d
-        from farm.reconnect import ReconnectDetector
-        d = ReconnectDetector(
-            freeze_s=float(getattr(self, "_recon_freeze_s", 8.0) or 0.0),
-            gap_s=float(getattr(self, "_recon_gap", 2.0) or 0.0),
-            hp_back=float(getattr(self, "_rl_hp_back", 0.0) or 0.0),
-        )
-        self._recon_det = d
-        return d
+        if getattr(nav, "airborne", False) or getattr(nav, "drop_critical", False):
+            return True
+        if self._turn_guard_active(now):
+            return False
+        if now < self._stand_until:
+            return False
+        if (self.combat.route_first_attack
+                or not self.combat.owns_movement):
+            return True
+        if getattr(nav, "ground_edge_move", False):
+            return True
+        return False
 
+    # ---- 掉线自动检测 + 自动登录 ----
     def _tick_disconnect(self, frame, now: float):
         """三层检测 + (可选)自动登录。挂机中零负担, 掉线时自动恢复。
 
-        ★ Step 2d-1: 检测逻辑在 farm/reconnect.ReconnectDetector; 这里只做处置:
-        "at_login" -> 起登录流程; "disconnect" -> 暂停注入 + 按回车 + 等确认。
-        登录流程本身 (_login_advance / _conn_btn_here) 仍在 FarmLoop。
+        检测:
+          层1 (0ms):    HP/MP/EXP 连续 freeze_s 秒纹丝不动 -> 疑似 (这三个数本来在读)
+          层2 (74ms, 限流): 疑似了才做一次对话框模板匹配
+          层3: 确认 -> **暂停注入** (不再停机, 门禁+HP有效性会自己把恢复管住)
+        自动登录 (reconnect.auto_login): **不打字** —— 账号/密码交给游戏内「自动登录」记住。
+          确定 -> 点【连接】 -> 等 pwd_delay_s -> 大区/频道/角色 (点击坐标优先, 否则键盘)
+               -> 等游戏回来 (HP 条重新有效) -> **自动恢复挂机**
+          回不来 -> 超时后交还给人 (录制模式下顺手存帧, 供校准 大区/频道/角色 步骤)
+        record_login: 流程期间每 0.5s 存一帧到 frames/login_steps/ (校准用)
         """
         if not getattr(self, "_recon_on", False) or self.discdet is None:
             return None
         # ---- 已在登录流程中 -> 推进步骤 (录制模式顺手存帧) ----
         if self._recon_stage is not None:
             return self._login_advance(frame, now)
-        _sig = self._recon().tick(
-            now, self.st.get("hp"), self.st.get("mp"), self.st.get("exp"),
-            at_login_fn=(self._conn_btn_here if (
-                self._rl_on and self._rl_conn_tpl is not None and self._rl_at_login
-            ) else None),
-            disc_hit_fn=lambda: self._disc_cached_hit(frame),
-            at_login_probe=bool(self._rl_on and self._rl_conn_tpl is not None
-                                and self._rl_at_login),
-        )
-        if _sig.message:
-            print(_sig.message)
-        if _sig.kind == "at_login":
-            self.holds.pause("disconnect")
-            self.st["state"] = "DISCONNECT"
-            self._recon_stage = "click_connect"
-            self._recon_until = now
-            self._conn_tries = 0
-            self._conn_deadline = now + 12.0
-            self._ok_cnt = 0
+        # ---- 层 0: 人**已经在登录界面** -> 直接走登录流程 (不等掉线对话框) ----
+        # 场景: 挂机是"人已经掉线/已退回登录界面"之后才启动的, 或流程被打断 ->
+        #       没有对话框可等, 光靠层1/层2 永远触发不了 (实测踩过)。
+        # 判据很硬: 【连接】按钮模板可见 + HP 读不到 (不在游戏里) + 连续 3 次。
+        #   有冷却(20s) -> 登录失败也不会疯狂乱点。
+        if (self._rl_on and self._rl_conn_tpl is not None
+                and self._rl_at_login and now >= getattr(self, "_login_auto_next", 0.0)):
+            _hp0 = self.st.get("hp")
+            if ((_hp0 is None or _hp0 <= self._rl_hp_back)
+                    and self._conn_btn_here(frame)):
+                self._login_auto_cnt = getattr(self, "_login_auto_cnt", 0) + 1
+                if self._login_auto_cnt >= 3:
+                    self._login_auto_cnt = 0
+                    self._login_auto_next = now + 20.0
+                    print("[reconnect] 发现【连接】按钮 (人已在登录界面, 没有掉线对话框) "
+                          "-> 直接开始登录流程")
+                    self.holds.pause("disconnect")
+                    self.st["state"] = "DISCONNECT"
+                    self._recon_stage = "click_connect"
+                    self._recon_until = now
+                    self._conn_tries = 0
+                    self._conn_deadline = now + 12.0
+                    self._ok_cnt = 0
+                    return None
+            else:
+                self._login_auto_cnt = 0
+        # ---- 层 1: 零成本信号 ----
+        _s = self.st
+        _cur = (_s.get("hp"), _s.get("mp"), _s.get("exp"))
+        if self._recon_last is None or any(
+                abs((a or 0.0) - (b or 0.0)) > 0.0005
+                for a, b in zip(_cur, self._recon_last)):
+            self._recon_last, self._recon_t = _cur, now
             return None
-        if _sig.kind == "disconnect":
-            self.holds.pause("disconnect")
-            self.st["state"] = "DISCONNECT"
-            self.inj.press_enter()
-            self._recon_stage = "verify_confirm"
-            self._recon_until = now + 1.2
-            self._conn_tries = 0
-            self._ok_cnt = 0
+        if now - self._recon_t < self._recon_freeze_s:
+            return None                       # 还没冻够 -> 正常游戏
+        # ---- 层 2: 疑似了, 限流做模板确认 ----
+        if now < self._recon_next:
             return None
+        self._recon_next = now + self._recon_gap
+        hit = self._disc_cached_hit(frame)
+        if hit is None:
+            if not self._recon_warned:
+                self._recon_warned = True
+                print(f"[reconnect] HP/MP/EXP 已 {now - self._recon_t:.0f}s 没动, "
+                      f"但没认出掉线对话框 (可能是真没掉线)")
+            return None
+        # ---- 层 3: 确认掉线 ----
+        print(f"[reconnect] 确认掉线! 对话框 @({hit['x']},{hit['y']}) "
+              f"conf={hit['conf']:.2f} -> 暂停注入 + 按回车【确定】")
+        self.holds.pause("disconnect")
+        self.st["state"] = "DISCONNECT"
+        self.inj.press_enter()
+        self._recon_stage = "verify_confirm"
+        self._recon_until = now + 1.2
+        self._conn_tries = 0
+        self._ok_cnt = 0
         return None
+
     def _grab_frame(self):
         """取一帧最新画面 (闭环点击用; 采集线程在跑, 不阻塞)"""
         try:
@@ -1798,6 +2047,18 @@ class FarmLoop:
                 return f
             time.sleep(0.03)
         return None
+
+    def _slow_slam(self) -> None:
+        """慢速多次撞左上角, 把光标钉在 (0,0) —— 绝对定位的原点。
+
+        ⚠ **必须慢发**: 快速连发 (20ms 间隔 ×4) 会被盒子丢掉 -> 光标停在原地
+        (实测停在 (960,12), 于是后面所有开环定位全歪)。实测 8~10 次、间隔 150ms
+        才稳 (撞完光标正好在 (0,0), 之后一次相对移动就是 1:1)。
+        """
+        for _ in range(8):
+            self.inj.move_rel(-9999, -9999)
+            time.sleep(0.15)
+        time.sleep(0.15)
 
     def _click_precise(self, x: float, y: float) -> bool:
         """闭环点击: **慢速撞角定原点** -> 一次相对移动 (实测 1:1) -> 从画面核对光标
@@ -1849,29 +2110,298 @@ class FarmLoop:
         except Exception:  # noqa: BLE001
             return False
 
-    def _click_verified(self, x: float, y: float, label: str = ""):
-        """Step 2d-2b: 逻辑在 farm/login_flow.click_verified。"""
-        from farm.login_flow import click_verified
-        return click_verified(self, x, y, label)
+    def _click_verified(self, x: float, y: float, label: str = "") -> bool:
+        """点一下; **画面没变**就换几个小偏移再点 (擦边补救)。
+
+        为什么需要: 开环定位有 ~±33px 误差, 而「到选择的世界去」这类按钮只有
+        185x24 —— 差 20px 就擦边点空 (实测踩过: 停在按钮下沿外 22px)。
+        判据用"整屏变化像素数" (登录/选区界面本来就该有反应)。
+        """
+        _a = self._grab_frame_fresh()
+        self._click_precise(x, y)
+        time.sleep(self._rl_click_settle)
+        _b = self._grab_frame_fresh()
+        # 没有可比较的前后帧时不能证明"点空了"; 再按偏移盲点只会在采集异常时连点。
+        # 精确点击已经连点两次用于激活窗口, 这里直接放行。
+        if _a is None or _b is None:
+            return True
+        if _changed(_a, _b):
+            return True
+        for _dx, _dy in ((0, -22), (0, 22), (-24, 0), (24, 0), (0, -40), (0, 40)):
+            print(f"[reconnect] {label}点完画面没变 -> 偏移({_dx:+d},{_dy:+d})再点")
+            self._click_precise(x + _dx, y + _dy)
+            time.sleep(self._rl_click_settle)
+            _c = self._grab_frame_fresh()
+            if _changed(_b, _c):
+                return True
+            _b = _c
+        print(f"[reconnect] {label}试了多个偏移画面都没变 -> 放弃这一步")
+        return False
+
     def _conn_btn_here(self, frame) -> bool:
-        """登录界面的【连接】按钮是否仍在 (Step 2d-2a: 判定在 farm/reconnect)。"""
-        from farm.reconnect import conn_btn_here
-        return conn_btn_here(frame, self._rl_conn_tpl,
-                             float(getattr(self, "_rl_conn_thr", 0.8) or 0.8))
+        """登录界面的【连接】按钮**还在不在** (有模板才判得了; 没模板 -> False)。
+
+        用途: 点完【连接】后验证"到底点动了没有" —— 模板还在=没点动(再点/继续等),
+        模板消失=真的进下一屏了。没模板就只能盲点 connect_tries 次。
+        """
+        if frame is None or self._rl_conn_tpl is None:
+            return False
+        try:
+            import cv2 as _cv
+            t = self._rl_conn_tpl
+            th, tw = t.shape[:2]
+            if frame.shape[0] < th or frame.shape[1] < tw:
+                return False
+            r = _cv.matchTemplate(frame, t, _cv.TM_CCOEFF_NORMED)
+            return float(_cv.minMaxLoc(r)[1]) >= self._rl_conn_thr
+        except Exception:  # noqa: BLE001
+            return False
+
     def _find_connect_btn(self, frame):
-        """定位【连接】按钮 -> (x,y)|None (Step 2d-2a: 定位在 farm/reconnect)。"""
-        from farm.reconnect import find_connect_btn
-        return find_connect_btn(frame, self._rl_conn_tpl,
-                                float(getattr(self, "_rl_conn_thr", 0.8) or 0.8),
-                                getattr(self, "_rl_conn_xy", None))
+        """定位登录界面的【连接】按钮 -> (x, y) | None。
+
+        有模板就模板匹配 (游戏窗口挪了也能找到); 没命中或没模板 -> 用配置坐标兜底。
+        坐标 = 采集卡画面坐标 = 桌面坐标 (1920x1080 对齐), 可直接 click_at。
+        """
+        if frame is not None and self._rl_conn_tpl is not None:
+            try:
+                import cv2 as _cv
+                t = self._rl_conn_tpl
+                th, tw = t.shape[:2]
+                if frame.shape[0] >= th and frame.shape[1] >= tw:
+                    r = _cv.matchTemplate(frame, t, _cv.TM_CCOEFF_NORMED)
+                    _, mx, _, loc = _cv.minMaxLoc(r)
+                    if mx >= self._rl_conn_thr:
+                        return (int(loc[0] + tw // 2), int(loc[1] + th // 2))
+            except Exception:  # noqa: BLE001
+                pass
+        return self._rl_conn_xy
+
     def _login_advance(self, frame, now: float):
-        """Step 2d-2b: 逻辑在 farm/login_flow.login_advance。"""
-        from farm.login_flow import login_advance
-        return login_advance(self, frame, now)
+        """登录流程状态机 (掉线确认 -> 点【连接】 -> 选大区/频道/角色 -> 等游戏回来 -> 自动恢复)
+
+        不打字: 账号密码由游戏内「自动登录」负责。"""
+        st = self._recon_stage
+        # 录制模式: 每 0.5s 存一帧 (我用来校准 大区/频道/角色 各步)
+        if self._rl_record and frame is not None and now - self._rl_rec_t >= 0.5:
+            self._rl_rec_t = now
+            try:
+                import os as _os
+                _d = "frames/login_steps"
+                _os.makedirs(_d, exist_ok=True)
+                import cv2 as _cv
+                _i = self._rl_rec_n
+                self._rl_rec_n += 1
+                if _i < 60:                       # 最多录 30s, 免得塞满
+                    _cv.imwrite(_os.path.join(_d, f"step_{_i:02d}_{st}.png"), frame)
+            except Exception:  # noqa: BLE001
+                pass
+
+        if st in ("verify_confirm", "verify_confirm2"):
+            if now < self._recon_until:
+                return None
+            if self.discdet.locate(frame) is not None:
+                if st == "verify_confirm":
+                    return self._click_confirm(frame, now)   # 回车不行 -> 点鼠标兜底
+                # 点了鼠标对话框还在 -> 交还给人
+                print("[reconnect] 对话框没消失 (可能画面已是登录界面/别的图) — 交还给人")
+                self.holds.resume("disconnect")
+                self._recon_stage = None
+                return None
+            if self._rl_on:
+                _has_conn = bool(self._rl_conn_xy) or (self._rl_conn_tpl is not None)
+                self._recon_stage = "click_connect" if _has_conn else "typing"
+                self._recon_until = now + max(0.5, self._rl_pwd_delay)
+                self._conn_tries = 0
+                # 有模板时最多等 12s 让【连接】按钮出现 (登录界面出得慢/自动登录还在跑)
+                self._conn_deadline = now + 12.0
+                print(f"[reconnect] 已过【确定】-> 等登录界面就绪 "
+                      f"({self._rl_pwd_delay:.1f}s; 账号密码由游戏内「自动登录」负责)"
+                      + ("，然后点【连接】" if _has_conn else ""))
+                return None
+            print("[reconnect] 对话框已消失 -> 自动重连未开启, 请手动完成登录后 "
+                  "重新启动挂机")
+            self.holds.resume("disconnect")
+            self._recon_stage = None
+            return None
+
+        if st == "click_connect":
+            if now < self._recon_until:
+                return None                        # 等登录界面(木牌)出来
+            _tries = getattr(self, "_conn_tries", 0)
+            _tpl = self._rl_conn_tpl is not None
+            # (1) 还没点过 & 有模板但按钮还没出现 -> 再等等 (别乱点)
+            if _tries == 0 and _tpl and not self._conn_btn_here(frame):
+                if now < getattr(self, "_conn_deadline", 0.0):
+                    return None
+            # (2) 点过了 -> 看按钮还在不在: 消失=进下一屏; 还在=没点动 -> 重试
+            if _tries > 0:
+                _gone = _tpl and not self._conn_btn_here(frame)
+                if _gone or _tries >= len(self._conn_plan):
+                    print("[reconnect] 【连接】按钮已消失 -> 进下一屏了" if _gone else
+                          f"[reconnect] 【连接】试了 {_tries} 种按法仍在 -> 不再试, 继续下一步")
+                    self._recon_stage = "typing"
+                    self._recon_until = now + max(1.0, self._rl_step_wait)
+                    return None
+            _how = self._conn_plan[_tries]
+            if _how == "click":
+                pos = self._find_connect_btn(frame)
+                if pos is None:
+                    print("[reconnect] 没定位到【连接】按钮 (模板没命中且没配坐标) -> 跳过这一步")
+                    self._recon_stage = "typing"
+                    self._recon_until = now + max(1.0, self._rl_step_wait)
+                    return None
+                _src = "模板" if self._conn_btn_here(frame) else "坐标"
+                print(f"[reconnect] 点【连接】({_src}) @({pos[0]},{pos[1]}) "
+                      f"第{_tries + 1}/{len(self._conn_plan)}次")
+                try:
+                    self._click_precise(pos[0], pos[1])
+                except Exception:  # noqa: BLE001
+                    pass
+            elif _how == "enter":
+                print(f"[reconnect] 【连接】改用键盘: 按回车 "
+                      f"第{_tries + 1}/{len(self._conn_plan)}次")
+                try:
+                    self.inj.press_enter()
+                except Exception:  # noqa: BLE001
+                    pass
+            else:                                   # tab_enter
+                print(f"[reconnect] 【连接】改用键盘: Tab 聚焦 + 回车 "
+                      f"第{_tries + 1}/{len(self._conn_plan)}次")
+                try:
+                    self.inj.press_tab()
+                    time.sleep(0.12)
+                    self.inj.press_enter()
+                except Exception:  # noqa: BLE001
+                    pass
+            self._conn_tries = _tries + 1
+            self._recon_until = now + 1.5          # 给游戏反应时间, 下一轮再判
+            return None
+
+        if st == "typing":            # 名字保留: 现在只是"等登录界面/等游戏自动登录完成"
+            if now < self._recon_until:
+                return None
+            print("[reconnect] 等登录界面就绪 (账号密码由**游戏内「自动登录」**记住; "
+                  "本工具不打字)")
+            if self._rl_enter:
+                self.inj.press_enter()             # 有的客户端要按一下才开始自动登录
+            # 提交凭据后: 依次做 大区/频道/角色 选择 (有标定坐标 -> 点击; 否则 方向键×(序号-1)+回车)
+            self._login_seq = [(n, i, self._rl_keys[n]) for n, i in
+                               (("大区", self._rl_server), ("频道", self._rl_channel),
+                                ("角色", self._rl_char)) if i > 0]
+            self._login_i = 0
+            if self._login_seq:
+                self._recon_stage = "pick"
+                self._recon_until = now + max(1.0, self._rl_step_wait)
+                print("[reconnect] 依次选择: " + " | ".join(
+                    f"{n}=第{i}个" for n, i, k in self._login_seq))
+            else:
+                self._recon_stage = "waiting_in"
+                self._recon_until = now + max(10.0, self._rl_timeout)
+                print("[reconnect] 未配置 大区/频道/角色 序号, 直接等游戏回来")
+            return None
+
+        if st == "pick":
+            if now < self._recon_until:
+                return None                        # 等这个界面出来
+            _name, _idx, _key = self._login_seq[self._login_i]
+            _cl = self._rl_clicks.get(_name) or []
+            # login_input=keyboard -> 完全不用鼠标 (A 端鼠标可能被指针加速缩放, 点不准)
+            _pos = (_cl[_idx - 1] if 1 <= _idx <= len(_cl) else None) \
+                if self._rl_input != "keyboard" else None
+            if _pos is not None:
+                print(f"[reconnect] {_name}选择: 点第{_idx}个 @({_pos[0]},{_pos[1]})")
+                try:
+                    self._click_verified(_pos[0], _pos[1], f"{_name}选择")
+                except Exception:  # noqa: BLE001
+                    pass
+            else:
+                _n = max(0, int(_idx) - 1)
+                # 频道是 4 列网格 -> 先横向到列, 再纵向到行 (channel_cols=0 则线性↓)
+                if _name == "频道" and self._rl_chan_cols > 0:
+                    _row, _col = divmod(_n, self._rl_chan_cols)
+                    _steps = [("right", _col), ("down", _row)]
+                    print(f"[reconnect] 频道选择: 第{_idx}个 "
+                          f"(网格 {self._rl_chan_cols}列 -> →×{_col} + ↓×{_row} + 回车)")
+                else:
+                    _steps = [(_key, _n)]
+                    print(f"[reconnect] {_name}选择: 第{_idx}个 ({_key}×{_n} + 回车)")
+                for _d, _cnt in _steps:
+                    for _ in range(_cnt):
+                        try:
+                            self.inj.press_dir(_d)
+                        except Exception:  # noqa: BLE001
+                            pass
+                        time.sleep(0.12)
+                self.inj.press_enter()
+            # 选完之后的"确认/进入"按钮 (频道界面的「到选择的世界去」)
+            # 键盘模式下那次回车通常就是"进入"; 不再点鼠标
+            _cf = self._rl_confirms.get(_name)
+            if _cf is not None and self._rl_input != "keyboard":
+                time.sleep(0.45)                    # 等"已选中"生效
+                print(f"[reconnect] {_name}确认: 点【进入】@({_cf[0]},{_cf[1]})")
+                try:
+                    self._click_verified(_cf[0], _cf[1], f"{_name}确认")
+                except Exception:  # noqa: BLE001
+                    pass
+            self._login_i += 1
+            if self._login_i >= len(self._login_seq):
+                self._recon_stage = "waiting_in"
+                self._recon_until = now + max(10.0, self._rl_timeout)
+            else:
+                self._recon_until = now + max(0.8, self._rl_step_wait)
+            return None
+
+        if st == "waiting_in":
+            # 回来的信号: HP 条**真读到数** (连续几帧 hp>0)。
+            # ⚠ 登录/选区界面里三条读数都是 0.00 —— 不是 None! 以前只判"不是 None"
+            #   会把 0.00 当成"游戏已回来"(实测踩过: 刚点完【连接】就宣布成功,
+            #   人还卡在登录/大区界面, 之后主循环一直 OFF_ROUTE 空转)。
+            _hp = self.st.get("hp")
+            if _hp is not None and _hp > self._rl_hp_back:
+                self._ok_cnt = getattr(self, "_ok_cnt", 0) + 1
+                if self._ok_cnt >= 3:
+                    self._ok_cnt = 0
+                    print(f"[reconnect] 游戏已回来 (HP={_hp:.2f}) -> 恢复挂机")
+                    self.holds.resume("disconnect")
+                    self._recon_stage = None
+                    self._recon_last = None
+                    self._recon_t = now
+                    return None
+            else:
+                self._ok_cnt = 0
+            # 点击/等待都是阻塞的 (单次 ≥2s), 用循环顶部的旧 now 判超时会提前放弃;
+            # 但单元测试用注入的假时钟驱动, 所以只在时钟接近真实时间时才刷新。
+            _real = time.monotonic()
+            if abs(now - _real) < 30.0:
+                now = _real
+            if now >= self._recon_until:
+                _seq = getattr(self, "_login_seq", []) or []
+                print("[reconnect] 自动登录超时 -> 交还给人"
+                      + (f" (已尝试 {'→'.join(n for n, _, _ in _seq)} 选择; "
+                         f"若卡在那几步, 多半是序号或方向键不对)" if _seq else "")
+                      + ("; 已录帧 frames/login_steps/ 供校准" if self._rl_record
+                         else "; 可开 record_login=true 录帧, 我据此校准"))
+                self.holds.resume("disconnect")
+                self._recon_stage = None
+            return None
+        return None
+
     def _click_confirm(self, frame, now: float):
-        """Step 2d-2b: 逻辑在 farm/login_flow.click_confirm。"""
-        from farm.login_flow import click_confirm
-        return click_confirm(self, frame, now)
+        """点对话框下半部的【确定】按钮 (回车不行时的兜底)"""
+        c = self.discdet.locate(frame)
+        if c is None:
+            return None
+        cx = c["x"] + c["w"] * 0.5
+        cy = c["y"] + c["h"] * 0.82
+        print(f"[reconnect] 回车未生效 -> 点击确定 @({cx:.0f},{cy:.0f}) (闭环定位)")
+        self._click_precise(cx, cy)
+        self._recon_stage = "verify_confirm2"
+        self._recon_until = now + 1.5       # 用循环时间, 不用 time.monotonic
+        return None
+
+
+    # ---- 自动拾取 ----
     def _tick_auto_pickup(self, now: float) -> None:
         """自动拾取 (开关 = UI「自动拾取」勾选; 键位 = keybinds 的 pickup)。
 
@@ -2228,10 +2758,6 @@ class FarmLoop:
                 self._atk_err = getattr(self, "_atk_err", 0) + 1
                 if self._atk_err <= 3 or self._atk_err % 200 == 0:
                     print(f"[atk] 攻击线程异常(第{self._atk_err}次): {e!r}")
-                    # 前 3 次带栈: 没有栈只能看到异常文本, 定位不到行号
-                    if self._atk_err <= 3:
-                        import traceback as _tb
-                        print(_tb.format_exc())
                 if self._atk_err % 200 == 0:
                     time.sleep(0.5)     # 持续故障时退避, 别 20Hz 刷屏
 
@@ -2305,35 +2831,40 @@ class FarmLoop:
         out["alive"] = bool(out["in_box"] > 0)
         return out
 
-    def _hold(self):
-        """懒加载 HoldPolicy (Step 4a: 停步打冻结/清怪等待从 loop 抽出)。"""
-        h = getattr(self, "_hold_policy", None)
-        if h is not None:
-            return h
-        from combat.hold_policy import HoldPolicy
-        h = HoldPolicy(
-            mobs_alive_fn=self._mobs_alive,
-            cf_log=self._cf_log,
-            frame_fn=lambda: getattr(self, "_frame", None),
-            hp_fn=lambda: (self.st or {}).get("hp"),
-            combat_first=bool(getattr(self, "combat_first", True)),
-            confirm_kill_frames=int(getattr(self, "confirm_kill_frames", 2) or 2),
-            max_fight_hold_s=float(getattr(self, "max_fight_hold_s", 20.0) or 0.0),
-            fight_cooldown_s=float(getattr(self, "fight_cooldown_s", 3.0) or 0.0),
-            clear_wait_s=float(getattr(self, "clear_wait_s", 3.0) or 0.0),
-            clear_max_wait_s=float(getattr(self, "clear_max_wait_s", 60.0) or 0.0),
-            no_dps_release_s=float(getattr(self, "no_dps_release_s", 15.0) or 0.0),
-        )
-        self._hold_policy = h
-        return h
-
     def _fight_hold(self, now: float, frame) -> bool:
-        """委托 HoldPolicy.fight_hold (Step 4a); 镜像 fight_until/mobs_clear_n 回 loop。"""
-        h = self._hold()
-        ok = h.fight_hold(now, frame)
-        self._fight_until = h.fight_until
-        self._mobs_clear_n = h.mobs_clear_n
-        return ok
+        """攻击框内有怪 -> 持续占用寻路；攻击框内没怪 -> 放行
+
+        安全阀：同一批怪在框内超过 max_fight_hold_s 还没死（够不着/无敌/隔墙），
+        冷却 fight_cooldown_s 后强制放行，避免永久站桩。
+        """
+        if not getattr(self, "combat_first", True):
+            return False
+        if now < float(getattr(self, "_fight_cool_until", 0.0)):
+            return False                      # 冷却中：先走路，别死磕
+        info = self._mobs_alive(frame, now)
+        need = max(1, int(getattr(self, "confirm_kill_frames", 2) or 2))
+        if info["alive"]:
+            if float(getattr(self, "_fight_t0", 0.0)) <= 0:
+                self._fight_t0 = now
+            held = now - self._fight_t0
+            mx = float(getattr(self, "max_fight_hold_s", 20.0) or 0.0)
+            if mx > 0 and held >= mx:
+                self._fight_t0 = 0.0
+                self._fight_cool_until = now + max(0.5, float(getattr(self, "fight_cooldown_s", 3.0) or 0.0))
+                self._fight_until = 0.0
+                self._cf_log(f"[combat] 攻击框内怪 {held:.0f}s 未清（够不着/无敌？）-> 冷却 "
+                         f"{self.fight_cooldown_s:.0f}s 后强行寻路")
+                return False
+            self._mobs_clear_n = 0
+            self._fight_until = max(self._fight_until, now + 0.5)
+            return True
+        # 框内清空 -> 连续 confirm 帧确认
+        self._fight_t0 = 0.0
+        self._mobs_clear_n = int(getattr(self, "_mobs_clear_n", 0)) + 1
+        if self._mobs_clear_n < need:
+            self._fight_until = max(self._fight_until, now + 0.2)
+            return True
+        return False
 
     def _nav_no_attack(self) -> bool:
         """导航正处在"一攻击就会崩"的动作里 (爬梯/传送/瞬移)。
@@ -2365,12 +2896,59 @@ class FarmLoop:
         return str(getattr(self.nav, "state", "")).upper() == "LADDER"
 
     def _clear_wait_ok(self, now) -> bool:
-        """委托 HoldPolicy.clear_wait_ok (Step 4a)。"""
-        h = self._hold()
-        ok = h.clear_wait_ok(now)
-        self._mobs_clear_n = h.mobs_clear_n
-        self._clear_gave_up = h.clear_gave_up
-        return ok
+        """过渡前清怪: 还要不要继续等 (最多 route.clear_wait_s 秒, 到点先走不卡死)
+
+        ⚠ 2026-10-24 审查修: 以前超时后把 _clear_t0 归零, 下一 tick 又从头计时 ->
+        怪一直在旁边时导航变成"等 3s 放行 1 帧, 再等 3s"(日志 W W … G W W … G),
+        一步路要翻倍时间。现在超时置 _clear_gave_up, 本场景内不再等;
+        场景结束 (nav.clear_before_action 变 False) 时在 tick 里复位。
+        """
+        if self.clear_wait_s <= 0:
+            return False
+        if self._clear_gave_up:
+            return False
+        if self._clear_t0 <= 0.0:
+            self._clear_t0 = now
+        # ---- 战斗优先 3：不再 3s 硬超时放行，一直等到"确认清空" ----
+        frame = getattr(self, "_frame", None)
+        info = self._mobs_alive(frame, now) if getattr(self, "combat_first", True) else {"alive": False}
+        need = max(1, int(getattr(self, "confirm_kill_frames", 2) or 2))
+        if info.get("alive"):
+            self._mobs_clear_n = 0
+        else:
+            self._mobs_clear_n = int(getattr(self, "_mobs_clear_n", 0)) + 1
+            if self._mobs_clear_n >= need:
+                return False                    # 确认清空 -> 放行
+        # 兜底 1：长时间无伤害输出（HP 没掉、怪也没少）
+        hp = None
+        try:
+            hp = (self.st or {}).get("hp")
+        except Exception:                       # noqa: BLE001
+            hp = None
+        if hp is not None:
+            if self._dps_hp is None:
+                self._dps_hp, self._dps_t = float(hp), now
+            elif abs(float(hp) - self._dps_hp) >= 0.5:
+                self._dps_hp, self._dps_t = float(hp), now
+        no_dps = (now - float(getattr(self, "_dps_t", now))) if self._dps_hp is not None else 0.0
+        if self.no_dps_release_s > 0 and info.get("alive") and no_dps >= self.no_dps_release_s:
+            self._clear_gave_up = True
+            # ★ 重置计时锚: 不重置的话下一次进入必定"秒放行" (日志里 384s/789s 的来源)
+            self._dps_hp, self._dps_t = float(hp), now
+            self._cf_log(f"[combat] 清怪 {no_dps:.1f}s 无伤害输出（HP 未变）-> 兜底放行 "
+                     f"(in_box={info.get('in_box')} nearby={info.get('nearby')})")
+            return False
+        # 兜底 2：绝对上限
+        waited = now - float(self._clear_t0)
+        if self.clear_max_wait_s > 0 and waited >= self.clear_max_wait_s:
+            self._clear_gave_up = True
+            self._cf_log(f"[combat] 清怪等待 {waited:.0f}s 达上限 {self.clear_max_wait_s:.0f}s -> 兜底放行")
+            return False
+        if waited >= self.clear_wait_s and not getattr(self, "_clear_logged", False):
+            self._clear_logged = True
+            self._cf_log(f"[combat] 怪仍在（in_box={info.get('in_box')} nearby={info.get('nearby')}）"
+                     f"-> 继续等，不推进路线")
+        return True
 
     def _check_bgr_once(self, frame) -> None:
         """第一帧做一次通道顺序体检 (BGR vs RGB) —— 只做一次, 开销可忽略"""
@@ -2429,92 +3007,270 @@ class FarmLoop:
                 return False
         return False
 
-    # ------------------------------------------------------------ 出刀许可 (Step 3c)
-    def _attack_gates(self, now: float, frame) -> dict:
-        """按**历史顺序**算出 _do_attack 顶部的四个门 (短路求值, 不多调扫描)。
-
-        顺序: 保命窗口 -> 爬梯/传送/瞬移 -> 过渡协同 -> 下跳关键瞬间。
-        """
-        g = {"survive": False, "nav_block": False, "suppressed": False,
-             "drop_crit": False, "has_mob": False}
-        if now < float(getattr(self, "_survive_hold_until", 0.0) or 0.0):
-            g["survive"] = True
-            return g
-        if self._nav_no_attack():
-            g["nav_block"] = True
-            return g
-        try:
-            g["has_mob"] = self.combat.n_mobs_in_range(frame) > 0
-        except Exception:                          # noqa: BLE001
-            g["has_mob"] = False
-        if self._nav_combat_suppressed(now, has_mobs=g["has_mob"]):
-            g["suppressed"] = True
-            return g
-        g["drop_crit"] = bool(getattr(self.nav, "drop_critical", False))
-        return g
-
-    def _attack_decision(self, now: float, gates: dict):
-        """把四个门折成 CombatIntent/NavIntent 后交给 decide() 唯一裁决。"""
-        from core.action import decide
-        from combat.intent import CombatIntent
-        nav_i = self.nav.intent() if self.nav is not None else None
-        if nav_i is None:
-            return None
-        combat_i = CombatIntent(
-            suppress_attack=bool(gates["survive"] or gates["suppressed"]),
-            wants_hold=bool(now < float(self._hold().fight_until or 0.0)),
-            hold_reason="fight_in_box",
-            turn_guard_active=bool(self._turn_guard_active(now)),
-            owns_movement=bool(getattr(self.combat, "owns_movement", False)),
-            route_first_attack=bool(getattr(self.combat, "route_first_attack", True)),
-        )
-        d = decide(nav_i, combat_i, paused=False,
-                   turn_guard_active=combat_i.turn_guard_active,
-                   owns_movement=combat_i.owns_movement,
-                   route_first_attack=combat_i.route_first_attack,
-                   attack_forbidden=bool(gates["nav_block"]))
-        self._last_attack_decision = d
-        return d
-
     def _do_attack(self, now, frame):
-        """Step 1b: 逻辑在 combat/attacker.do_attack。"""
-        from combat.attacker import do_attack
-        return do_attack(self, now, frame)
-    def _combat_hold(self, now: float, seconds: float, allow_stop: bool = True) -> None:
-        """Step 1b: 逻辑在 combat/attacker.combat_hold。"""
-        from combat.attacker import combat_hold
-        return combat_hold(self, now, seconds, allow_stop)
+        """路线优先: 只消费攻击矩形内的目标, 转身攻击后立即交还导航。"""
+        # ★ 低血保命: 这窗口里不出刀 (攻击后摇会拖住撤离), 让路线把人带走
+        if now < float(getattr(self, "_survive_hold_until", 0.0) or 0.0):
+            self._stand_until = 0.0
+            return
+        with self._atk_lock:
+            # 爬梯/传送/瞬移途中一律不打 (盲打也拦): 攻击会打断这些动作
+            if self._nav_no_attack():
+                self._stand_until = 0.0
+                self._hold_t = 0.0
+                return
+            # 攻击框内有没有怪 (有怪优先战斗: 动作点附近也让位)
+            try:
+                _has_mob = self.combat.n_mobs_in_range(frame) > 0
+            except Exception:  # noqa: BLE001
+                _has_mob = False
+            # 导航抑制窗 (受击重试后 / 动作点附近): 不打也不松键
+            if self._nav_combat_suppressed(now, has_mobs=_has_mob):
+                self._stand_until = 0.0
+                self._hold_t = 0.0
+                self._supp_n += 1
+                if now - self._supp_log_t > 2.0:
+                    self._supp_log_t = now
+                    print(f"[atk] 过渡协同: 抑制攻击 "
+                          f"({self._supp_n} 次, 受击重试/动作点附近)")
+                return
+            if not self.combat.attack_on_mob:      # 关掉"识别到怪才打" -> 固定计时盲打
+                if now < self._deadlines.get("atk", 0.0):
+                    return
+                self._deadlines["atk"] = now + self.combat.next_attack_ms() / 1000.0
+                self.prim.attack(1)
+                self.stats["atk"] += 1
+                self._last_atk_t = now
+                if self.nav is not None:
+                    self.nav.note_attack(now)
+                return
+
+            _nav_state = str(getattr(self.nav, "state", "")).upper()
+            _nav_air = bool(self.nav is not None and self.nav.mid_air)
+            # 下跳/走边缘的前半段人还在地面上（见 nav.ground_edge_move），
+            # 不能当"空中"处理 —— 否则 face_first_attack 的转身会被绕过（反向空挥）
+            _ground_edge = bool(getattr(self.nav, "ground_edge_move", False))
+            _drop_crit = bool(getattr(self.nav, "drop_critical", False))
+            _cross_air = (_nav_air and _nav_state in ("JUMP", "DROP")
+                          and not _ground_edge)
+            if _ground_edge:
+                # 地面边缘段（含走向边缘 TO_X 与退回边缘）：清掉"已转身未出刀"的中间态，
+                # 免得落地后拿着过期 settle 不转身直接砍
+                self._face_settle_until = 0.0
+                self._stand_until = 0.0
+                self._hold_t = 0.0
+            if _drop_crit:
+                # 只有"走出边缘 / 刚按完 ↓+跳 的起跳宽限"这两个关键瞬间才全禁刀
+                # （转身会把人拽回平台中间、破坏下跳轨迹）
+                if now - getattr(self, "_ge_log_t", 0.0) > 1.0:
+                    self._ge_log_t = now
+                    print("[atk] 下跳关键瞬间 -> 本帧不出刀（落地后先转身再打）")
+                return
+
+            # 纵向够不着(隔层/隔墙)的目标: 超时释放并冷却 (2026-10-24 P0-A)
+            # 以前这个方法没有任何调用者 -> target_unreachable_timeout_s 完全失效,
+            # 够不着的怪一直占着锁, 旁边能打的选不上, 只能空挥到它消失。
+            self.combat.tick_unreachable(frame, now)
+
+            # 爬梯中无法攻击；不要松方向键或转身，否则会把角色从梯上拽下来。
+            # 但"找位置"阶段 (还没挂上) 照打: 有怪优先战斗。
+            if _nav_state == "LADDER" and (
+                    getattr(self.prim, "held_climb", None) is not None
+                    or bool(getattr(self.nav, "_climb_mounted", False))):
+                return
+
+            _snap = self.combat.target_snapshot()
+            _target = _snap["target"]
+            if not _snap["actionable"] or _target is None:
+                # 漏检/待确认期: 立刻在攻击框内补锁, 别让"冻结导航但不打"的空窗发呆
+                _prom = None
+                try:
+                    _prom = self.combat.promote_in_range(frame, now)
+                except Exception:                  # noqa: BLE001
+                    _prom = None
+                if _prom is None:
+                    self._stand_until = 0.0
+                    self._stand_logged = False
+                    self._hold_t = 0.0
+                    return
+                self._prom_n = int(getattr(self, "_prom_n", 0)) + 1
+                if now - getattr(self, "_prom_log_t", 0.0) > 1.5:
+                    print(f"[atk] 目标不可用({_snap.get('status')}) -> 快速切换攻击框内目标"
+                          f" (本轮累计 {self._prom_n} 次)")
+                    self._prom_log_t = now
+                    self._prom_n = 0
+                _target = _prom
+                _snap = self.combat.target_snapshot()
+
+            # 超距/上下层目标不追也不等; 路线继续, 下一次扫描会重新选范围内目标。
+            _facing = self._get_facing()
+            if not self.combat.ensure_target(
+                    frame, _facing, now, target=_target):
+                self._stand_until = 0.0     # 目标不在攻击框 -> 放行导航去接近
+                self._hold_t = 0.0
+                return
+
+            # 最低攻击怪物数 (2026-10-24 P0-B): 以前 attack_min_mobs 只被死函数
+            # in_range() 消费, 感知页设 3 也照样 1 只就打。这里按"攻击框内怪数"落地。
+            _min_m = int(getattr(self.combat, "attack_min_mobs", 1) or 1)
+            if _min_m > 1 and self.combat.n_mobs_in_range(frame) < _min_m:
+                self._stand_until = 0.0
+                self._hold_t = 0.0
+                return
+
+            # 新锁定的目标: 立刻打第一下, 不等上一次攻击的 300ms 间隔。
+            _serial = _snap.get("lock_serial")
+            if _serial is not None and _serial != self._last_lock_serial:
+                self._last_lock_serial = _serial
+                self._deadlines["atk"] = 0.0
+                self._hold_t = 0.0      # 换目标 -> 停步打的 4s 上限重新计时
+
+            # 站桩打 (mob.stand_and_attack): 怪已在攻击框内就松方向键停步,
+            # 避免"边走边打"把怪走出攻击框 -> 目标丢失 -> 看起来像打一半放弃。
+            # 4s 上限: 打不着的怪 (被地形挡住/在另一层) 不能让它永远站着。
+            if (self.stand_and_attack and not _cross_air
+                    and not (_nav_state == "LADDER" and (
+                        getattr(self.prim, "held_climb", None) is not None
+                        or bool(getattr(self.nav, "_climb_mounted", False))))):
+                if self._hold_t == 0.0:
+                    self._hold_t = now
+                if now - self._hold_t <= 4.0:
+                    self._combat_hold(now, self.combat_nav_hold)
+                else:
+                    self._stand_until = 0.0
+
+            # JUMP/DROP 中照常攻击，但绝不 stop/turn，避免破坏跳跃轨迹。
+            # 空中转身无效：把"已转身未出刀"的中间态清掉，落地后会重新校验朝向。
+            if _cross_air:
+                self._face_settle_until = 0.0
+                if now >= self._deadlines.get("atk", 0.0):
+                    self._attack_target(
+                        now, frame, allow_reverse=False, target=_target)
+                return
+
+            if now < self._deadlines.get("atk", 0.0):
+                return
+
+            # AOE 群攻: 攻击框内怪数达标就放群攻键 (代替这一下普攻)
+            if self._aoe_due(now, self.combat.n_mobs_in_range(frame)):
+                if self.inj.tap(self.aoe_key, self.rng.uniform(80, 120)):
+                    self._next_aoe = now + self.aoe_cd
+                    self.stats["aoe"] = self.stats.get("aoe", 0) + 1
+                    self._deadlines["atk"] = now + max(
+                        0.12, self.combat.next_attack_ms() / 1000.0)
+                    self._last_atk_t = now
+                    if self.nav is not None:
+                        self.nav.note_attack(now)
+                    return
+
+            _delta = self.combat.target_delta(frame, target=_target)
+            if _delta is None:
+                return
+            _dx, _ = _delta
+            _dir = self.combat.target_dir(frame, target=_target)
+            if self._face_gate(now, _facing, _dx, _dir):
+                return          # 本帧只转身/等朝向生效，下一帧再出手
+
+            self._attack_target(
+                now, frame, allow_reverse=(self.nav is None), target=_target)
+
+    def _combat_hold(self, now: float, seconds: float,
+                     allow_stop: bool = True) -> None:
+        """战斗占用移动权；只有地面状态允许松开方向/爬梯键。"""
+        if self._nav_no_attack():
+            # 爬梯/传送中: 绝不能 walk_stop —— 它会 climb_stop() 把爬梯键一起松开,
+            # 角色直接从绳上掉下来 (实机"爬梯途中锁怪 -> 掉下来 -> 再抓"循环的根因)
+            return
+        if allow_stop and now >= self._stand_until:
+            # 只在"刚进入停步"时松一次方向键; 之后每 50ms 刷新不必重复发命令
+            try:
+                self.prim.walk_stop()
+            except Exception:  # noqa: BLE001
+                pass
+        self._stand_until = max(self._stand_until, now + max(0.05, seconds))
+        if not self._stand_logged:
+            self._stand_logged = True
+            print("[atk] 锁定目标 -> 停步打 (怪离开攻击框/死亡后立刻恢复路线)")
+
     def _aoe_due(self, now: float, n_in_range) -> bool:
-        """Step 1b: 逻辑在 combat/attacker.aoe_due。"""
-        from combat.attacker import aoe_due
-        return aoe_due(self, now, n_in_range)
+        """AOE 群攻判定: 配了群攻键 + 冷却到了 + 攻击框内怪数达标"""
+        try:
+            return (bool(self.aoe_key) and now >= self._next_aoe
+                    and int(n_in_range) >= self.aoe_min_mobs)
+        except (TypeError, ValueError):
+            return False
+
     def _face_gate(self, now: float, facing: str, dx: float,
                    direction: str) -> bool:
-        """委托 CombatController.face_gate (Step 4b: 转身门控已收到战斗侧)。"""
-        from combat.turn_context import TurnContext
+        """打之前先转身判定；返回 True 表示"本帧不要开打"。
+
+        face_first_attack=false 时保持原行为（|dx|>dead_zone 才转，且转身后立刻打）。
+        =true 时：怪在身后一律先转身、转身键按长一点、这一帧不出手等朝向生效。
+        """
+        if direction is None or direction == facing:
+            if self.face_first and now < self._face_settle_until:
+                return True                  # 还在等上一帧的转身生效
+            return False
+        # face_first 也保留一个小死区(默认 10px): 贴脸怪 dx=±19 这种,
+        # 视觉扫描 9~12Hz 的错位会把方向判反 -> 来回翻面
+        dead = (float(getattr(self, "face_first_dead_zone", 10.0))
+                if self.face_first else self.combat.target_facing_dead_zone)
+        if abs(dx) <= dead:
+            return False
+        tap = self.face_turn_ms if self.face_first else self.combat.target_turn_tap_ms
+        # 防吞键: 0.6s 内重复要转同一方向 -> 上一次大概率被客户端吞了(攻击后摇/
+        # 落地/导航切瞬间), 这次按 1.6 倍时长补转, 并清掉"已转身"的乐观假设
+        _last_dir = getattr(self, "_face_try_dir", None)
+        _last_t = float(getattr(self, "_face_try_t", 0.0))
+        if (self.face_first and _last_dir == direction
+                and 0.0 <= now - _last_t <= 0.6):
+            tap = min(260.0, tap * 1.6)
+            if now - getattr(self, "_face_retry_log_t", 0.0) > 1.0:
+                self._face_retry_log_t = now
+                print(f"[atk] 转身疑似被吞 -> 加长重转 {direction} (tap={tap:.0f}ms)")
+        self._face_try_dir = direction
+        self._face_try_t = now
+        # ★ force=True: 战斗自己的转身必须能过方向锁 (否则被导航锁挡住 -> 反向空挥)
+        _tap_t0 = time.monotonic()
         try:
-            _tgt = self.combat.target_snapshot() or {}
-        except Exception:                      # noqa: BLE001
-            _tgt = {}
-        ctx = TurnContext(
-            prim=self.prim,
-            set_facing=self._set_facing,
-            guard_turn=self._guard_turn,
-            face_first=bool(getattr(self, "face_first", True)),
-            face_first_dead_zone=float(getattr(self, "face_first_dead_zone", 10.0) or 0.0),
-            face_turn_ms=float(getattr(self, "face_turn_ms", 110.0) or 0.0),
-            face_settle_s=float(getattr(self, "face_settle_s", 0.08) or 0.0),
-            target_facing_dead_zone=float(_tgt.get("facing_dead_zone", 6.0) or 0.0),
-            target_turn_tap_ms=float(_tgt.get("turn_tap_ms", 90.0) or 0.0),
-            target_turn_guard_s=float(_tgt.get("turn_guard_s", 0.0) or 0.0),
-        )
-        _not_yet = self.combat.face_gate(now, facing, dx, direction, ctx)
-        self._face_settle_until = self.combat.face_settle_until
-        return _not_yet
-    def _attack_target(self, now: float, frame, allow_reverse: bool, target=None) -> bool:
-        """Step 1b: 逻辑在 combat/attacker.attack_target。"""
-        from combat.attacker import attack_target
-        return attack_target(self, now, frame, allow_reverse, target)
+            _sent = self.prim.walk_tap(direction, tap, force=True)
+        except TypeError:                  # 测试桩没有 force 形参
+            _sent = self.prim.walk_tap(direction, tap)
+        _tap_dt = max(0.0, time.monotonic() - _tap_t0)
+        if not _sent:
+            return True                      # 按键没发出去 -> 本帧别打
+        self._set_facing(direction)
+        self._guard_turn(max(self.combat.target_turn_guard_s,
+                             0.35 if self.face_first else 0.0))
+        if not self.face_first:
+            return False                     # 老行为: 转身后同一帧就出手
+        # ★ 停稳等待必须从"按键真的发出去之后"算起:
+        #   用 进函数前的 now + 发包实际耗时(_tap_dt) —— 保持注入时钟域
+        #   (生产 now==monotonic; 离线测试用假时钟也不会永远等不到窗口结束)
+        self._face_settle_until = now + float(_tap_dt) + self.face_settle_s
+        if now - self._face_log_t > 1.0:
+            self._face_log_t = now
+            print(f"[atk] 先转身 -> {direction} (dx={dx:+.0f})")
+        return True
+
+    def _attack_target(self, now: float, frame, allow_reverse: bool,
+                       target=None) -> bool:
+        """注入一次攻击，并同步 controller/nav 的战斗状态。"""
+        ok = self.prim.attack(1)
+        if not ok:
+            return False
+        self._deadlines["atk"] = now + self.combat.next_attack_ms() / 1000.0
+        self.stats["atk"] += 1
+        self._last_atk_t = now
+        if self.nav is not None:
+            self.nav.note_attack(now)       # 攻击定住角色: 这段时间别判卡死
+        _rv = self.combat.note_attack(
+            now, frame, self._get_facing(), target=target)
+        if allow_reverse and _rv:
+            self.prim.walk(_rv, self.combat.reverse_hold_ms)
+            self._set_facing(_rv)
+        return True
+
     def stats_snapshot(self):
         """给 UI 用的统计快照 (无 tracker 时 None)"""
         try:
@@ -2677,7 +3433,7 @@ class FarmLoop:
             return False
         # 导航正在跳/爬(空中段): 随机跳+随机走会松开导航按住的方向键, 把跳一半的
         # 起跳打断 -> 落回原平台 (上跳失败). 空中段交给导航自己的超时收口。
-        if self.nav is not None and self.nav.intent().mid_air:
+        if self.nav is not None and self.nav.mid_air:
             self._wd_ref = None
             return False
         # 刚攻击过: 角色被攻击动作定住是正常现象, 别乱插随机跳+随机走

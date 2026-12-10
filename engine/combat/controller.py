@@ -868,80 +868,6 @@ class CombatController:
             "lock_serial": self._lock_serial,
         }
 
-    # ------------------------------------------------------------ 转身门控
-    def face_gate(self, now: float, facing: str, dx: float, direction: str,
-                  ctx) -> bool:
-        """打之前先转身判定; 返回 True = 本帧不要开打。
-
-        (从 FarmLoop._face_gate 迁来, 语义逐行等价)
-        · face_first=false: 保持老行为 (|dx|>死区才转, 转身后同帧出手)
-        · face_first=true:  怪在身后一律先转、按长一点、本帧不出手等朝向生效
-        · 防吞键: 0.6s 内重复转同一方向 -> 上次大概率被客户端吞了, 按 1.6 倍补转
-        """
-        import time as _t
-
-        if not hasattr(self, "face_settle_until"):
-            self.face_settle_until = 0.0
-            self._face_try_dir = None
-            self._face_try_t = 0.0
-            self._face_retry_log_t = 0.0
-            self._face_log_t = 0.0
-        if direction is None or direction == facing:
-            if ctx.face_first and now < self.face_settle_until:
-                return True                  # 还在等上一帧的转身生效
-            return False
-        dead = (float(ctx.face_first_dead_zone) if ctx.face_first
-                else float(ctx.target_facing_dead_zone))
-        if abs(dx) <= dead:
-            return False
-        tap = float(ctx.face_turn_ms) if ctx.face_first else float(ctx.target_turn_tap_ms)
-        if (ctx.face_first and self._face_try_dir == direction
-                and 0.0 <= now - self._face_try_t <= 0.6):
-            tap = min(260.0, tap * 1.6)
-            if now - self._face_retry_log_t > 1.0:
-                self._face_retry_log_t = now
-                print(f"[atk] 转身疑似被吞 -> 加长重转 {direction} (tap={tap:.0f}ms)")
-        self._face_try_dir = direction
-        self._face_try_t = now
-        # force=True: 战斗自己的转身必须能过方向锁 (否则被导航锁挡住 -> 反向空挥)
-        _tap_t0 = _t.monotonic()
-        try:
-            _sent = ctx.prim.walk_tap(direction, tap, force=True)
-        except TypeError:                    # 测试桩没有 force 形参
-            _sent = ctx.prim.walk_tap(direction, tap)
-        _tap_dt = max(0.0, _t.monotonic() - _tap_t0)
-        if not _sent:
-            return True                      # 按键没发出去 -> 本帧别打
-        ctx.set_facing(direction)
-        ctx.guard_turn(max(float(ctx.target_turn_guard_s),
-                           0.35 if ctx.face_first else 0.0))
-        if not ctx.face_first:
-            return False                     # 老行为: 转身后同一帧就出手
-        # 停稳等待从"按键真的发出去之后"算起 (注入时钟域)
-        self.face_settle_until = now + float(_tap_dt) + float(ctx.face_settle_s)
-        if now - self._face_log_t > 1.0:
-            self._face_log_t = now
-            print(f"[atk] 先转身 -> {direction} (dx={dx:+.0f})")
-        return True
-
-    def intent(self):
-        """-> CombatIntent (ActionArbiter 唯一可读入口; 只读目标状态机已有事实)。"""
-        from combat.intent import CombatIntent
-        try:
-            snap = self.target_snapshot()
-        except Exception:                          # noqa: BLE001
-            snap = {}
-        _st = str(snap.get("status") or "searching")
-        _tgt = snap.get("target")
-        _unreach = getattr(self, "_target_unreachable_since", None) is not None
-        return CombatIntent(
-            target_status=_st,
-            has_target=_tgt is not None,
-            can_attack=bool(snap.get("actionable")),
-            suppress_attack=False,                 # Step 4: 收拢过渡抑制后启用
-            unreachable=bool(_unreach),
-        )
-
     def target_snapshot(self) -> dict:
         """原子读取目标状态，攻击线程不会拿到跨扫描批次的混合字段。"""
         with self._lock:
@@ -1124,6 +1050,16 @@ class CombatController:
             return best
 
     # ---------- 判定 ----------
+    def attack_box(self, frame, facing):
+        """攻击框 (角色周围矩形, 分左右朝向) — 移植上游 get_attack_range"""
+        cx, cy = self.ref_pt(frame)
+        if facing == "left":
+            x0, x1 = cx - self.engage, cx
+        else:
+            x0, x1 = cx, cx + self.engage
+        band = self.band_y if self.band_y > 0 else 320.0
+        return x0, cy - band, x1, cy + band
+
     def _center_in_range(self, mob, frame, band_y=None) -> bool:
         """MIMI 原版交战判定：目标中心 abs(dx)<=150, abs(dy)<=80。"""
         if frame is None or mob is None or self.engage <= 0:
@@ -1172,6 +1108,12 @@ class CombatController:
                 nr += 1
         return nl, nr
 
+    def nearest_in_range(self, frame):
+        """当前锁定目标中心进入 MIMI 交战矩形 -> 检测项 | None。"""
+        if not self._center_in_range(self._target, frame):
+            return None
+        return self._target
+
     def in_range(self, frame) -> bool:
         """范围内怪 >= 最低攻击怪物数 -> 可打"""
         if not self.attack_on_mob:
@@ -1194,6 +1136,18 @@ class CombatController:
     def mob_near(self, frame) -> bool:
         """攻击框(左右并集)内有怪 (不分朝向, 不受攻击门控影响) — 过渡点清怪判定"""
         return self.n_mobs_in_range(frame) > 0
+
+    def approach_dir(self, frame):
+        """锁定目标水平超距时返回接近方向；纵向超带时不横移。"""
+        if frame is None or self._target is None or self.engage <= 0:
+            return None
+        cx, cy = self.ref_pt(frame)
+        mx, my = self._c(self._target)
+        if abs(my - cy) > (self.band_y if self.band_y > 0 else 80):
+            return None
+        if abs(mx - cx) <= self.engage:
+            return None
+        return "right" if mx >= cx else "left"
 
     def target_delta(self, frame, target=None):
         """当前锁定目标中心相对角色的 (dx,dy)；无目标返回 None。"""
