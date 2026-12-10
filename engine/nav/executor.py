@@ -214,6 +214,8 @@ class Navigator:
         self.drop_grace_s = float(rt.get("drop_grace_s", 0.35) or 0.0)
         # 走出/退回边缘时"顶着墙不动"的判定: 超过这个时长 x 没变 -> 提前失败
         self.drop_stall_s = float(rt.get("drop_stall_s", 0.6) or 0.0)
+        # 走出边缘(EDGE)期间"禁刀"的时长上限: 超过就恢复出刀 (边缘卡住不至于干挨打)
+        self.drop_edge_suppress_s = float(rt.get("drop_edge_suppress_s", 1.5) or 1.5)
         self._drop_bx = None        # EDGE 段 x 参考 (停滞检测)
         self._drop_bt = 0.0
         # 朝向回传: loop 装配时接 self._set_facing, 按住/重按方向成功即刻同步账本
@@ -429,8 +431,17 @@ class Navigator:
         """
         if str(self.state).upper() != "DROP":
             return False
+        _now = getattr(self, "_tick_now", None)
+        if _now is None:
+            import time as _t
+            _now = _t.monotonic()
         if self.phase == EDGE:
-            return True
+            # ★ 只抑制"刚踏出边缘"的一段 (默认 1.5s)。实测边缘顶墙/没穿透时会在 EDGE
+            #   往复十几秒, 整段禁刀 = 在怪堆里白挨打 (日志连续几十行"下跳关键瞬间")
+            _cap = float(getattr(self, "drop_edge_suppress_s", 1.5) or 0.0)
+            if _cap <= 0.0:
+                return True
+            return (_now - float(getattr(self, "_t_act", 0.0) or 0.0)) < _cap
         return self.ground_edge_move and self.phase == WAIT
 
     @property
@@ -749,6 +760,7 @@ class Navigator:
         self._t_act = now
         self._t_next = now                      # 新步立即开始
         self._attempts = 0
+        self._climb_hits = 0          # 同一步内"挂梯被打断"次数 (>=2 绕开该梯)
         self._bx, self._bn, self._unstuck = None, 0, False
         self._best_d = None
         self._t_stuck = 0.0
@@ -1241,13 +1253,39 @@ class Navigator:
         climb_timeout = max(self.step_timeout, _LADDER_TIMEOUT_S)
         if self._recent_hit(now):
             if self._climb_hit_should_reset():
+                _s0 = self.steps[self.si]
                 self._climb_release()
                 self._last_damage_t = 0.0
                 self._air = False
                 self.phase, self._t_act = TO_X, now
                 self._bx, self._bn = None, 0
                 self.stats["hit_retry"] += 1
-                print("[nav] 爬梯受击打断 -> 重新对齐")
+                self._climb_hits = int(getattr(self, "_climb_hits", 0) or 0) + 1
+                # ★ 同一条梯连续被打断 >=2 次: 别再来回撞梯了, 本次会话绕开它换目标
+                if self._climb_hits >= 2:
+                    _eid = (_s0.get("edge") or (None, None))[1]
+                    if _eid is not None:
+                        self._dead_ladders.add(int(_eid))
+                        # find_route 只认 penalties: 不压成本的话重规划还会选这条梯
+                        self.penalties[("ladder", int(_eid))] = 1e6
+                    return self._fail_step(
+                        now, dot, plat,
+                        f"爬梯连续受击 {self._climb_hits} 次 -> 本次会话绕开该梯",
+                        hard=True)
+                # ★ 先退一步再抓: 刚被打断就贴着梯子抓 = 再被打 (实测梯下反复挨打)
+                _lx = None
+                _eid = (_s0.get("edge") or (None, None))[1]
+                if _eid is not None:
+                    _lx = next((l.x for l in self.map.ladders
+                                if getattr(l, "id", None) == _eid), None)
+                if _lx is not None:
+                    _side = "right" if float(dot[0]) >= float(_lx) else "left"
+                    try:
+                        self.prim.walk(_side, 140.0)
+                    except Exception:              # noqa: BLE001
+                        pass
+                    self._climb_side = 1 - int(getattr(self, "_climb_side", 0))
+                print(f"[nav] 爬梯受击打断 -> 先退一步({self._climb_hits}次) 再重新对齐")
                 # 刚被打断又立刻锁怪 = 再打再掉 (麦嘟嘟 LADDER_HIT_RETRY_COMBAT_SUPPRESS)
                 self.set_combat_suppress(now, self.hit_retry_suppress_s)
                 return None

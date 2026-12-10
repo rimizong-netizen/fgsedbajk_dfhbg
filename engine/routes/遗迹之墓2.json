@@ -8,7 +8,7 @@
    "id": 0,
    "x_range": [
     12,
-    112
+    104
    ],
    "y": 50
   },
@@ -23,8 +23,8 @@
   {
    "id": 2,
    "x_range": [
-    12,
-    43
+    17,
+    41
    ],
    "y": 38
   }
@@ -81,7 +81,7 @@
  "attack_range_pixels": 250,
  "attack_range_height_pixels": 70,
  "minimap_rect_source": "manual",
- "detect_conf": 0.82,
+ "detect_conf": 0.8,
  "color_dist": 40.0,
  "edge_min": 0.5,
  "confirm_frames": 2,
@@ -449,5 +449,5 @@
    }
   }
  },
- "saved_at": "2026-12-09 05:49:00"
+ "saved_at": "2026-12-10 12:38:55"
 }

@@ -8,7 +8,7 @@ potion:
   mp_retry_ms: 1500
   warmup_reads: 6
 macro:
-  attack_interval_ms: 300
+  attack_interval_ms: 100
   attack_on_mob: true
   attack_jitter: 0.1
   jump_every_s:
@@ -44,7 +44,7 @@ vision:
   update_ms: 10
 mob:
   enabled: true
-  map: 勇士部落东部入口
+  map: 遗迹之墓2
   lib_dir: C:/Users/Administrator/Desktop/kingsman/mob/shots/_frames
   mimi_max_per_mob: 0
   detect_conf: 0.6
@@ -75,7 +75,7 @@ mob:
   cv_threads: 4
   mimi_workers: 6
   detect_range: full
-  engage_range: 220.0
+  engage_range: 320.0
   engage_band_y: 80.0
   stand_band_y: 80
   range_explicit: true
@@ -341,9 +341,9 @@ route:
   debug_img: false
   auto_map: true
   combat_first: true
-  clear_max_wait_s: 60.0
-  no_dps_release_s: 15.0
-  max_fight_hold_s: 20.0
+  clear_max_wait_s: 15.0  # 等清怪绝对上限（原 60s -> 怪堆里站一分钟）
+  no_dps_release_s: 4.0     # 4s 没打出伤害就放行（原 15s；实测 384~789s 才放行=呆站）
+  max_fight_hold_s: 5.0   # 攻击框有怪但清不掉 -> 5s 就解冻走人（原 20s）
   fight_cooldown_s: 3.0
 autosell:
   enabled: false
@@ -382,8 +382,8 @@ buff:
   slots:
   - key: '9'
     interval_s: 300.0
-  - key: ''
-    interval_s: 120.0
+  - key: '7'
+    interval_s: 130.0
   - key: ''
     interval_s: 180.0
   - key: ''

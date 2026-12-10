@@ -803,29 +803,41 @@ class FarmLoop:
         except (TypeError, ValueError):
             return None
         tol = max(10.0, float(getattr(rm, "snap", 10)) + 4.0)
-        cands = []
         # x 方向容差用 route_map.snap (默认 10px), 不能写死 3px:
         # 实测 黄点(55,69) vs 平台 p1 x[62,119] -> 差 7px, 被 3px 容差判"不在平台上"
         # -> 连续 12 帧 OFF_ROUTE -> 暂停注入 -> 角色永远走不动(用户报"无法启动挂机")
         _tol_x = max(3.0, float(getattr(rm, "snap", 10)))
-        for p in rm.platforms:
-            if not (float(p.x0) - _tol_x <= x <= float(p.x1) + _tol_x):
-                continue
-            dy = float(p.y) - y          # >0: 平台在黄点下方
-            if abs(dy) > tol:
-                continue
-            # 黄点在平台上方太多(>3px) 说明多半是上面那条, 加点罚分
-            score = abs(dy) + (4.0 if dy < -3.0 else 0.0)
-            cands.append((score, abs(dy), p))
+
+        def _collect(_tx):
+            out = []
+            for p in rm.platforms:
+                if not (float(p.x0) - _tx <= x <= float(p.x1) + _tx):
+                    continue
+                _dy = float(p.y) - y          # >0: 平台在黄点下方
+                if abs(_dy) > tol:
+                    continue
+                # 黄点在平台上方太多(>3px) 说明多半是上面那条, 加点罚分
+                out.append((abs(_dy) + (4.0 if _dy < -3.0 else 0.0), abs(_dy), p))
+            return out
+
+        # ★ 分层 (2026-12-10「一直撞墙」): 先只在"x 真落在平台内(±1px)"里挑, 找不到
+        #   才放宽到 snap。否则 p0[12,104] 与 p2[17,41] 这种 x 重叠、y 只差 12px 的
+        #   台阶, 会被容差把黄点判到"错的上一层" -> 站错平台 -> 重规划 -> 同一条路死循环。
+        cands = _collect(1.0)
+        _tier = "x-in"
+        if not cands:
+            cands = _collect(_tol_x)
+            _tier = "x-out"
         if not cands:
             return None
         cands.sort(key=lambda t: (t[0], t[1]))
         plat = cands[0][2]
         lp = self._dot_plat
-        # 滞后只处理"几乎并列"(分数差 <=2px): 相邻平台 + 黄点 ±4px 抖动时稳定。
-        # **不能按高度差做滞后** —— 地铁图里 6~8px 的真梯子/台阶到处都是,
-        # 按高度差锁旧平台 -> 爬完梯子还判在下面那条 -> 永远判不到达。
+        # 滞后只处理"同一档 + 几乎并列(分数差 <=2px)":
+        # 跨档一定按新结果走 (爬梯/下台阶后必须能换平台, 否则永远判不到达)。
+        # **不能按高度差做滞后** —— 地铁图里 6~8px 的真梯子/台阶到处都是。
         if (lp is not None and plat.id != lp.id
+                and _tier == getattr(self, "_dot_tier", _tier)
                 and float(lp.x0) - 3.0 <= x <= float(lp.x1) + 3.0):
             _old_sc = None
             for _sc, _a, _p in cands:
@@ -834,6 +846,7 @@ class FarmLoop:
                     break
             if _old_sc is not None and _old_sc - cands[0][0] <= 2.0:
                 plat = lp
+        self._dot_tier = _tier
         # 自身维护滞后状态: 调用方 (_update_dot) 也会写, 但这里自洽更稳
         # (有的调用路径只读不写 -> 滞后分支失效 -> 平台来回翻)
         self._dot_plat = plat
@@ -2920,7 +2933,9 @@ class FarmLoop:
         no_dps = (now - float(getattr(self, "_dps_t", now))) if self._dps_hp is not None else 0.0
         if self.no_dps_release_s > 0 and info.get("alive") and no_dps >= self.no_dps_release_s:
             self._clear_gave_up = True
-            self._cf_log(f"[combat] 清怪 {no_dps:.0f}s 无伤害输出（HP 未变）-> 兜底放行 "
+            # ★ 重置计时锚: 不重置的话下一次进入必定"秒放行" (日志里 384s/789s 的来源)
+            self._dps_hp, self._dps_t = float(hp), now
+            self._cf_log(f"[combat] 清怪 {no_dps:.1f}s 无伤害输出（HP 未变）-> 兜底放行 "
                      f"(in_box={info.get('in_box')} nearby={info.get('nearby')})")
             return False
         # 兜底 2：绝对上限
