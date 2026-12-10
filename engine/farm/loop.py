@@ -189,6 +189,8 @@ class FarmLoop:
         self._ack_resync_seen = 0      # injector.resync_serial 的上次值 (变化=已自救 -> 清零)
         self._ack_heal_until = 0.0     # ACK 自救冷却截止 (期间不再重复释放/resync)
         self._survive_hold_until = 0.0  # 低血保命窗口 (期间不出刀, 优先撤离)
+        self._arb_prev = None          # Step3 前置: 仲裁探针上次结论
+        self._arbiter_trace = True     # 由 _arb_probe 首次调用时按配置刷新
         self._emerg_cd = 0.0           # 门禁期间保命喝药的最小间隔
         self.holds.pause("gate")     # 启动即暂停注入, 等第一帧门禁通过再恢复
         self._break_until = 0.0
@@ -981,6 +983,51 @@ class FarmLoop:
             return 0
         return int(getattr(self, "_ack_fail", 0) or 0) + 1
 
+    # ------------------------------------------------------------ 仲裁探针
+    def _arb_probe(self, now: float) -> None:
+        """Step 3 前置: 用 decide() 算一次"本帧该怎么裁决", **只打日志不执行**。
+
+        用来在接线前验证决策表与现有行为一致(尤其 attack_hold / hold_but_no_target
+        这两行——历史上 missing/acquiring 死区就出在这里)。
+        """
+        try:
+            if getattr(self, "_arb_cfg_read", False) is False:
+                _rt = ((getattr(self, "cfg", {}) or {}).get("route") or {})
+                self._arbiter_trace = bool(_rt.get("arbiter_trace", True))
+                self._arb_cfg_read = True
+            if not getattr(self, "_arbiter_trace", False):
+                return
+            if getattr(self, "nav", None) is None:
+                return
+            from core.action import decide
+            from combat.intent import CombatIntent
+            nav_i = self.nav.intent()
+            _snap = {}
+            try:
+                _snap = self.combat.target_snapshot() or {}
+            except Exception:                       # noqa: BLE001
+                _snap = {}
+            _settle = float(getattr(self, "_face_settle_until", 0.0) or 0.0)
+            combat_i = CombatIntent(
+                target_status=str(_snap.get("status") or "searching"),
+                has_target=_snap.get("target") is not None,
+                can_attack=bool(_snap.get("actionable")),
+                wants_hold=bool(now < float(getattr(self, "_stand_until", 0.0) or 0.0)),
+                hold_reason="stand_and_attack",
+                face_ready=not (now < _settle),
+                suppress_attack=bool(now < float(getattr(self, "_survive_hold_until", 0.0) or 0.0)),
+            )
+            d = decide(nav_i, combat_i, paused=bool(self.holds.is_paused()))
+            key = (d.move_owner, d.allow_move, d.allow_turn, d.allow_attack,
+                   d.guard_direction, d.why)
+            if key != getattr(self, "_arb_prev", None):
+                self._arb_prev = key
+                print(f"[arbiter] move={d.move_owner} move_ok={int(d.allow_move)} "
+                      f"turn={int(d.allow_turn)} atk={int(d.allow_attack)} "
+                      f"guard={int(d.guard_direction)} why={d.why}")
+        except Exception:                           # noqa: BLE001
+            pass
+
     def _guard(self):
         """懒加载 InputGuard (Step 2a: 注入层自救从 loop 抽出)。"""
         g = getattr(self, "_input_guard", None)
@@ -1478,6 +1525,8 @@ class FarmLoop:
 
             # ---- 低血保命 (先于攻击/停步打) ----
             self._survive_tick(now)
+            # ---- 仲裁探针 (Step3 前置: 只记录 decide() 结论, 不改执行) ----
+            self._arb_probe(now)
 
             # ---- 喝药优先 ----
             pot = None
