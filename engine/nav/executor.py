@@ -160,7 +160,9 @@ class Navigator:
         # 路线起跳的跳键按住时长 (ms): 游戏长按跳更高更远; 95ms 小跳上不了高台阶
         self.jump_hold_ms = float(rt.get("jump_hold_ms", 310))
         self.degraded_until = 0.0    # 路线边反复失败 -> 简易巡逻兜底的截止时刻
-        self._dead_ladders = set()   # 连续失败到上限的梯子 (本次会话优先绕开)
+        from nav.penalties import PenaltyBook
+        self._pen = PenaltyBook()                     # 规划层账本 (Step 5a)
+        self._dead_ladders = self._pen.dead_ladders   # 连续失败到上限的梯子(同引用)
         # 爬梯刚上来时小地图吸附会滞后 1~2px, 平台归属可能还是下面那条 ->
         # 先信 ladder 的 to 平台 (信任窗 1.0s), 免得判"站错平台"又走回去
         self._trust_plat_id = None
@@ -228,10 +230,10 @@ class Navigator:
         self.si = 0              # 当前步下标
         self.goal = None         # 当前目标站桩点
         self.goal_i = -1
-        self._bad_goals: set = set()
-        self._bad_until: dict = {}   # {目标下标: 到期时刻} — 拉黑带期限, 过期自动重试
-        self.penalties: dict = {}    # {("link"|"ladder"|"walk", ...): 附加成本}
-        self._edge_fails: dict = {}
+        self._bad_goals: set = self._pen.bad_goals
+        self._bad_until = self._pen.bad_until   # {目标下标: 到期时刻} (带期限拉黑)
+        self.penalties = self._pen.penalties    # {("link"|"ladder"|"walk", ...): 附加成本}
+        self._edge_fails = self._pen.edge_fails
         self._air = False        # 空中/爬梯中 (离平台属预期)
         self._attempts = 0       # 当步动作尝试数 (解卡跳/重起跳)
         self._t_act = 0.0        # 当前阶段起始时刻 (可被"门禁暂停"顺延)
@@ -595,19 +597,9 @@ class Navigator:
 
         # 边惩罚随时间衰减 (防"久了不再攀爬"): 每 60s 减半, 失败计数同步递减。
         # 只有加不减时, 梯子/跳跃边失败几次后成本被罚到极高 -> 寻路永久绕开它。
-        if now - self._t_penalty_decay >= 60.0:
-            self._t_penalty_decay = now
-            _nb = len(self.penalties)
-            for k in list(self.penalties):
-                self.penalties[k] *= 0.5
-                if self.penalties[k] < 1.0:
-                    del self.penalties[k]
-            for k in list(self._edge_fails):
-                self._edge_fails[k] -= 1
-                if self._edge_fails[k] <= 0:
-                    del self._edge_fails[k]
-            if _nb and len(self.penalties) != _nb:
-                print(f"[nav] 边惩罚衰减: {_nb} -> {len(self.penalties)} 条")
+        _nb, _na = self._pen.decay(now)
+        if _nb and _na != _nb:
+            print(f"[nav] 边惩罚衰减: {_nb} -> {_na} 条")
 
         # 不在爬梯阶段却还按着爬梯键 (换路/到达/受击后的残留) -> 立即松开,
         # 否则角色会一直往上/下爬 ("原地呆住" 的一种)
@@ -665,17 +657,13 @@ class Navigator:
         # 日志里 目标#2..#10 各走了 19~20 次, 而 #0/#1/#11..#17 只走了 1~3 次就被拉黑
         # (下跳落点判定太严/爬梯超时/卡死), 巡逻序越走越少 -> 用户看到"挂久了忘了路线,
         # 只在几级台阶上来回走"。现在每个目标拉黑 N 秒后自动重试。
-        _expired = [i for i, t in self._bad_until.items() if t <= now]
-        for i in _expired:
-            self._bad_until.pop(i, None)
-            self._bad_goals.discard(i)
+        for i in self._pen.expire_goals(now):
             _st = self._goals[i] if 0 <= i < n else None
             print(f"[nav] 目标#{i} 拉黑到期 -> 重新纳入巡逻"
                   + (f" (p{_st.platform}@{_st.x})" if _st is not None else ""))
-        if len(self._bad_goals) >= n:
+        if self._pen.goals_all_bad(n):
             print(f"[nav] {n} 个目标都失败过 — 拉黑重置再试 (惩罚保留)")
-            self._bad_goals.clear()
-            self._bad_until.clear()
+            self._pen.reset_goals()
         start = (self.goal_i + 1) % n
         for k in range(n):
             i = (start + k) % n
@@ -764,8 +752,8 @@ class Navigator:
                      and any(_step_edge(s) == key for s in res["steps"]))
         if res is None or loop_edge:
             if self.goal_i is not None and self.goal_i >= 0:
-                self._bad_goals.add(self.goal_i)
-                self._bad_until[self.goal_i] = now + _BAD_GOAL_RETRY_S
+                self._pen.blacklist_goal(self.goal_i,
+                                        now + _BAD_GOAL_RETRY_S)
                 print(f"[nav] 换目标: 目标#{self.goal_i} {why} — 拉黑跳过 "
                       f"({_BAD_GOAL_RETRY_S:.0f}s 后自动重试)")
             else:
@@ -818,8 +806,7 @@ class Navigator:
         if self.si < len(self.steps):
             key = _step_edge(self.steps[self.si])
             if key is not None:
-                self._edge_fails.pop(key, None)
-                self.penalties.pop(key, None)
+                self._pen.clear_edge(key)
         self.si += 1
         if self.si >= len(self.steps):
             self._finish_goal(now)
@@ -961,19 +948,17 @@ class Navigator:
             _gi = int(getattr(self, "goal_i", -1) or -1)
             _goals = getattr(self, "_goals", None) or []
             if 0 <= _gi < len(_goals):
-                self._bad_until[_gi] = _tn + _BAD_GOAL_RETRY_S
-                self._bad_goals.add(_gi)
+                self._pen.blacklist_goal(_gi, _tn + _BAD_GOAL_RETRY_S)
                 print(f"[nav] 目标#{_gi} 反复失败({self._rep_n} 次) -> 拉黑 "
                       f"{_BAD_GOAL_RETRY_S:.0f}s 换点")
             self.degraded_until = max(float(getattr(self, "degraded_until", 0.0) or 0.0),
                                       _tn + 30.0)
             self._rep_sig, self._rep_n = None, 0
         if key is not None and count and (hard or not _misplaced):
-            self._edge_fails[key] = self._edge_fails.get(key, 0) + 1
-            n = self._edge_fails[key]
+            n, _pen_cost = self._pen.add_edge_fail(key, self.penalty_cost,
+                                                   self.max_edge_fails)
             if n >= self.max_edge_fails:
-                self.penalties[key] = n * self.penalty_cost
-                print(f"[nav] 边{key} 失败{n}次 -> 惩罚+{self.penalties[key]:.0f} "
+                print(f"[nav] 边{key} 失败{n}次 -> 惩罚+{_pen_cost:.0f} "
                       f"换路 (麦嘟嘟边失败计数)")
             else:
                 print(f"[nav] 边{key} 失败{n}/{self.max_edge_fails} 次 -> 重寻路重试")
@@ -984,8 +969,7 @@ class Navigator:
                 # key[1] 是 Ladder.id, 不是列表下标 (删过梯子后 id 会稀疏)
                 _lx = next((l.x for l in self.map.ladders
                             if getattr(l, "id", None) == key[1]), None)
-                self.penalties[key] = 1e6
-                self._dead_ladders.add(key[1])
+                self._pen.mark_ladder_dead(key[1])
                 print(f"[nav] 梯子 x={_lx} 连续失败{n}次 -> 本次会话优先绕开 "
                       f"(抓不上/画偏了, 到路线页用微调工具核对)")
             if n >= self.max_edge_fails + 1:
@@ -1301,9 +1285,8 @@ class Navigator:
                 if self._climb_hits >= 2:
                     _eid = (_s0.get("edge") or (None, None))[1]
                     if _eid is not None:
-                        self._dead_ladders.add(int(_eid))
                         # find_route 只认 penalties: 不压成本的话重规划还会选这条梯
-                        self.penalties[("ladder", int(_eid))] = 1e6
+                        self._pen.mark_ladder_dead(int(_eid))
                     return self._fail_step(
                         now, dot, plat,
                         f"爬梯连续受击 {self._climb_hits} 次 -> 本次会话绕开该梯",
