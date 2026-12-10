@@ -177,6 +177,7 @@ class FarmLoop:
         self._prev_hp = None                       # 上一帧 HP (检测受击掉血)
         self.dmg_hp_drop = float(p.get("damage_hp_drop", 0.03))
         self._ack_fail = 0
+        self._ack_resync_seen = 0      # injector.resync_serial 的上次值 (变化=已自救 -> 清零)
         self.holds.pause("gate")     # 启动即暂停注入, 等第一帧门禁通过再恢复
         self._break_until = 0.0
         self._deadlines = {}
@@ -934,6 +935,51 @@ class FarmLoop:
                 self._pot_cd[kind] = now + 15.0
         return ok
 
+    def _ack_fail_step(self) -> int:
+        """ACK 失败计数: injector 刚做过序号自救就清零, 不把错位升级成停机。
+
+        ★ 实测 (2026-12-10): 盒子复位后 index 从 0 重数, 我们期望 381 ->
+          Response mismatch x5 -> 停机 -> 注入全停 -> 角色原地站着被怪打死。
+        """
+        inj = getattr(self, "inj", None)
+        ser = int(getattr(inj, "resync_serial", 0) or 0)
+        if ser != int(getattr(self, "_ack_resync_seen", 0) or 0):
+            self._ack_resync_seen = ser
+            if int(getattr(self, "_ack_fail", 0) or 0) > 0:
+                print("[farm] KMBox 序号已自救 -> ACK 失败计数清零 (不停机)")
+            return 0
+        return int(getattr(self, "_ack_fail", 0) or 0) + 1
+
+    def _stop_safety(self, why: str = "") -> None:
+        """★ 停机止损: 程序一停就不再发键, 角色会站在原地被打死 (2026-12-10 实测)。
+
+        停之前做三件事: ①硬释放所有键/鼠标键 ②攻击框里还有怪就补一瓶 HP 药
+        ③配了回城键 (safety.town_key) 就按回城 —— 至少不留在原地挨打。
+        """
+        inj = getattr(self, "inj", None)
+        if inj is None:
+            return
+        try:
+            out = inj.hard_release_all()
+            print(f"[safety] 停机止损({why}): 硬释放 {out}")
+        except Exception as e:                     # noqa: BLE001
+            print(f"[safety] 停机止损({why}): 硬释放失败 {e!r}")
+        try:
+            mobs, _all = self.combat.mobs_snapshot()
+        except Exception:                          # noqa: BLE001
+            mobs = ()
+        _s = ((getattr(self, "cfg", {}) or {}).get("safety") or {})
+        try:
+            if mobs and bool(_s.get("potion_on_stop", True)):
+                inj.tap("hp_pot", 90)
+                print(f"[safety] 停机止损({why}): 框内还有 {len(mobs)} 只怪 -> 补一瓶 HP 药")
+            _town = str(_s.get("town_key") or "").strip()
+            if _town:
+                inj.tap(_town, 120)
+                print(f"[safety] 停机止损({why}): 按回城键 {_town}")
+        except Exception as e:                     # noqa: BLE001
+            print(f"[safety] 停机止损({why}): 应急按键失败 {e!r}")
+
     def _status(self, now: float) -> None:
         if now - self._t_status < 10.0:
             return
@@ -1126,6 +1172,7 @@ class FarmLoop:
                 self._t_status0 = now
             if self._stop is not None and self._stop.is_set():
                 print("[farm] 收到停止信号, 结束")
+                self._stop_safety("manual")
                 break
             if self._t_end is not None and now >= self._t_end:
                 print("[farm] 到达设定时长, 停止")
@@ -1133,6 +1180,7 @@ class FarmLoop:
             # 攻击线程致命错误 (kmbox 掉线等) -> 主循环收口, 别让界面一直显示"运行中"
             if getattr(self, "_atk_fatal", None):
                 print(f"[farm] 攻击线程致命错误 -> 停止挂机: {self._atk_fatal}")
+                self._stop_safety("atk-fatal")
                 ok_all = False
                 break
 
@@ -1382,9 +1430,10 @@ class FarmLoop:
                 if pot:
                     self._ack_fail = 0
                 else:
-                    self._ack_fail += 1
+                    self._ack_fail = self._ack_fail_step()
                 if self._ack_fail >= self.max_ack_fail:
                     print(f"[farm] 连续 {self._ack_fail} 次 ACK 失败 -> 停止")
+                    self._stop_safety("potion-ack")
                     ok_all = False
                     break
                 # 注意: **不能 continue** —— 喝药是 kmbox 同步往返(一次 tap ~0.3-0.5s),
@@ -1554,9 +1603,10 @@ class FarmLoop:
                 if ok:
                     self._ack_fail = 0
                 else:
-                    self._ack_fail += 1
+                    self._ack_fail = self._ack_fail_step()
                     if self._ack_fail >= self.max_ack_fail:
                         print(f"[farm] 连续 {self._ack_fail} 次 ACK 失败 -> 停止")
+                        self._stop_safety("nav-ack")
                         ok_all = False
                         break
             self._status(now)
@@ -2904,9 +2954,12 @@ class FarmLoop:
                     self._stand_logged = False
                     self._hold_t = 0.0
                     return
-                if now - getattr(self, "_prom_log_t", 0.0) > 1.0:
+                self._prom_n = int(getattr(self, "_prom_n", 0)) + 1
+                if now - getattr(self, "_prom_log_t", 0.0) > 1.5:
+                    print(f"[atk] 目标不可用({_snap.get('status')}) -> 快速切换攻击框内目标"
+                          f" (本轮累计 {self._prom_n} 次)")
                     self._prom_log_t = now
-                    print(f"[atk] 目标不可用({_snap.get('status')}) -> 快速切换攻击框内目标")
+                    self._prom_n = 0
                 _target = _prom
                 _snap = self.combat.target_snapshot()
 

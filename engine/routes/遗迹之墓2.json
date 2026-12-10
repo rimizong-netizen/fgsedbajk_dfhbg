@@ -57,9 +57,9 @@
   {
    "id": 0,
    "from_platform": 2,
-   "from_x": 12,
+   "from_x": 41,
    "to_platform": 0,
-   "to_x": 12
+   "to_x": 45
   }
  ],
  "portal_links": [],
@@ -81,7 +81,7 @@
  "attack_range_pixels": 250,
  "attack_range_height_pixels": 70,
  "minimap_rect_source": "manual",
- "detect_conf": 0.8,
+ "detect_conf": 0.82,
  "color_dist": 40.0,
  "edge_min": 0.5,
  "confirm_frames": 2,
@@ -449,5 +449,5 @@
    }
   }
  },
- "saved_at": "2026-12-08 06:04:26"
+ "saved_at": "2026-12-09 05:49:00"
 }

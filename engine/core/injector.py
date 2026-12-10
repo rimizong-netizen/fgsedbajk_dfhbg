@@ -127,7 +127,61 @@ class Injector:
         # ⚠ 必须是 RLock: click_at 持锁后还要调 abs_move_to (同线程再取一次锁)。
         # 用普通 Lock 会自我死锁 -> 整个注入子系统永久卡死 (自动重连/自动卖装必踩)。
         self._lk = threading.RLock()
+        # ★ ACK 序号错位自愈 (2026-12-10 实机死因):
+        #   KMBox 复位后序号从 0 重数, 我们还在 381 -> 每条都 Response mismatch ->
+        #   上层"连续 5 次 ACK 失败"停机 -> 注入全停 -> 角色站桩被打死。
+        #   这里把 mismatch 就地消化: 重新握手(序号归零), 并用 resync_serial 通知上层清零计数。
+        self.resync_serial = 0         # 每成功自救一次 +1
+        self.ack_mismatch_n = 0        # 累计错位次数 (诊断)
+        self._resyncing = False
+        self._install_ack_guard()
         self.last = None  # 最近按键 (name, t) — UI 按键记录
+
+    def _install_ack_guard(self) -> None:
+        """给底层客户端的 ACK 校验挂一层: 一旦 Response mismatch 就地 resync。
+
+        只改实例属性, 不动 site-packages: 打包进 exe 的库文件保持原样。
+        """
+        cli = getattr(self, "client", None)
+        if cli is None or getattr(cli, "_dsh_ack_guard", False):
+            return
+        orig = getattr(cli, "_recv_validate", None)
+        if orig is None:
+            return
+
+        def _guarded(expected, *a, **kw):
+            try:
+                return orig(expected, *a, **kw)
+            except Exception as e:                 # noqa: BLE001
+                if "mismatch" in str(e).lower():
+                    self._on_mismatch()
+                raise
+
+        try:
+            cli._recv_validate = _guarded
+            cli._dsh_ack_guard = True
+            cli._dsh_recv_orig = orig
+        except Exception:                          # noqa: BLE001
+            pass
+
+    def _on_mismatch(self) -> None:
+        """序号错位一次就自救 (不累积): 排空残留 -> 重新握手 (客户端序号归零)。"""
+        if getattr(self, "_resyncing", False):
+            return
+        self._resyncing = True
+        try:
+            self.ack_mismatch_n = int(getattr(self, "ack_mismatch_n", 0)) + 1
+            try:
+                self._drain_sock()
+                self.client.connect()
+            except Exception as e:             # noqa: BLE001
+                print(f"[inject] 序号错位自救失败 (第 {self.ack_mismatch_n} 次): {e!r}")
+                return
+            self.resync_serial = int(getattr(self, "resync_serial", 0)) + 1
+            print(f"[inject] 序号错位 -> 已自动 resync "
+                  f"(第 {self.ack_mismatch_n} 次, serial={self.resync_serial})")
+        finally:
+            self._resyncing = False
 
     def _dry_ok(self) -> bool:
         """演练模式统一出口: 打一次日志然后当成成功"""
@@ -266,7 +320,9 @@ class Injector:
                 pass
             try:
                 self.client.connect()
-                print(f"[inject] 已 resync{(' (' + reason + ')') if reason else ''}")
+                self.resync_serial = int(getattr(self, "resync_serial", 0)) + 1
+                print(f"[inject] 已 resync{(' (' + reason + ')') if reason else ''} "
+                      f"(serial={self.resync_serial})")
                 return True
             except Exception as e:                 # noqa: BLE001
                 print(f"[inject] resync 失败: {e!r}")
@@ -298,6 +354,7 @@ class Injector:
         try:
             self._drain_sock()
             self.client.connect()
+            self.resync_serial = int(getattr(self, "resync_serial", 0)) + 1
             return True
         except Exception as e:                         # noqa: BLE001
             print(f"[inject] 盒子重连失败: {e}")
