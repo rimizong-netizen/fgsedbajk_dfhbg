@@ -7,6 +7,8 @@
 """
 from __future__ import annotations
 
+import time
+
 
 def assign_platform(platforms, snap, x, y, prev_plat=None, prev_tier=None):
     """-> (平台 or None, 档位字符串)。
@@ -173,3 +175,95 @@ def pick_candidate(cands, to_route, snap_point, base_yellow, dx, dy,
         return None
     _, c, rr, plat = best
     return (c, rr, plat)
+
+def update_dot_locked(host, frame, hit):
+    """黄点 -> 路线坐标/平台: 对齐底图 -> to_route -> 平台归属 -> 运动反馈。"""
+    """黄点 -> 路线坐标/平台 (M6c 核心)。主循环与导航的走步紧循环共用。
+
+    为什么要抽出来: 对齐 Mdd 的 _walk_to_x —— 他们 30ms 走一小步、**每步重新读
+    小地图黄点**; 我们原来是"走一段 -> 等下一圈主循环(0.6s) -> 再走一步", 过冲了
+    也要等半秒才知道 -> 过冲->回头->又过冲 = 用户说的"走路呆傻"。
+    返回 (路线坐标 or None, 平台 or None); 中间量存 host._dot_hit/_dot_rx/_dot_ry/
+    _dot_asc/_dot_route/_dot_plat 供日志与导航使用。
+    """
+    host._dot_n += 1
+    _now = time.monotonic()
+    if host._dot_t0 <= 0.0:
+        host._dot_t0 = _now
+    elif _now - host._dot_t0 >= 1.0:
+        host.dot_hz = host._dot_n / (_now - host._dot_t0)
+        host._dot_n = 0
+        host._dot_t0 = _now
+    pos, ok2 = host.ppoint.feed(hit)
+    # --- 抗丢失 / 抗跳变 (2026-10-27) ---
+    _now = time.monotonic()
+    if ok2 and pos is not None:
+        _hp = host._dot_hold
+        _far = (_hp is not None
+                and (_now - host._dot_last_ok_t) <= _DOT_JUMP_GRACE_S
+                and ((pos[0] - _hp[0]) ** 2
+                     + (pos[1] - _hp[1]) ** 2) ** 0.5 > _DOT_JUMP_PX)
+        if _far:
+            host._dot_jump_n += 1
+            if host._dot_jump_n < _DOT_JUMP_N:
+                pos = _hp            # 当噪声: 沿用上次位置
+            else:
+                host._dot_jump_n = 0
+                host._dot_hold = pos
+                host._dot_last_ok_t = _now
+        else:
+            host._dot_jump_n = 0
+            host._dot_hold = pos
+            host._dot_last_ok_t = _now
+    elif host._dot_hold is not None:
+        # 本帧没认出 (被挡住/门禁暂停): 短时间内沿用上次位置, 别报丢
+        if (_now - host._dot_last_ok_t) <= _DOT_HOLD_S:
+            pos, ok2 = host._dot_hold, True
+        else:
+            host._dot_jump_n = 0
+    host._dot = pos if ok2 else None
+    host._dot_hit = hit
+    host._dot_rx = host._dot_ry = None
+    host._dot_asc, host._dot_plat, host._dot_route = -1.0, None, None
+    if host.route_map is None or host.patrol_on or host._dot is None:
+        return host._dot_route, host._dot_plat   # 非路线模式: 不换算路线坐标
+    # 路线模式: 没有内嵌坐标 -> 底图对齐(asc)换算; 对齐失败不可信 -> None
+    rr = hit.get("route") if hit else None
+    if rr is None:
+        from vision.marker import align_base
+        dx, dy, asc = align_base(hit.get("crop") if hit else None,
+                                 host.route_base)
+        host._dot_asc = asc
+        if asc >= 0.6:
+            rx = host._dot[0] - dx
+            ry = host._dot[1] - dy
+            rx, ry = host.route_map.to_route(rx, ry)
+            rr = (rx, ry, host._dot_plat_of(rx, ry))
+    else:
+        host._dot_asc = hit.get("asc", -1.0) if hit else -1.0
+    if rr is not None and host._dot_asc >= 0.6:
+        rx, ry, plat = rr
+        host._dot_rx, host._dot_ry = rx, ry
+        # 原样位置: 离平台不清空 (nav 落地等待要用)
+        host._dot_route = (rx, ry)
+        host._dot_plat = plat
+    return host._dot_route, host._dot_plat
+
+def fresh_route_dot_locked(host):
+    """取新鲜的黄点(带缓存/时效)。"""
+    try:
+        frame, _, _ = host.cap.latest()
+        if frame is None or host.dec.box is None:
+            return host._dot_route, host._dot_plat
+        hit = host.ppoint.locate(frame, host.dec)
+        host._pick_dot(hit)
+        return host._update_dot(frame, hit)
+    except Exception:  # noqa: BLE001
+        return host._dot_route, host._dot_plat
+
+def fresh_route_dot(host):
+    """取新鲜的黄点(加锁包装)。"""
+    """导航走步紧循环专用: 现读一帧 -> 黄点 -> 路线坐标/平台 (Mdd 同款每步重读)。
+    拿不到新帧/锚点 -> 返回上次结果 (导航交回主循环等待)。"""
+    with host._dot_lock:
+        return host._fresh_route_dot_locked()
