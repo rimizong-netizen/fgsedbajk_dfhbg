@@ -165,34 +165,44 @@ class Injector:
             pass
 
     def _rebuild_link(self) -> bool:
-        """关掉旧 socket -> 排空 -> 重新握手。
+        """重建链路: 造新 socket -> 关旧 -> 换上 -> 重新握手。
 
-        为什么必须关旧的: 半开/残留的连接会持续回**垃圾帧**(实测 cmd=0x23234343),
-        只 resync 序号治不了, 下一次按键立刻又错位。
+        重要: kmbox_universal 的 connect() 只重置序号+发 CONNECT，**不会自建 socket**；
+        所以必须先按它自己的 _socket_factory() 造一个新 socket，绝不能把 _sock 置 None
+        (否则后续 sendto(None) -> AttributeError, 注入直接中断)。
         """
+        import socket as _socket
         import time as _t
         cli = getattr(self, "client", None)
         if cli is None:
             return False
+        fac = getattr(cli, "_socket_factory", None)
+        new = None
         try:
-            f = getattr(cli, "close", None)
-            if callable(f):
-                f()
+            new = fac() if callable(fac) else _socket.socket(_socket.AF_INET, _socket.SOCK_DGRAM)
+        except Exception as e:                 # noqa: BLE001
+            print(f"[inject] 重建 socket 失败: {e!r}")
+        if new is not None:
+            try:
+                new.settimeout(float(getattr(cli, "timeout", 2.0) or 2.0))
+            except Exception:                  # noqa: BLE001
+                pass
+        old = getattr(cli, "_sock", None)
+        try:
+            if old is not None:
+                old.close()
         except Exception:                      # noqa: BLE001
             pass
         try:
-            sock = getattr(cli, "_sock", None)
-            if sock is not None:
-                sock.close()
+            cli.close()                        # 停 monitor 等(若实现里有)
         except Exception:                      # noqa: BLE001
             pass
+        if new is None:
+            return False                       # 保留旧引用(虽已关) 也好过留 None
+        cli._sock = new
+        _t.sleep(0.05)
         try:
-            cli._sock = None
-        except Exception:                      # noqa: BLE001
-            pass
-        _t.sleep(0.05)                         # 给盒子一点时间释放旧会话
-        try:
-            cli.connect()
+            cli.connect()                      # 重置 index=0 + 发 CONNECT
             return True
         except Exception as e:                 # noqa: BLE001
             print(f"[inject] 重连失败: {e!r}")
