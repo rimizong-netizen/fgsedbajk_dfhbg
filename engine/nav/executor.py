@@ -439,6 +439,7 @@ class Navigator:
             phase=_ph,
             in_transition=bool(st in ("LADDER", "JUMP", "DROP")),
             mid_air=bool(self.mid_air),
+            airborne=bool(self.airborne),
             on_ladder=bool(getattr(self, "_climb_mounted", False)),
             ground_edge=bool(self.ground_edge_move),
             edge_critical=bool(self.drop_critical),

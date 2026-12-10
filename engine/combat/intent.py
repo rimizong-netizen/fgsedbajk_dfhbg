@@ -21,3 +21,5 @@ class CombatIntent:
     suppress_attack: bool = False      # 过渡协同/爬梯受击抑制
     unreachable: bool = False          # 目标纵向不可达
     turn_guard_active: bool = False    # 刚转身, 方向键仍要拦 (Step 3a)
+    owns_movement: bool = False        # 战斗是否拥有移动权 (Step 3b)
+    route_first_attack: bool = True    # 路线优先: 战斗不冻结导航

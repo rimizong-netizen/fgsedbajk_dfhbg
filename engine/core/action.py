@@ -7,7 +7,7 @@
 数据流(单向):
     Navigator      --intent()-->  NavIntent     ┐
     CombatController --intent()--> CombatIntent ├--> decide() --> ActionDecision
-    输入层暂停                       paused      ┘
+    输入层暂停 / 移动权归属标志        paused 等   ┘
 
 约定:
   · 只有本模块可以决定"本帧移动控制权归谁 / 是否允许转身 / 是否抑制攻击"
@@ -30,35 +30,45 @@ class ActionDecision:
 
 
 def decide(nav, combat, paused: bool = False,
-           turn_guard_active: bool | None = None) -> ActionDecision:
-    """决策表 (first-hit wins)。顺序即语义, 与现有行为一一对应。
+           turn_guard_active: bool | None = None,
+           owns_movement: bool | None = None,
+           route_first_attack: bool | None = None) -> ActionDecision:
+    """决策表 (first-hit wins)。顺序即语义, 与现有行为逐条对应。
 
-    1 输入暂停(门禁/掉线/用户)          -> 全禁, 但保命喝药由 PotionUnit 白名单放行
-    2 导航关键段(真空中/梯上/出边缘)     -> 导航独占移动, 禁转身, 禁出刀
-    3 战斗过渡抑制(受击重试/动作点附近)  -> 导航走, 禁出刀
-    4 停步打(可打)                      -> 战斗拿移动权; 地面边缘段禁转身
-    5 停步打(不可打)                    -> **放行导航** (修"只冻导航不出刀"死区)
-    6 其它                              -> 导航走, 允许转身/出刀
+    移动权归属 (allow_move) 的行顺序 = FarmLoop._nav_can_move 的历史顺序:
+    1 输入暂停(门禁/掉线/用户)          -> 全禁 (保命喝药走 PotionUnit 白名单)
+    2 导航关键段(梯上/真空中/出边缘)     -> 导航独占移动, 禁转身, 禁出刀
+    3 刚转身 或 停步打窗口               -> 战斗拿移动权(allow_move=False), 拦方向键
+    4 路线优先/战斗不管移动              -> 放行导航
+    5 地面边缘段                        -> 放行导航
+    6 战斗拥有移动权                     -> 冻结导航 (combat_owns_movement)
     """
     _tg = bool(turn_guard_active if turn_guard_active is not None
                else getattr(combat, "turn_guard_active", False))
-    _guard = guard_direction(paused, _tg, bool(getattr(combat, "wants_hold", False)))
+    _own = bool(owns_movement if owns_movement is not None
+                else getattr(combat, "owns_movement", False))
+    _rfa = bool(route_first_attack if route_first_attack is not None
+                else getattr(combat, "route_first_attack", True))
+    _hold = bool(getattr(combat, "wants_hold", False))
+    _guard = guard_direction(paused, _tg, _hold)
     if paused:
         return ActionDecision("none", False, False, False, _guard, "input_paused")
-    if getattr(nav, "edge_critical", False) or getattr(nav, "mid_air", False) \
-            or getattr(nav, "on_ladder", False):
+    # 与旧 _nav_can_move 逐条等价: state=="LADDER" / airborne(严格离地) / edge_critical
+    if (str(getattr(nav, "state", "")).upper() == "LADDER"
+            or getattr(nav, "airborne", False)
+            or getattr(nav, "edge_critical", False)):
         return ActionDecision("nav", True, False, False, _guard,
                               f"nav_transition({getattr(nav, 'state', '?')}"
                               f"/{getattr(nav, 'phase', '-')})")
-    if getattr(combat, "suppress_attack", False):
-        return ActionDecision("nav", True, True, False, _guard, "combat_suppress")
-    if getattr(combat, "wants_hold", False):
-        if getattr(combat, "can_attack", False):
-            return ActionDecision("combat", False, not getattr(nav, "ground_edge", False),
-                                  getattr(combat, "face_ready", False), _guard,
-                                  f"attack_hold({getattr(combat, 'hold_reason', '')})")
-        return ActionDecision("nav", True, True, False, _guard, "hold_but_no_target")
-    return ActionDecision("nav", True, True, True, _guard, "free")
+    if _tg or _hold:
+        _why = "turn_guard" if _tg else f"attack_hold({getattr(combat, 'hold_reason', '')})"
+        return ActionDecision("combat", False, not getattr(nav, "ground_edge", False),
+                              bool(getattr(combat, "face_ready", False)), _guard, _why)
+    if _rfa or not _own:
+        return ActionDecision("nav", True, True, True, _guard, "route_first")
+    if getattr(nav, "ground_edge", False):
+        return ActionDecision("nav", True, True, True, _guard, "ground_edge")
+    return ActionDecision("combat", False, True, True, _guard, "combat_owns_movement")
 
 def guard_direction(paused: bool = False, turn_guard_active: bool = False,
                     wants_hold: bool = False) -> bool:

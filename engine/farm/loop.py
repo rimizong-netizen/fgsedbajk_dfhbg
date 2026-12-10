@@ -1886,31 +1886,33 @@ class FarmLoop:
     def _nav_can_move(self, now: float = None):
         """路线优先: 战斗目标状态不冻结导航；跨平台动作仍由导航接管。
 
-        例外: 停步打 (_stand_until, mob.stand_and_attack) 期间不许导航抢方向键 ——
-        否则边走边打会把怪走出攻击框, 目标丢失后看起来像"打一半放弃"。
+        ★ Step 3b: 这份"移动权归谁"的判定已收进 core.action.decide(),
+        这里只负责把两侧事实组装成 CombatIntent 并把结论读出来。
+        行顺序与历史实现逐条等价:
+          梯上/真空中/出边缘 -> 放行 ; 刚转身/停步打 -> 冻结 ;
+          路线优先或战斗不管移动 -> 放行 ; 地面边缘 -> 放行 ; 否则冻结。
         """
+        from core.action import decide
+        from combat.intent import CombatIntent
         now = time.monotonic() if now is None else now
         nav = getattr(self, "nav", None)
-        state = str(getattr(nav, "state", "")).upper()
-        # ★ 跨平台步 (爬梯/起跳/下跳) 必须**先于**停步打放行:
-        #   否则"停步打"把导航整个冻住 -> 到了下跳点却不下跳 -> 黄点 3s 未移动
-        #   触发重定位 -> 在怪堆里干等挨打 (战斗侧仍由 drop_critical 抑制出刀)
-        if state == "LADDER":
+        if nav is None:
             return True
-        if getattr(nav, "airborne", False) or getattr(nav, "drop_critical", False):
-            return True
-        if self._turn_guard_active(now):
-            return False
-        if now < self._stand_until:
-            return False
-        if (self.combat.route_first_attack
-                or not self.combat.owns_movement):
-            return True
-        if getattr(nav, "ground_edge_move", False):
-            return True
-        return False
-
-    # ---- 掉线自动检测 + 自动登录 ----
+        nav_i = nav.intent()
+        combat_i = CombatIntent(
+            wants_hold=bool(now < float(getattr(self, "_stand_until", 0.0) or 0.0)),
+            hold_reason="stand_and_attack",
+            turn_guard_active=bool(self._turn_guard_active(now)),
+            face_ready=not (now < float(getattr(self, "_face_settle_until", 0.0) or 0.0)),
+            owns_movement=bool(getattr(self.combat, "owns_movement", False)),
+            route_first_attack=bool(getattr(self.combat, "route_first_attack", True)),
+        )
+        d = decide(nav_i, combat_i, paused=False,
+                   turn_guard_active=combat_i.turn_guard_active,
+                   owns_movement=combat_i.owns_movement,
+                   route_first_attack=combat_i.route_first_attack)
+        self._last_move_decision = d
+        return bool(d.allow_move)
     def _tick_disconnect(self, frame, now: float):
         """三层检测 + (可选)自动登录。挂机中零负担, 掉线时自动恢复。
 

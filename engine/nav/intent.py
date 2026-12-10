@@ -16,7 +16,8 @@ class NavIntent:
     state: str = "IDLE"          # IDLE/WALK/LADDER/JUMP/DROP/PORTAL/TELEPORT
     phase: str | None = None     # TO_X/ACT/EDGE/CLIMB/WAIT
     in_transition: bool = False  # 正在做跨平台动作 (爬梯/跳/下跳)
-    mid_air: bool = False        # 真离地 (不含地面边缘/起跳宽限)
+    mid_air: bool = False        # 预期离地 (_air, 含地面边缘/起跳宽限)
+    airborne: bool = False       # 真的离地 (仅 JUMP/DROP 且非地面边缘)
     on_ladder: bool = False      # 已挂上梯子
     ground_edge: bool = False    # 仍在地面上的边缘段 (= 旧 ground_edge_move)
     edge_critical: bool = False  # 下跳关键瞬间 (= 旧 drop_critical)
