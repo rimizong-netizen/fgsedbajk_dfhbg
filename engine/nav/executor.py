@@ -17,6 +17,7 @@ tick 返回值: None=本 tick 无动作 / True=已注入且 ACK ok / False=ACK �
 """
 from __future__ import annotations
 
+import re
 import time
 from types import SimpleNamespace
 
@@ -934,7 +935,15 @@ class Navigator:
         #   p1≠p2" 连续几十次, 每次换路都生成不同的步序 -> 上面"同一位置连续 3 次软失败"
         #   永远凑不齐, 角色被钉在台阶交界处十几分钟打不到怪)。
         #   这里按"原因签名(数字归一)"计数: 6 次升级硬失败, 10 次拉黑当前目标 + 简易巡逻。
-        _sig = "".join(ch if not ch.isdigit() else "#" for ch in str(reason))[:60]
+        # ★ N2: "站错平台 pA≠pB" 的一对平台 id 排序归一, 让 p10≠p1 / p1≠p10 变成同一签名
+        #   (否则两句交替 -> 签名每次变 -> 下面的"连续 6 次/10 次"活锁保护永远不触发 ->
+        #    该图实测 10 分钟 站错平台 500+ 次 / 换路 260+ 次, 角色原地打转)
+        _r = str(reason)
+        _m = re.search(r"站错平台\s*p(\d+)\s*≠\s*p(\d+)", _r)
+        if _m:
+            _a, _b = sorted((int(_m.group(1)), int(_m.group(2))))
+            _r = f"站错平台 p{_a}≠p{_b}" + _r[_m.end():]
+        _sig = "".join(ch if not ch.isdigit() else "#" for ch in _r)[:60]
         _tn = now if isinstance(now, (int, float)) else time.monotonic()
         if _sig == getattr(self, "_rep_sig", None) and _tn - getattr(self, "_rep_t", 0.0) <= 20.0:
             self._rep_n = int(getattr(self, "_rep_n", 0)) + 1
