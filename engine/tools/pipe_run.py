@@ -40,6 +40,21 @@ def main() -> int:
     env = dict(os.environ)
     env["PYTHONIOENCODING"] = "utf-8"
 
+    # ---- 前置检查: 采集必须是"有画面"的, 否则这次实测毫无意义(会得到 INVALID) ----
+    import subprocess as _sp
+    probe = _sp.run([PY, "-X", "utf8", os.path.join("tools", "cap_probe.py"),
+                     "--backend", "dshow", "--frames", "12"],
+                    cwd=ENGINE, env=env, capture_output=True, text=True)
+    pout = (probe.stdout or "") + (probe.stderr or "")
+    print("[pipe] 采集预检:")
+    for l in pout.splitlines():
+        if ("READ" in l) or ("结论" in l):
+            print("      ", l.strip())
+    _black = ("亮度 0.0" in pout) or ("一帧都没读到" in pout)
+    if _black:
+        print("[pipe] INVALID: 采集无画面(纯黑/读不到帧) -> 先修 HDMI/拔插采集卡, 本次不启动实测")
+        return 2
+
     cmd = [PY, "-X", "utf8", os.path.join("tools", "run_farm.py"),
            "--minutes", str(a.minutes)]
     print(f"[pipe] 启动: {' '.join(cmd)}")
