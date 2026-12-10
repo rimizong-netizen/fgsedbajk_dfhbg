@@ -178,6 +178,7 @@ class FarmLoop:
         self.dmg_hp_drop = float(p.get("damage_hp_drop", 0.03))
         self._ack_fail = 0
         self._ack_resync_seen = 0      # injector.resync_serial 的上次值 (变化=已自救 -> 清零)
+        self._ack_heal_until = 0.0     # ACK 自救冷却截止 (期间不再重复释放/resync)
         self.holds.pause("gate")     # 启动即暂停注入, 等第一帧门禁通过再恢复
         self._break_until = 0.0
         self._deadlines = {}
@@ -950,11 +951,42 @@ class FarmLoop:
             return 0
         return int(getattr(self, "_ack_fail", 0) or 0) + 1
 
+    def _ack_heal(self, where: str = "") -> bool:
+        """连续 ACK 失败 -> **不停机**, 就地自救 (用户要求"一直挂机")。
+
+        实测 2026-12-10: 停机 = 死因。程序一停就不再发键, 角色站在怪堆里被打死。
+        所以这里: 硬释放(避免卡键) -> injector.resync(序号归零) -> 3s 冷却 -> 计数清零。
+        冷却期内失败不再叠加, 主循环继续走路线/打怪, 盒子恢复后自动接上。
+        """
+        inj = getattr(self, "inj", None)
+        now = time.monotonic()
+        if now < float(getattr(self, "_ack_heal_until", 0.0) or 0.0):
+            return False                           # 冷却中: 等盒子恢复
+        self.stats["ack_heal"] = int(self.stats.get("ack_heal", 0) or 0) + 1
+        print(f"[farm] 连续 {self._ack_fail} 次 ACK 失败({where}) -> 自救: "
+              f"释放+resync, 不停机 (第 {self.stats['ack_heal']} 次)")
+        if inj is not None:
+            try:
+                inj.hard_release_all()
+            except Exception as e:                 # noqa: BLE001
+                print(f"[farm] 自救: 硬释放失败 {e!r}")
+            try:
+                inj.resync(f"ack-fail x{self._ack_fail}")
+            except Exception as e:                 # noqa: BLE001
+                print(f"[farm] 自救: resync 失败 {e!r}")
+        self._ack_fail = 0
+        try:
+            self._ack_resync_seen = int(getattr(inj, "resync_serial", 0) or 0)
+        except Exception:                          # noqa: BLE001
+            pass
+        self._ack_heal_until = now + 3.0
+        return True
+
     def _stop_safety(self, why: str = "") -> None:
         """★ 停机止损: 程序一停就不再发键, 角色会站在原地被打死 (2026-12-10 实测)。
 
-        停之前做三件事: ①硬释放所有键/鼠标键 ②攻击框里还有怪就补一瓶 HP 药
-        ③配了回城键 (safety.town_key) 就按回城 —— 至少不留在原地挨打。
+        停之前只做两件事: ①硬释放所有键/鼠标键 ②攻击框里还有怪就补一瓶 HP 药。
+        **不回城** —— 用户要求一直挂机, 停机不等于要撤离这张图。
         """
         inj = getattr(self, "inj", None)
         if inj is None:
@@ -973,10 +1005,6 @@ class FarmLoop:
             if mobs and bool(_s.get("potion_on_stop", True)):
                 inj.tap("hp_pot", 90)
                 print(f"[safety] 停机止损({why}): 框内还有 {len(mobs)} 只怪 -> 补一瓶 HP 药")
-            _town = str(_s.get("town_key") or "").strip()
-            if _town:
-                inj.tap(_town, 120)
-                print(f"[safety] 停机止损({why}): 按回城键 {_town}")
         except Exception as e:                     # noqa: BLE001
             print(f"[safety] 停机止损({why}): 应急按键失败 {e!r}")
 
@@ -1432,10 +1460,7 @@ class FarmLoop:
                 else:
                     self._ack_fail = self._ack_fail_step()
                 if self._ack_fail >= self.max_ack_fail:
-                    print(f"[farm] 连续 {self._ack_fail} 次 ACK 失败 -> 停止")
-                    self._stop_safety("potion-ack")
-                    ok_all = False
-                    break
+                    self._ack_heal("potion")
                 # 注意: **不能 continue** —— 喝药是 kmbox 同步往返(一次 tap ~0.3-0.5s),
                 # 药键每分钟都在按的话, continue 会把导航/动作链整圈吃掉 -> 实测"换了图
                 # 原地不动"就是 MP 一直低于阈值 + 1s 冷却 <= 一圈耗时, 每圈都喝药每圈都跳过导航。
@@ -1605,10 +1630,7 @@ class FarmLoop:
                 else:
                     self._ack_fail = self._ack_fail_step()
                     if self._ack_fail >= self.max_ack_fail:
-                        print(f"[farm] 连续 {self._ack_fail} 次 ACK 失败 -> 停止")
-                        self._stop_safety("nav-ack")
-                        ok_all = False
-                        break
+                        self._ack_heal("nav")
             self._status(now)
             try:
                 from core.perfprobe import perf as _perf

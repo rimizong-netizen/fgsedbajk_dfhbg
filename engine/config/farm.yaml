@@ -26,9 +26,8 @@ macro:
   - 5.0
 safety:
   # ★ 停机止损: 程序停止后就不再发键, 角色会站桩被打死 (2026-12-10 实机)
-  #   停之前: 硬释放所有键 -> 框内有怪补一瓶 HP 药 -> 配了 town_key 就按回城
+  #   停之前: 硬释放所有键 -> 框内有怪补一瓶 HP 药。**不回城** (要一直挂机)
   potion_on_stop: true
-  town_key: ""            # 填回城卷轴/回城技能按键名 (keybinds.yaml 里的名字), 空=不按
   gate_bad_frames: 8
   gate_good_frames: 3
   resume_delay_s:

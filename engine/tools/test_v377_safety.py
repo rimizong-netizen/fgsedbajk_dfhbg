@@ -127,19 +127,53 @@ class _InjStop:
 st2 = SimpleNamespace()
 st2.inj = _InjStop()
 st2.combat = SimpleNamespace(mobs_snapshot=lambda: (["m1", "m2"], ["m1", "m2"]))
+# V378: 用户要求「不要回城, 一直挂机」-> 就算配了 town_key 也不许按回城
 st2.cfg = {"safety": {"town_key": "esc", "potion_on_stop": True}}
 FarmLoop._stop_safety(st2, "nav-ack")
 ck(calls[:1] == ["release"], "先硬释放所有键")
 ck("tap:hp_pot" in calls, "框内有怪 -> 补一瓶 HP 药")
-ck("tap:esc" in calls, "配了 town_key -> 按回城")
+ck("tap:esc" not in calls, "不回城 (V378: 配了 town_key 也不按)")
 ck(calls.index("release") < calls.index("tap:hp_pot"), "顺序: 先释放再补药")
 
-# 框内没怪 -> 不喝药; 未配 town_key -> 不回城
+# 框内没怪 -> 不喝药
 calls.clear()
 st2.combat = SimpleNamespace(mobs_snapshot=lambda: ([], []))
-st2.cfg = {"safety": {"town_key": ""}}
 FarmLoop._stop_safety(st2, "manual")
-ck(calls == ["release"], "无怪且无回城键 -> 只释放")
+ck(calls == ["release"], "无怪 -> 只释放")
+
+# ---------------- ③b ACK 失败自救: 不停机 ----------------
+print("③b _ack_heal: 连续 ACK 失败 -> 自救, 不停机")
+heal = []
+
+
+class _InjHeal:
+    resync_serial = 0
+
+    def hard_release_all(self):
+        heal.append("release")
+        return {}
+
+    def resync(self, reason=""):
+        heal.append("resync")
+        _InjHeal.resync_serial += 1
+        return True
+
+
+st3 = SimpleNamespace()
+st3.inj = _InjHeal()
+st3.stats = {}
+st3._ack_fail = 6
+st3._ack_heal_until = 0.0
+st3._ack_resync_seen = 0
+r1 = FarmLoop._ack_heal(st3, "nav")
+ck(r1 is True, "达到阈值 -> 触发自救")
+ck("release" in heal and "resync" in heal, "自救动作: 硬释放 + resync")
+ck(st3._ack_fail == 0, "计数清零 (主循环继续, 不停机)")
+ck(st3.stats.get("ack_heal") == 1, "自救次数已统计")
+ck(st3._ack_heal_until > time.monotonic(), "进入 3s 冷却")
+heal.clear()
+r2 = FarmLoop._ack_heal(st3, "nav")
+ck(r2 is False and not heal, "冷却期内不再重复释放/resync (防抖)")
 
 # ---------------- ④ nav: 同一失败原因高频重复 ----------------
 print("④ nav._fail_step: 反复失败 -> 硬失败/拉黑")
