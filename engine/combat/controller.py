@@ -388,6 +388,27 @@ class CombatController:
     def _copy_mobs(items) -> list:
         return [dict(m) for m in (items or [])]
 
+    # ------------------------------------------------------------ 只读快照
+    def intent(self):
+        """-> CombatIntent（ActionArbiter 唯一可读入口；本步只读，不接管判定）。
+
+        注意: 先在锁内取目标状态, 再在锁外取 owns_movement(它自己会拿锁), 避免嵌套加锁。
+        """
+        from combat.intent import CombatIntent
+        with self._lock:
+            target = self._target
+            status = str(self._target_status or "searching")
+            actionable = target is not None and status == "locked"
+            unreach = getattr(self, "_target_unreachable_since", None) is not None
+        return CombatIntent(
+            target_status=status,
+            has_target=target is not None,
+            can_attack=bool(actionable),
+            unreachable=bool(unreach),
+            owns_movement=bool(self.owns_movement),
+            route_first_attack=bool(getattr(self, "route_first_attack", True)),
+        )
+
     def perception_snapshot(self) -> dict:
         """原子读取同一批感知状态；返回副本，UI 不得持有扫描线程对象。"""
         with self._lock:

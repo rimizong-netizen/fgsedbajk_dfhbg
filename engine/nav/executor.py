@@ -537,6 +537,28 @@ class Navigator:
             return s.get("from_x")
         return None
 
+    # ------------------------------------------------------------ 只读快照
+    def intent(self):
+        """-> NavIntent（ActionArbiter 唯一可读入口；本步只读，不接管判定）。"""
+        from nav.intent import NavIntent
+        st = str(self.state).upper()
+        return NavIntent(
+            state=st,
+            phase=self.phase,
+            in_transition=bool(st in ("LADDER", "JUMP", "DROP")),
+            mid_air=bool(self._air),
+            airborne=bool(self.airborne),
+            on_ladder=bool(getattr(self, "_climb_mounted", False)),
+            ground_edge=bool(self.ground_edge_move),
+            edge_critical=bool(self.drop_critical),
+            last_dir=getattr(self, "last_dir", None),
+            paused=bool(getattr(self, "paused_hint", False)),
+            combat_hold=bool(getattr(self, "combat_hold_until", 0.0)),
+            attack_forbidden=bool(st in ("PORTAL", "TELEPORT")
+                                 or getattr(self, "_climb_mounted", False)),
+            clear_before_action=bool(self.clear_before_action()),
+        )
+
     def tick(self, now: float, dot, plat):
         """执行一步 -> None (无动作) | True/False (注入 ACK)"""
         self._tick_now = now          # 本 tick 时间基准 (供地面/空中派生属性用)
