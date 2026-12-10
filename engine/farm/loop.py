@@ -700,14 +700,9 @@ class FarmLoop:
     def _pick_dot(self, hit):
         """平台感知 + 就近跟踪 重选黄点候选 (地图含黄蘑菇/花等干扰)。
 
-        黄色连通域常不止一个 (本例 测试地图 有黄蘑菇顶), 单纯"最大面积"
-        会锁到静态蘑菇上 -> 黄点坐标不动 -> 误判「卡死」。把每个候选映射到
-        路线坐标后打分取最优:
-          1) 能吸附到路线平台者优先 (角色在平台上, 干扰物多在别处/贴地)
-          2) 距上一确认点近者优先 (跟踪, 防止跨帧乱跳别处)
-          3) 面积大者优先 (同等条件下取更显眼的)
-        选中的写回 hit["x"]/["y"] (供两帧确认), 并缓存
-        hit["route"]=(rx,ry,plat) 与 hit["asc"], 供门禁直接使用。
+        ★ Step 2c-3: 打分逻辑在 farm/dot_track.pick_candidate(); 这里只负责
+        align_base 对齐、asc 门槛、候选字段归一、写回 hit 与平台归属。
+        打分 keys(动过/底图静态/图外/可吸附/就近/面积) 见 dot_track 的 docstring。
         """
         if hit is None or not hit.get("cands"):
             return
@@ -722,65 +717,23 @@ class FarmLoop:
             if "cx" not in c:
                 c["cx"] = c.get("x", 0.0)
                 c["cy"] = c.get("y", 0.0)
-        rmap, prev = self.route_map, self._dot
-        base_y = self._base_yellow
+        rmap = self.route_map
         try:                       # 路线 x 范围 (给"出图候选"打罚分用)
             _xmin = min(float(p.x0) for p in rmap.platforms) - 8.0
             _xmax = max(float(p.x1) for p in rmap.platforms) + 8.0
         except (ValueError, AttributeError):
             _xmin = _xmax = None
-        best = None
-        best_all = None          # 忽略拉黑时的最优 (全部被拉黑就退回它, 别丢点)
-        best_in = None           # 只含"在整张图 x 范围内"的候选
-        _excl = getattr(self, "_dot_excl", None) or {}
-        _now = time.monotonic()
-        for c in hit["cands"]:
-            rr = rmap.to_route(c["cx"] - dx, c["cy"] - dy)
-            plat = rmap.snap_point(rr[0], rr[1], marker=True)
-            if prev is not None:
-                d = ((c["cx"] - prev[0]) ** 2
-                     + (c["cy"] - prev[1]) ** 2) ** 0.5
-            else:
-                d = 0.0
-            # 底图同位置也是黄 -> 静态块(装饰/蘑菇); 只有"底图处非黄"才是活标记
-            static = False
-            if base_y is not None:
-                ix, iy = int(c["cx"] - dx), int(c["cy"] - dy)
-                if 0 <= iy < base_y.shape[0] and 0 <= ix < base_y.shape[1]:
-                    static = bool(base_y[iy, ix])
-            # 候选落在整张图的 x 范围之外 (小地图边缘的装饰黄块) -> 重罚,
-            # 角色永远不可能站在那里 (实机 x≈273 反复被选中就是它)
-            _offmap = 0
-            if _xmin is not None and not (_xmin - 8 <= rr[0] <= _xmax + 8):
-                _offmap = 2
-            k = (0 if c.get("moving") else 1,
-                 1 if static else 0,
-                 _offmap,
-                 0 if plat is not None else 1, d, -c["area"])
-            if best_all is None or k < best_all[0]:
-                best_all = (k, c, rr, plat)
-            if _offmap == 0 and (best_in is None or k < best_in[0]):
-                best_in = (k, c, rr, plat)
-            # 被 _note_dot_motion 拉黑的候选桶 (静态干扰/不动的点): 3s 内跳过
-            if _excl:
-                b = (round(c["cx"] / 6.0), round(c["cy"] / 6.0))
-                _until = _excl.get(b)
-                if _until is not None and _until > _now:
-                    continue
-            if best is None or k < best[0]:
-                best = (k, c, rr, plat)
-        if best is None:
-            best = best_all          # 全被拉黑 -> 用一个, 总比丢点好
-        # 图外候选 (小地图边缘的装饰黄块, 实测 x≈184/191) 只准在"图内无候选"时用
-        if best_in is not None and best is not None and best[0][2]:
-            best = best_in
-        if best is None:
+        from farm.dot_track import pick_candidate
+        _got = pick_candidate(hit["cands"], rmap.to_route, rmap.snap_point,
+                              self._base_yellow, dx, dy, self._dot,
+                              getattr(self, "_dot_excl", None) or {},
+                              time.monotonic(), _xmin, _xmax)
+        if _got is None:
             return
-        _, c, rr, plat = best
+        c, rr, _plat = _got
         hit["x"], hit["y"] = c["cx"], c["cy"]
         hit["cand"] = c
         hit["route"] = (rr[0], rr[1], self._dot_plat_of(rr[0], rr[1]))
-
     def _dot_plat_of(self, rx, ry):
         """黄点 -> 平台归属 (确定性, 不再用 EMA)。
 

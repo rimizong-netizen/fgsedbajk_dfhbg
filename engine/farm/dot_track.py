@@ -118,3 +118,58 @@ class MotionLock:
         self._pos = None
         self._bucket = None
         self._t = 0.0
+
+def pick_candidate(cands, to_route, snap_point, base_yellow, dx, dy,
+                   prev, excl, now, xmin=None, xmax=None, bucket_px=6.0):
+    """给黄点候选打分 -> (候选, 路线坐标, 平台) 或 None。
+
+    打分 keys 见模块 docstring；excl 是 {桶: 到期时刻} 的静态干扰黑名单。
+    """
+    best = None
+    best_all = None
+    best_in = None
+    for c in cands:
+        try:
+            rr = to_route(c["cx"] - dx, c["cy"] - dy)
+        except Exception:                          # noqa: BLE001
+            continue
+        plat = snap_point(rr[0], rr[1], marker=True)
+        if prev is not None:
+            dist = ((c["cx"] - prev[0]) ** 2 + (c["cy"] - prev[1]) ** 2) ** 0.5
+        else:
+            dist = 0.0
+        # 底图同位置也是黄 -> 静态块(装饰/蘑菇); 只有"底图处非黄"才是活标记
+        static = False
+        if base_yellow is not None:
+            ix, iy = int(c["cx"] - dx), int(c["cy"] - dy)
+            if 0 <= iy < base_yellow.shape[0] and 0 <= ix < base_yellow.shape[1]:
+                static = bool(base_yellow[iy, ix])
+        # 候选落在整张图 x 范围之外(小地图边缘装饰黄块) -> 重罚(角色永远站不到)
+        offmap = 0
+        if xmin is not None and not (xmin - 8 <= rr[0] <= xmax + 8):
+            offmap = 2
+        k = (0 if c.get("moving") else 1,
+             1 if static else 0,
+             offmap,
+             0 if plat is not None else 1, dist, -float(c.get("area", 0.0)))
+        if best_all is None or k < best_all[0]:
+            best_all = (k, c, rr, plat)
+        if offmap == 0 and (best_in is None or k < best_in[0]):
+            best_in = (k, c, rr, plat)
+        # 被 MotionLock 拉黑的候选桶(静态干扰/不动的点): 3s 内跳过
+        if excl:
+            b = (round(c["cx"] / bucket_px), round(c["cy"] / bucket_px))
+            until = excl.get(b)
+            if until is not None and until > now:
+                continue
+        if best is None or k < best[0]:
+            best = (k, c, rr, plat)
+    if best is None:
+        best = best_all              # 全被拉黑 -> 用一个，总比丢点好
+    # 图外候选只准在"图内无候选"时用
+    if best_in is not None and best is not None and best[0][2]:
+        best = best_in
+    if best is None:
+        return None
+    _, c, rr, plat = best
+    return (c, rr, plat)
