@@ -106,15 +106,26 @@ engine/
 | 3b | `a99dca6` | 移动权归属并入 `decide()`（`allow_move`） | 不变 |
 | 5a | `1655eea` | `nav/penalties.py` PenaltyBook（记账层剥离） | 不变 |
 
+后续已落地（同一台账，按时间顺序）：
+
+| Step | commit | 内容 | 行为 |
+|---|---|---|---|
+| 3c | `0892b8d` | `_attack_gates()`/`_attack_decision()`；`decide().allow_attack` 唯一推导；`NavIntent.attack_forbidden`；`wants_hold` 由 `HoldPolicy.fight_until` 回填 | 不变 |
+| 5b-1 | `bbca5d5` | `nav/plan.py` 纯逻辑：`candidate_order`/`far_edge_x`/`has_exit` | 不变 |
+| 2c-1 | `2ba6407` | `farm/dot_track.py assign_platform()`（x-in/x-out 分层 + 同档 ≤2px 滞后） | 不变 |
+| 2c-2 | `7035cbe` | `farm/dot_track.py MotionLock`（按方向不动→静态干扰拉黑候选桶 3s） | 不变 |
+| 6-1 | `80b4db5` | 删除 4 个零引用方法（`_slow_slam`/`attack_box`/`nearest_in_range`/`approach_dir`） | 纯删除 |
+
 待做：
 | Step | 内容 |
 |---|---|
-| 3c | `_do_attack` 改读 `allow_attack`/`allow_turn`；`wants_hold` 由 `HoldPolicy.fight_until` 回填 |
-| 5b | `nav/plan.py` RoutePlanner：`_pick_goal`/`_replan`/`_replan_edge`/`_fail_step` |
+| 5b-2 | `nav/plan.py` RoutePlanner：`_replan`/`_replan_edge`/`_fail_step`/`_finish_goal` |
 | 5c | `nav/actions/{walk,jump,drop,climb}.py` 四个动作状态机 |
-| 2c | `farm/dot_track.py` DotTracker（黄点抗丢/抗跳/平台归属） |
-| 2d | `farm/reconnect.py` ReconnectUnit（三层检测 + 自动登录） |
-| 6 | 历史废弃分支清理（先出清单 + grep 证据，确认后再删） |
+| 2c-3 | DotTracker 收敛为 `tick()/snapshot()`（新点确认 `_fresh_route_dot*`、抗丢帧） |
+| 2d | `farm/reconnect.py ReconnectUnit`（三层检测 + 自动登录） |
+
+> ⚠ 推送状态：以上 `cdbc981` 之后的 commit 因本机代理对 github.com 的 TLS 握手失败而**仅存在于本地**，
+> 恢复通道后需补推（`local` 与 `remote` 差异以 `git log origin/main..HEAD` 为准）。
 
 ## 4. 约束与保证
 
