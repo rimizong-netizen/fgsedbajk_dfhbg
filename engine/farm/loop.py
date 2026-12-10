@@ -827,6 +827,11 @@ class FarmLoop:
                 _dy = float(p.y) - y          # >0: 平台在黄点下方
                 if abs(_dy) > tol:
                     continue
+                # ★ N5: 非对称容差 —— 平台明显在黄点"头顶"(dy < -6)直接丢弃,
+                #   否则起跳时黄点被吸到上层小台阶(实测 p10 y52 vs 脚下 p1 y70 差 18px,
+                #   跳到 y≈60 时 |dy|=8 落在 14 容差内 -> 翻平台 -> 抓够不到的梯子 -> 打转)
+                if _dy < -6.0:
+                    continue
                 # 黄点在平台上方太多(>3px) 说明多半是上面那条, 加点罚分
                 out.append((abs(_dy) + (4.0 if _dy < -3.0 else 0.0), abs(_dy), p))
             return out
