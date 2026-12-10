@@ -8,7 +8,6 @@ from __future__ import annotations
 
 import time
 
-from nav.executor import LADDER, JUMP, DROP, TO_X
 
 def attack_target(host, now: float, frame, allow_reverse: bool, target=None) -> bool:
     """出一次普攻(含反向许可、统计与时间戳)。"""

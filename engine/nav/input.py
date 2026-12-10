@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import time
 
-from nav.executor import LADDER, JUMP, DROP
 
 def release_walk(nav):
     try:

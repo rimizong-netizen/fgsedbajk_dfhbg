@@ -23,7 +23,8 @@ from nav.executor import _STUCK_BURSTS, _STUCK_FAIL, _STUCK_FAIL_S, _STUCK_PX, _
 
 from nav.executor import RouteError, find_route
 
-from nav.executor import IDLE, WALK, LADDER, JUMP, DROP, TO_X, PORTAL, TELEPORT
+
+from nav.executor import TO_X
 
 def candidate_order(goals, cur_i, is_bad, plat_id, dot_x, tol):
     """按 round-robin 顺序产出候选下标。
