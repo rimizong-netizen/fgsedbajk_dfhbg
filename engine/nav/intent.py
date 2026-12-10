@@ -26,4 +26,5 @@ class NavIntent:
     last_dir: str | None = None  # 最后一次"真的按出去"的方向
     paused: bool = False         # 外部注入的暂停提示 (门禁/挂机暂停)
     combat_hold: bool = False    # 战斗请求的"停步打"窗口是否生效
+    attack_forbidden: bool = False  # 此状态攻击会破坏动作(爬梯已挂/传送/瞬移)
     clear_before_action: bool = False  # 本步开始前是否要求先清怪(过渡保护)

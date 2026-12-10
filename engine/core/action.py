@@ -32,7 +32,8 @@ class ActionDecision:
 def decide(nav, combat, paused: bool = False,
            turn_guard_active: bool | None = None,
            owns_movement: bool | None = None,
-           route_first_attack: bool | None = None) -> ActionDecision:
+           route_first_attack: bool | None = None,
+           attack_forbidden: bool | None = None) -> ActionDecision:
     """决策表 (first-hit wins)。顺序即语义, 与现有行为逐条对应。
 
     移动权归属 (allow_move) 的行顺序 = FarmLoop._nav_can_move 的历史顺序:
@@ -51,24 +52,34 @@ def decide(nav, combat, paused: bool = False,
                 else getattr(combat, "route_first_attack", True))
     _hold = bool(getattr(combat, "wants_hold", False))
     _guard = guard_direction(paused, _tg, _hold)
+    # ---- 出刀许可 (与旧 _do_attack 顶部四个早期出口逐条等价) ----
+    # paused                 -> 输入层暂停
+    # combat.suppress_attack -> 保命窗口 / 过渡协同(受击重试、动作点附近)
+    # nav.edge_critical      -> 下跳关键瞬间
+    # attack_forbidden       -> 爬梯已挂上 / 传送 / 瞬移 / 爬梯键仍按着
+    _afb = bool(attack_forbidden if attack_forbidden is not None
+                else getattr(nav, "attack_forbidden", False))
+    _atk = not (paused or bool(getattr(combat, "suppress_attack", False))
+                or bool(getattr(nav, "edge_critical", False)) or _afb)
     if paused:
         return ActionDecision("none", False, False, False, _guard, "input_paused")
     # 与旧 _nav_can_move 逐条等价: state=="LADDER" / airborne(严格离地) / edge_critical
     if (str(getattr(nav, "state", "")).upper() == "LADDER"
             or getattr(nav, "airborne", False)
             or getattr(nav, "edge_critical", False)):
-        return ActionDecision("nav", True, False, False, _guard,
+        return ActionDecision("nav", True, False, _atk, _guard,
                               f"nav_transition({getattr(nav, 'state', '?')}"
                               f"/{getattr(nav, 'phase', '-')})")
     if _tg or _hold:
         _why = "turn_guard" if _tg else f"attack_hold({getattr(combat, 'hold_reason', '')})"
         return ActionDecision("combat", False, not getattr(nav, "ground_edge", False),
-                              bool(getattr(combat, "face_ready", False)), _guard, _why)
+                              _atk and bool(getattr(combat, "face_ready", False)),
+                              _guard, _why)
     if _rfa or not _own:
-        return ActionDecision("nav", True, True, True, _guard, "route_first")
+        return ActionDecision("nav", True, True, _atk, _guard, "route_first")
     if getattr(nav, "ground_edge", False):
-        return ActionDecision("nav", True, True, True, _guard, "ground_edge")
-    return ActionDecision("combat", False, True, True, _guard, "combat_owns_movement")
+        return ActionDecision("nav", True, True, _atk, _guard, "ground_edge")
+    return ActionDecision("combat", False, True, _atk, _guard, "combat_owns_movement")
 
 def guard_direction(paused: bool = False, turn_guard_active: bool = False,
                     wants_hold: bool = False) -> bool:

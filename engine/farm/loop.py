@@ -2926,25 +2926,68 @@ class FarmLoop:
                 return False
         return False
 
+    # ------------------------------------------------------------ 出刀许可 (Step 3c)
+    def _attack_gates(self, now: float, frame) -> dict:
+        """按**历史顺序**算出 _do_attack 顶部的四个门 (短路求值, 不多调扫描)。
+
+        顺序: 保命窗口 -> 爬梯/传送/瞬移 -> 过渡协同 -> 下跳关键瞬间。
+        """
+        g = {"survive": False, "nav_block": False, "suppressed": False,
+             "drop_crit": False, "has_mob": False}
+        if now < float(getattr(self, "_survive_hold_until", 0.0) or 0.0):
+            g["survive"] = True
+            return g
+        if self._nav_no_attack():
+            g["nav_block"] = True
+            return g
+        try:
+            g["has_mob"] = self.combat.n_mobs_in_range(frame) > 0
+        except Exception:                          # noqa: BLE001
+            g["has_mob"] = False
+        if self._nav_combat_suppressed(now, has_mobs=g["has_mob"]):
+            g["suppressed"] = True
+            return g
+        g["drop_crit"] = bool(getattr(self.nav, "drop_critical", False))
+        return g
+
+    def _attack_decision(self, now: float, gates: dict):
+        """把四个门折成 CombatIntent/NavIntent 后交给 decide() 唯一裁决。"""
+        from core.action import decide
+        from combat.intent import CombatIntent
+        nav_i = self.nav.intent() if self.nav is not None else None
+        if nav_i is None:
+            return None
+        combat_i = CombatIntent(
+            suppress_attack=bool(gates["survive"] or gates["suppressed"]),
+            wants_hold=bool(now < float(getattr(self._hold().fight_until, 0.0) or 0.0)),
+            hold_reason="fight_in_box",
+            turn_guard_active=bool(self._turn_guard_active(now)),
+            owns_movement=bool(getattr(self.combat, "owns_movement", False)),
+            route_first_attack=bool(getattr(self.combat, "route_first_attack", True)),
+        )
+        d = decide(nav_i, combat_i, paused=False,
+                   turn_guard_active=combat_i.turn_guard_active,
+                   owns_movement=combat_i.owns_movement,
+                   route_first_attack=combat_i.route_first_attack,
+                   attack_forbidden=bool(gates["nav_block"]))
+        self._last_attack_decision = d
+        return d
+
     def _do_attack(self, now, frame):
         """路线优先: 只消费攻击矩形内的目标, 转身攻击后立即交还导航。"""
-        # ★ 低血保命: 这窗口里不出刀 (攻击后摇会拖住撤离), 让路线把人带走
-        if now < float(getattr(self, "_survive_hold_until", 0.0) or 0.0):
-            self._stand_until = 0.0
-            return
-        with self._atk_lock:
-            # 爬梯/传送/瞬移途中一律不打 (盲打也拦): 攻击会打断这些动作
-            if self._nav_no_attack():
+        # ★ Step 3c: 四个"不许出刀"的门 -> 一个统一裁决 (顺序与副作用逐条等价)
+        _g = self._attack_gates(now, frame)
+        _dec = self._attack_decision(now, _g)
+        if _g["survive"] or _g["nav_block"] or _g["suppressed"] or _g["drop_crit"]:
+            # 兜底: 决策表若与此不一致, 仍以历史门为准(并在探针里可见)
+            if _g["survive"]:
+                self._stand_until = 0.0
+                return
+            if _g["nav_block"]:
                 self._stand_until = 0.0
                 self._hold_t = 0.0
                 return
-            # 攻击框内有没有怪 (有怪优先战斗: 动作点附近也让位)
-            try:
-                _has_mob = self.combat.n_mobs_in_range(frame) > 0
-            except Exception:  # noqa: BLE001
-                _has_mob = False
-            # 导航抑制窗 (受击重试后 / 动作点附近): 不打也不松键
-            if self._nav_combat_suppressed(now, has_mobs=_has_mob):
+            if _g["suppressed"]:
                 self._stand_until = 0.0
                 self._hold_t = 0.0
                 self._supp_n += 1
@@ -2953,6 +2996,13 @@ class FarmLoop:
                     print(f"[atk] 过渡协同: 抑制攻击 "
                           f"({self._supp_n} 次, 受击重试/动作点附近)")
                 return
+            # drop_crit 的日志在下跳分支里按历史位置打
+        if _dec is not None and not _dec.allow_attack and not (
+                _g["survive"] or _g["nav_block"] or _g["suppressed"] or _g["drop_crit"]):
+            # 决策表比历史门更严(理论上不会发生) -> 保守不打, 但不改历史副作用
+            return
+        with self._atk_lock:
+            _has_mob = _g["has_mob"]
             if not self.combat.attack_on_mob:      # 关掉"识别到怪才打" -> 固定计时盲打
                 if now < self._deadlines.get("atk", 0.0):
                     return
