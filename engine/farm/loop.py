@@ -797,6 +797,17 @@ class FarmLoop:
         rm = self.route_map
         if rm is None:
             return None
+        # ★ N4: 空中/爬梯段不重新吸附 —— 跳弧上的黄点会被"上一层平台"吸走
+        #   (实测 p1 左侧起跳 y 72→58 时翻到 p10 y=52, 之后去抓够不到的梯子 -> 打转)
+        try:
+            _nav = getattr(self, "nav", None)
+            if _nav is not None and (bool(getattr(_nav, "mid_air", False))
+                                     or bool(getattr(_nav, "airborne", False))):
+                _prev = getattr(self, "_dot_plat", None)
+                if _prev is not None:
+                    return _prev
+        except Exception:                      # noqa: BLE001
+            pass
         try:
             x = float(rx)
             y = float(ry)
@@ -1835,7 +1846,10 @@ class FarmLoop:
             self._dot_rx, self._dot_ry = rx, ry
             # 原样位置: 离平台不清空 (nav 落地等待要用)
             self._dot_route = (rx, ry)
-            self._dot_plat = plat
+            _nav2 = getattr(self, "nav", None)
+            _air2 = bool(_nav2 is not None and (getattr(_nav2, "mid_air", False)
+                                                or getattr(_nav2, "airborne", False)))
+            self._dot_plat = (getattr(self, "_dot_plat", None) or plat) if _air2 else plat
         return self._dot_route, self._dot_plat
 
     def _fresh_route_dot(self):
