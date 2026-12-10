@@ -99,6 +99,15 @@ class FarmLoop:
         self.min_fps = float(s.get("min_fps", 10))
         self.stale_s = float(s.get("stale_s", 0.6))
         self.max_ack_fail = int(s.get("max_ack_fail", 5))
+        # 保命阈值: 0 = 关闭该级
+        try:
+            self.hp_low = float(s.get("low_hp", 0.32) or 0.0)
+        except (TypeError, ValueError):
+            self.hp_low = 0.32
+        try:
+            self.hp_crit = float(s.get("crit_hp", 0.18) or 0.0)
+        except (TypeError, ValueError):
+            self.hp_crit = 0.18
         self.resume_delay = tuple(s.get("resume_delay_s", (0.5, 1.5)))
         # P1-2: update_ms 是**毫秒**。配 10 = 10ms(≈每圈都跑, 受主循环 ~30fps 限制),
         # 配 100 = 10Hz(文档默认)。兜一个下限防 0/负数把主循环变成空转。
@@ -179,6 +188,8 @@ class FarmLoop:
         self._ack_fail = 0
         self._ack_resync_seen = 0      # injector.resync_serial 的上次值 (变化=已自救 -> 清零)
         self._ack_heal_until = 0.0     # ACK 自救冷却截止 (期间不再重复释放/resync)
+        self._survive_hold_until = 0.0  # 低血保命窗口 (期间不出刀, 优先撤离)
+        self._emerg_cd = 0.0           # 门禁期间保命喝药的最小间隔
         self.holds.pause("gate")     # 启动即暂停注入, 等第一帧门禁通过再恢复
         self._break_until = 0.0
         self._deadlines = {}
@@ -951,6 +962,70 @@ class FarmLoop:
             return 0
         return int(getattr(self, "_ack_fail", 0) or 0) + 1
 
+    def _holds_block_potion(self) -> bool:
+        """门禁来源里只有"路线/采集(gate)"时, 保命按键(喝药)仍然允许。
+
+        用户暂停 / 掉线 / 安全守卫这类才是真该禁按键的来源。
+        """
+        try:
+            for h in self.holds.active():
+                if h not in ("gate",):
+                    return True
+        except Exception:                          # noqa: BLE001
+            return True
+        return False
+
+    def _potion_while_paused(self, now: float) -> None:
+        """★ 门禁/暂停期间只做一件事: 血低就喝药 (不吃药就不打怪、不移动)。
+
+        实测 2026-12-10 死亡: OFF_ROUTE 门禁 -> 主循环 `continue` 跳过喝药 ->
+        HP 0.85 -> 0, 角色站桩被打死。保命动作必须绕过门禁。
+        """
+        if not self._feat.get("potion", True) or self._holds_block_potion():
+            return
+        hp = (self.st or {}).get("hp")
+        if hp is None:
+            return
+        thr = max(float(self.hp_t), float(getattr(self, "hp_low", 0.0) or 0.0))
+        if hp >= thr:
+            return
+        if now < float(getattr(self, "_emerg_cd", 0.0) or 0.0):
+            return
+        try:
+            ok = self.inj.tap("hp_pot", 90)
+        except Exception as e:                     # noqa: BLE001
+            print(f"[pot] 门禁保命喝药失败: {e!r}")
+            return
+        self._emerg_cd = now + 0.8
+        if ok:
+            self.stats["hp_pot"] = int(self.stats.get("hp_pot", 0) or 0) + 1
+            self._pot_at["hp"] = now
+            print(f"[pot] HP {hp:.3f} < {thr:.2f} (门禁中保命) -> hp_pot")
+
+    def _survive_tick(self, now: float) -> bool:
+        """★ 低血保命: 停输出 + 强制喝药 + 让导航把人带走 (不死磕)。
+
+        HP < safety.crit_hp 时把保命窗口拉长 (不给攻击线程抢后摇的机会)。
+        返回 True = 本拍处于保命状态。
+        """
+        hp = (self.st or {}).get("hp")
+        low = float(getattr(self, "hp_low", 0.32) or 0.0)
+        crit = float(getattr(self, "hp_crit", 0.18) or 0.0)
+        if low <= 0.0 or hp is None or hp >= low:
+            self._survive_hold_until = 0.0
+            return False
+        self._survive_hold_until = now + (1.0 if hp < crit else 0.5)
+        self._stand_until = 0.0        # 停步打让路: 让导航继续走(撤离)
+        # 保命不看冷却/节流: 直接解锁药, 交给正常喝药分支去按
+        self._pot_cd["hp"] = 0.0
+        self._pot_latched["hp"] = False
+        if now - float(getattr(self, "_surv_log_t", 0.0) or 0.0) > 2.0:
+            self._surv_log_t = now
+            _lvl = "危" if hp < crit else "低"
+            print(f"[survive] HP {hp:.3f} {_lvl} (< {low:.2f}) -> 停输出+强喝药, "
+                  f"保命窗口 {self._survive_hold_until - now:.1f}s")
+        return True
+
     def _ack_heal(self, where: str = "") -> bool:
         """连续 ACK 失败 -> **不停机**, 就地自救 (用户要求"一直挂机")。
 
@@ -1207,10 +1282,24 @@ class FarmLoop:
                 break
             # 攻击线程致命错误 (kmbox 掉线等) -> 主循环收口, 别让界面一直显示"运行中"
             if getattr(self, "_atk_fatal", None):
-                print(f"[farm] 攻击线程致命错误 -> 停止挂机: {self._atk_fatal}")
-                self._stop_safety("atk-fatal")
-                ok_all = False
-                break
+                # ★ 不停机: 重启攻击线程 (+ 盒子 resync)。停机=死因, 见 V377/V378 注释
+                _rs = int(getattr(self, "_atk_restarts", 0) or 0) + 1
+                self._atk_restarts = _rs
+                print(f"[farm] 攻击线程致命错误 -> 自动重启 (第 {_rs} 次): {self._atk_fatal}")
+                self._atk_fatal = None
+                self._atk_err = 0
+                try:
+                    if getattr(self, "inj", None) is not None:
+                        self.inj.resync("atk-fatal")
+                except Exception as e:             # noqa: BLE001
+                    print(f"[farm] 攻击线程重启前 resync 失败: {e!r}")
+                time.sleep(min(5.0, 1.0 * _rs))    # 递增退避, 别 20Hz 重启
+                try:
+                    self._atk_thread = threading.Thread(
+                        target=self._attack_loop, daemon=True, name="attack")
+                    self._atk_thread.start()
+                except Exception as e:             # noqa: BLE001
+                    print(f"[farm] 攻击线程重启失败: {e!r}")
 
             # ---- 统计采样 (只看 st, 成本≈0) ----
             if getattr(self, "stats_tracker", None) is not None:
@@ -1259,11 +1348,13 @@ class FarmLoop:
                         if self._mm_miss >= 3:
                             self.st["gate"] = False
                             self.st["state"] = "MAP_MISMATCH"
-                            if self.mapgate.enforce:
+                            # ★ 不停机: 只暂停注入, 等自动认图(下面 mapid)切图重建。
+                            #   以前 enforce -> 中止 -> 靠看护重启, 结果整段挂机断掉。
+                            self._mm_miss = 0
+                            if now - float(getattr(self, "_mm_log_t", 0.0) or 0.0) > 20.0:
+                                self._mm_log_t = now
                                 print(f"[map] 地图不匹配 score={sc:.3f} < "
-                                      f"{self.mapgate.thr} (enforce) -> 中止")
-                                ok_all = False
-                                break
+                                      f"{self.mapgate.thr} -> 暂停注入, 等自动认图切图")
                     else:
                         self._mm_miss = 0
                 # 地图自动识别 (人在哪张图就用哪张图): 认到别的地图连续 2 次 -> 结束本图
@@ -1289,8 +1380,10 @@ class FarmLoop:
                 # 掉线自动检测+点确定 (第1步): 确认掉线 -> 点【确定】 -> 停机等人登录
                 if fresh and getattr(self, "_recon_on", False):
                     if self._tick_disconnect(frame, now) == "stop":
-                        ok_all = False
-                        break
+                        # ★ 不停机: 保持会话, 继续等自动登录 (重连成功会自己 resume)
+                        if now - float(getattr(self, "_recon_keep_t", 0.0) or 0.0) > 30.0:
+                            self._recon_keep_t = now
+                            print("[reconnect] 掉线未恢复 -> 保持挂机会话, 继续重试登录")
                 # M6c 黄点定位 + 两帧确认 + 路线平台门禁
                 if self.ppoint is not None:
                     # locate/_pick_dot 会改 PlayerPoint/_dot 的共享状态, 而 30Hz
@@ -1440,6 +1533,8 @@ class FarmLoop:
                           f"(其它来源={self.holds.text()})")
 
             if self.holds.is_paused():
+                # ★ 保命优先: 门禁期间也要能喝药 (2026-12-10 死亡就是因为这里直接 continue)
+                self._potion_while_paused(now)
                 self._status(now)
                 time.sleep(0.02)
                 continue
@@ -1447,6 +1542,9 @@ class FarmLoop:
             # 状态行(10s 节流)放这里: 喝药/休息分支 continue 也不丢状态, 且"主循环慢"
             # 诊断(分段耗时)必定打出来
             self._status(now)
+
+            # ---- 低血保命 (先于攻击/停步打) ----
+            self._survive_tick(now)
 
             # ---- 喝药优先 ----
             pot = None
@@ -2896,6 +2994,10 @@ class FarmLoop:
 
     def _do_attack(self, now, frame):
         """路线优先: 只消费攻击矩形内的目标, 转身攻击后立即交还导航。"""
+        # ★ 低血保命: 这窗口里不出刀 (攻击后摇会拖住撤离), 让路线把人带走
+        if now < float(getattr(self, "_survive_hold_until", 0.0) or 0.0):
+            self._stand_until = 0.0
+            return
         with self._atk_lock:
             # 爬梯/传送/瞬移途中一律不打 (盲打也拦): 攻击会打断这些动作
             if self._nav_no_attack():

@@ -28,6 +28,9 @@ safety:
   # ★ 停机止损: 程序停止后就不再发键, 角色会站桩被打死 (2026-12-10 实机)
   #   停之前: 硬释放所有键 -> 框内有怪补一瓶 HP 药。**不回城** (要一直挂机)
   potion_on_stop: true
+  # 保命 (保证不死亡): HP 低于 low_hp 就停输出+强喝药; 低于 crit_hp 拉长保命窗口
+  low_hp: 0.32
+  crit_hp: 0.18
   gate_bad_frames: 8
   gate_good_frames: 3
   resume_delay_s:
