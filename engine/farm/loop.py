@@ -3009,6 +3009,35 @@ class FarmLoop:
                 return False
         return False
 
+    # ------------------------------------------------------------ 出刀许可(Step 5)
+    def _attack_decide(self, now: float, nav_block: bool = False, suppressed: bool = False):
+        """把"爬梯禁刀/过渡协同"折成 CombatIntent+NavIntent 交给 decide()。
+
+        返回 ActionDecision 或 None(没有 nav 时)。只读，不改任何状态；
+        本次调用把 edge_critical 置 False（下跳关键瞬间由 _do_attack 后面的旧分支处理，
+        这样 ground_edge 清中间态 -> return 的顺序保持原样）。
+        """
+        from dataclasses import replace
+        from core.action import decide
+        from combat.intent import CombatIntent
+        if getattr(self, "nav", None) is None:
+            return None
+        ni = replace(self.nav.intent(), edge_critical=False)
+        ci = CombatIntent(
+            suppress_attack=bool(suppressed),
+            wants_hold=bool(now < float(getattr(self, "_stand_until", 0.0) or 0.0)),
+            turn_guard_active=bool(self._turn_guard_active(now)),
+            owns_movement=bool(self.combat.owns_movement),
+            route_first_attack=bool(self.combat.route_first_attack),
+        )
+        d = decide(ni, ci, paused=False,
+                   attack_forbidden=bool(nav_block),
+                   turn_guard_active=ci.turn_guard_active,
+                   owns_movement=ci.owns_movement,
+                   route_first_attack=ci.route_first_attack)
+        self._last_attack_decision = d
+        return d
+
     def _do_attack(self, now, frame):
         """路线优先: 只消费攻击矩形内的目标, 转身攻击后立即交还导航。"""
         # ★ 低血保命: 这窗口里不出刀 (攻击后摇会拖住撤离), 让路线把人带走
@@ -3016,18 +3045,22 @@ class FarmLoop:
             self._stand_until = 0.0
             return
         with self._atk_lock:
-            # 爬梯/传送/瞬移途中一律不打 (盲打也拦): 攻击会打断这些动作
-            if self._nav_no_attack():
-                self._stand_until = 0.0
-                self._hold_t = 0.0
-                return
-            # 攻击框内有没有怪 (有怪优先战斗: 动作点附近也让位)
-            try:
-                _has_mob = self.combat.n_mobs_in_range(frame) > 0
-            except Exception:  # noqa: BLE001
-                _has_mob = False
-            # 导航抑制窗 (受击重试后 / 动作点附近): 不打也不松键
-            if self._nav_combat_suppressed(now, has_mobs=_has_mob):
+            # ★ Step 5: 前两个"不许出刀"的门 -> decide().allow_attack（副作用逐条保留）
+            _nav_block = self._nav_no_attack()      # 爬梯已挂/传送/瞬移
+            _has_mob = False
+            _supp = False
+            if not _nav_block:
+                try:
+                    _has_mob = self.combat.n_mobs_in_range(frame) > 0
+                except Exception:                   # noqa: BLE001
+                    _has_mob = False
+                _supp = self._nav_combat_suppressed(now, has_mobs=_has_mob)
+            _dec = self._attack_decide(now, nav_block=_nav_block, suppressed=_supp)
+            if _dec is not None and not _dec.allow_attack:
+                if _nav_block:
+                    self._stand_until = 0.0
+                    self._hold_t = 0.0
+                    return
                 self._stand_until = 0.0
                 self._hold_t = 0.0
                 self._supp_n += 1
