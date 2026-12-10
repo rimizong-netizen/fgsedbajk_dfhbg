@@ -868,6 +868,62 @@ class CombatController:
             "lock_serial": self._lock_serial,
         }
 
+    # ------------------------------------------------------------ 转身门控
+    def face_gate(self, now: float, facing: str, dx: float, direction: str,
+                  ctx) -> bool:
+        """打之前先转身判定; 返回 True = 本帧不要开打。
+
+        (从 FarmLoop._face_gate 迁来, 语义逐行等价)
+        · face_first=false: 保持老行为 (|dx|>死区才转, 转身后同帧出手)
+        · face_first=true:  怪在身后一律先转、按长一点、本帧不出手等朝向生效
+        · 防吞键: 0.6s 内重复转同一方向 -> 上次大概率被客户端吞了, 按 1.6 倍补转
+        """
+        import time as _t
+
+        if not hasattr(self, "face_settle_until"):
+            self.face_settle_until = 0.0
+            self._face_try_dir = None
+            self._face_try_t = 0.0
+            self._face_retry_log_t = 0.0
+            self._face_log_t = 0.0
+        if direction is None or direction == facing:
+            if ctx.face_first and now < self.face_settle_until:
+                return True                  # 还在等上一帧的转身生效
+            return False
+        dead = (float(ctx.face_first_dead_zone) if ctx.face_first
+                else float(ctx.target_facing_dead_zone))
+        if abs(dx) <= dead:
+            return False
+        tap = float(ctx.face_turn_ms) if ctx.face_first else float(ctx.target_turn_tap_ms)
+        if (ctx.face_first and self._face_try_dir == direction
+                and 0.0 <= now - self._face_try_t <= 0.6):
+            tap = min(260.0, tap * 1.6)
+            if now - self._face_retry_log_t > 1.0:
+                self._face_retry_log_t = now
+                print(f"[atk] 转身疑似被吞 -> 加长重转 {direction} (tap={tap:.0f}ms)")
+        self._face_try_dir = direction
+        self._face_try_t = now
+        # force=True: 战斗自己的转身必须能过方向锁 (否则被导航锁挡住 -> 反向空挥)
+        _tap_t0 = _t.monotonic()
+        try:
+            _sent = ctx.prim.walk_tap(direction, tap, force=True)
+        except TypeError:                    # 测试桩没有 force 形参
+            _sent = ctx.prim.walk_tap(direction, tap)
+        _tap_dt = max(0.0, _t.monotonic() - _tap_t0)
+        if not _sent:
+            return True                      # 按键没发出去 -> 本帧别打
+        ctx.set_facing(direction)
+        ctx.guard_turn(max(float(ctx.target_turn_guard_s),
+                           0.35 if ctx.face_first else 0.0))
+        if not ctx.face_first:
+            return False                     # 老行为: 转身后同一帧就出手
+        # 停稳等待从"按键真的发出去之后"算起 (注入时钟域)
+        self.face_settle_until = now + float(_tap_dt) + float(ctx.face_settle_s)
+        if now - self._face_log_t > 1.0:
+            self._face_log_t = now
+            print(f"[atk] 先转身 -> {direction} (dx={dx:+.0f})")
+        return True
+
     def intent(self):
         """-> CombatIntent (ActionArbiter 唯一可读入口; 只读目标状态机已有事实)。"""
         from combat.intent import CombatIntent
