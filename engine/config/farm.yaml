@@ -339,7 +339,7 @@ route:
   stuck_jump: true
   debug: false
   debug_img: false
-  auto_map: true
+  auto_map: false          # 实测期关闭自动认图(避免近似小地图误判成 野猪的领土 把路线换掉)
   combat_first: true
   clear_max_wait_s: 15.0  # 等清怪绝对上限（原 60s -> 怪堆里站一分钟）
   no_dps_release_s: 4.0     # 4s 没打出伤害就放行（原 15s；实测 384~789s 才放行=呆站）
