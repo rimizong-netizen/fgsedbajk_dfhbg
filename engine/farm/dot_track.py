@@ -54,3 +54,67 @@ def assign_platform(platforms, snap, x, y, prev_plat=None, prev_tier=None):
         if _old_sc is not None and _old_sc - cands[0][0] <= 2.0:
             plat = prev_plat
     return (plat, tier)
+
+class MotionLock:
+    """按压方向但黄点不动 -> 该候选是静态干扰(黄蘑菇), 临时拉黑换候选。
+
+    黄点识别在地图含黄蘑菇/黄花时, "最大面积/平台优先"可能锁到静止物上 ->
+    黄点坐标恒不动 -> nav 误判卡死反复重按/跳。这里用"我们明明在按方向、黄点
+    却不动"这一事实把该候选桶拉黑 3s(_pick_dot 跳过它), 逼它换下一个候选;
+    真黄点会随角色移动 -> 桶不断变化 -> 不会被拉黑。拉黑到期自然解除。
+    """
+
+    def __init__(self, exclude_s: float = 3.0, bucket_px: float = 6.0,
+                 move_eps_px: float = 3.0, hold_s: float = 1.0,
+                 edge_margin: float = 15.0):
+        self.excl = {}                 # {桶: 到期时刻}  (FarmLoop._dot_excl 同引用)
+        self.exclude_s = float(exclude_s)
+        self.bucket_px = float(bucket_px or 6.0)
+        self.move_eps = float(move_eps_px)
+        self.hold_s = float(hold_s)
+        self.edge_margin = float(edge_margin)
+        self._pos = None
+        self._bucket = None
+        self._t = 0.0
+
+    def bucket(self, dot):
+        return (round(dot[0] / self.bucket_px), round(dot[1] / self.bucket_px))
+
+    def tick(self, now: float, dot, nav_dir, cands, plat, route_x):
+        """-> 需要打印的日志字符串 or None (拉黑成功时)。"""
+        for k in [k for k, ex in self.excl.items() if ex <= now]:
+            del self.excl[k]
+        if dot is None:
+            return None
+        b = self.bucket(dot)
+        lp = self._pos
+        moved = (lp is None
+                 or (dot[0] - lp[0]) ** 2 + (dot[1] - lp[1]) ** 2 > self.move_eps ** 2)
+        if moved or self._bucket != b:
+            self._pos = dot
+            self._bucket = b
+            self._t = now
+            return None
+        if not (now - self._t >= self.hold_s and nav_dir is not None
+                and b not in self.excl):
+            return None
+        # 还有别的候选可换才拉黑 (否则全黑 -> 反而无点可用)
+        others = [c for c in (cands or [])
+                  if self.bucket((c.get("cx", c.get("x", 0)),
+                                  c.get("cy", c.get("y", 0)))) != b]
+        # 黄点已贴平台 x 边缘 -> 走不动是"到边"正常, 不是静态干扰
+        at_edge = (plat is not None and route_x is not None
+                   and (abs(route_x - plat.x0) <= self.edge_margin
+                        or abs(route_x - plat.x1) <= self.edge_margin))
+        self._t = now
+        if not others or at_edge:
+            return None
+        self.excl[b] = now + self.exclude_s
+        return (f"[dot] 候选({dot[0]:.0f},{dot[1]:.0f}) 按住"
+                f"{nav_dir}仍不动 — 疑似静态干扰(蘑菇), 临时换候选")
+
+    def reset(self) -> None:
+        self.excl.clear()
+        self._pos = None
+        self._bucket = None
+        self._t = 0.0

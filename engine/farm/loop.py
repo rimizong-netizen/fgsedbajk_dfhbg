@@ -805,50 +805,35 @@ class FarmLoop:
         # 自身维护滞后状态: 有的调用路径只读不写 -> 滞后分支失效会来回翻平台
         self._dot_plat = plat
         return plat
+    def _motion(self):
+        """懒加载 DotTracker 的 MotionLock (Step 2c-2: 静态干扰拉黑从 loop 抽出)。"""
+        m = getattr(self, "_motion_lock", None)
+        if m is not None:
+            return m
+        from farm.dot_track import MotionLock
+        m = MotionLock()
+        self._motion_lock = m
+        self._dot_excl = m.excl          # 兼容: _pick_dot 仍读 self._dot_excl
+        return m
+
     def _note_dot_motion(self, now):
         """反馈式纠错: 按着方向黄点仍不动 -> 该候选是静态干扰(黄蘑菇), 临时拉黑。
 
-        黄点识别在地图含黄蘑菇/黄花时, "最大面积/平台优先"可能锁到静止物上 ->
-        黄点坐标恒不动 -> nav 误判「卡死」反复重按/跳。这里用"我们明明在按方向、
-        黄点却不动"这一事实把该候选桶拉黑 3s (_pick_dot 跳过它), 逼它换下一个候选;
-        真黄点会随角色移动 -> 桶不断变化 -> 不会被拉黑。拉黑到点会自然过期。
+        ★ Step 2c-2: 判定逻辑在 farm/dot_track.MotionLock.tick(), 这里只负责
+        取当前事实(nav 方向/候选/平台/路线x)并把返回的日志打出来。
         """
-        # 过期清理
-        for k in [k for k, ex in self._dot_excl.items() if ex <= now]:
-            del self._dot_excl[k]
-        d = self._dot
-        if d is None:
-            return
-        b = (round(d[0] / 6), round(d[1] / 6))
-        lp = self._dot_lock_pos
-        moved = (lp is None
-                 or (d[0] - lp[0]) ** 2 + (d[1] - lp[1]) ** 2 > 9.0)
-        if moved or self._dot_lock_bucket != b:
-            self._dot_lock_pos = d
-            self._dot_lock_bucket = b
-            self._dot_lock_t = now
-            return
-        if (now - self._dot_lock_t >= 1.0 and self.nav is not None
-                and self.nav.intent().last_dir is not None and b not in self._dot_excl):
-            # 还有别的候选可换才拉黑 (否则全黑 -> 反而无点可用)
-            cands = (self._dot_hit or {}).get("cands") or []
-            others = [c for c in cands
-                      if (round(c.get("cx", c.get("x", 0)) / 6),
-                          round(c.get("cy", c.get("y", 0)) / 6)) != b]
-            # 黄点已贴平台 x 边缘 -> 走不动是"到边"正常, 不是静态干扰
-            plat, rx = self._dot_plat, None
-            if self._dot_route:
-                rx = self._dot_route[0]
-            at_edge = (plat is not None and rx is not None
-                       and (abs(rx - plat.x0) <= 15
-                            or abs(rx - plat.x1) <= 15))
-            self._dot_lock_t = now
-            if not others or at_edge:
-                return
-            self._dot_excl[b] = now + 3.0
-            print(f"[dot] 候选({d[0]:.0f},{d[1]:.0f}) 按住"
-                  f"{self.nav.intent().last_dir}仍不动 — 疑似静态干扰(蘑菇), 临时换候选")
-
+        nav_dir = None
+        if self.nav is not None:
+            try:
+                nav_dir = self.nav.intent().last_dir
+            except Exception:                      # noqa: BLE001
+                nav_dir = None
+        _cands = (self._dot_hit or {}).get("cands") or []
+        _plat = self._dot_plat
+        _rx = self._dot_route[0] if self._dot_route else None
+        _msg = self._motion().tick(now, self._dot, nav_dir, _cands, _plat, _rx)
+        if _msg:
+            print(_msg)
     def _schedule(self, now: float, first: bool) -> None:
         r = self.rng
         self._deadlines["atk"] = now + (r.uniform(0.8, 1.6) if first else r.uniform(*self.resume_delay))
