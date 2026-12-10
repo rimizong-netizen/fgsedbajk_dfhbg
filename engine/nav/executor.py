@@ -17,6 +17,7 @@ tick 返回值: None=本 tick 无动作 / True=已注入且 ACK ok / False=ACK �
 """
 from __future__ import annotations
 
+import os
 import re
 import time
 from types import SimpleNamespace
@@ -1229,6 +1230,16 @@ class Navigator:
 
         if self.phase == TO_X:
             x = dot[0]
+            # ★ N3: 走向梯位要有时间预算(被墙挡住时否则无限等; 实测 9 分钟原地不动)
+            _to0 = float(getattr(self, "_lad_to_x0", 0.0) or 0.0)
+            if _to0 <= 0.0:
+                self._lad_to_x0 = now
+            elif now - _to0 > 8.0:
+                self._lad_to_x0 = 0.0
+                self._release_walk()
+                return self._fail_step(now, dot, plat,
+                                       f"爬梯前走不到梯位 x={x:.0f}→{s['x']:.0f} "
+                                       f"{now - _to0:.0f}s 无进展", count=False)
             # 站错平台 (被怪打退/脱离重抓后掉到别层): 继续朝梯位走 = 怼墙 ——
             # 实测 p8 的梯子 (x=201) 在 p6 上按右按了 3.6s 一动不动, 只能等卡死超时。
             # 直接从当前位置重找路 (软失败, 不给这条边记账 —— 不是梯子爬不上去)。
@@ -1260,6 +1271,7 @@ class Navigator:
                         # (climb_mount 内部会按方向 320ms, 效果就是边走边跳)
                         self._climb_mom = _d
                 self.phase, self._t_act = CLIMB, now
+                self._lad_to_x0 = 0.0
                 self._bx, self._bn = None, 0
                 self._air = True                # 抓梯即视为空中段 (离平台预期)
                 return None                     # 下 tick 起爬
@@ -1334,6 +1346,20 @@ class Navigator:
             return self._fail_step(now, dot, plat,
                                    f"爬梯超时 {climb_timeout:.0f}s "
                                    f"y={dot[1]:.0f}→{goal_p.y}")
+        # ★ N3: 爬梯段被推离梯位/走错 -> 判失败, 不再傻走
+        _ladd = abs(float(dot[0]) - float(ld.x))
+        if _ladd > 24.0:
+            _far0 = float(getattr(self, "_lad_far0", 0.0) or 0.0)
+            if _far0 <= 0.0:
+                self._lad_far0 = now
+            elif now - _far0 > 3.0:
+                self._lad_far0 = 0.0
+                self._climb_release()
+                self._air = False
+                return self._fail_step(now, dot, plat,
+                                       f"爬梯中离梯位 {_ladd:.0f}px -> 重新找路")
+        else:
+            self._lad_far0 = 0.0
         y = dot[1]
         # **方向锁**: 一旦开始朝目标爬 (up_t 有值) 或已确认挂上, 就固定方向, 不再按
         # 当前 y 重算 —— 短梯子黄点会越过目标 y, 一重算就翻成 "down" -> 人自己往下
@@ -1465,6 +1491,16 @@ class Navigator:
             # 干等 ~4s 才跳 (用户: "跳爬前要呆很久")。现在按动作给不同间隔:
             #   走位 0.2s / 站定 0.55s / 跳完 air+确认 (约 1.0s, 防把自己踹下来)。
             _dz = abs(x - ld.x)
+            if os.environ.get("KS_CLIMB_DBG"):
+                try:
+                    _upd = (now - self._climb_up_t) if self._climb_up_t else 0.0
+                    print(f"[climb-dbg] x={x:.0f} y={y:.0f} ld.x={ld.x:.0f} dz={_dz:.1f} "
+                          f"dir={dirn} mounted={self._climb_mounted} "
+                          f"held={getattr(self.prim, 'held_climb', None)} "
+                          f"mounts={self._climb_mounts} up_t={_upd:.2f} "
+                          f"goal_y={goal_p.y:.0f}")
+                except Exception:                # noqa: BLE001
+                    pass
             _ = float(getattr(self, "climb_jump_offset", 6.0) or 6.0)
             if self._climb_mom is not None:
                 # 连贯跳抓 (用户要求): 方向键**还按着**, 直接跳 + ↑, 不停不找位置
