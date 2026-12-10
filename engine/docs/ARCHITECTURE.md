@@ -4,43 +4,53 @@
 > 口径：行数统一按 `python splitlines()` 统计。
 > 状态：**未跑功能测试**（按用户要求）；验证手段=编译检查 + import 冒烟 + 结构 grep。
 
-## 1. 模块地图
+## 1. 模块地图（V384 最终快照）
 
 ```
 engine/
   core/
     action.py            93    ActionDecision / decide()（6 行决策表）/ guard_direction()
-    pause.py             --    PauseHolders（未动）
+    pause.py             61    PauseHolders（未动）
   farm/
-    loop.py            3230    FarmLoop：帧分发 → 各模块 tick → 仲裁 → 串行下发
+    loop.py            2715    FarmLoop：帧分发 → 各模块 tick → 仲裁 → 串行下发
     potion.py           153    PotionUnit      try_potion / while_paused / survive_tick / snapshot
     input_guard.py       91    InputGuard      heal / stop_safety / snapshot
-    dot_track.py        175    assign_platform / pick_candidate / MotionLock
+    dot_track.py        269    assign_platform / pick_candidate / MotionLock / update_dot_locked / fresh_route_dot
     reconnect.py        126    ReconnectDetector（层0~3）/ conn_btn_here / find_connect_btn
+    login_flow.py       267    click_verified / click_confirm / login_advance（五阶段登录流程）
   combat/
     controller.py      1365    CombatController  目标状态机 + face_gate + intent()
+    attacker.py         225    do_attack / attack_target / combat_hold / aoe_due（出刀执行器）
     hold_policy.py      128    HoldPolicy    fight_hold / clear_wait_ok / reset_clear
     turn_context.py      22    TurnContext   face_gate 注入依赖
     intent.py            25    CombatIntent
   nav/
-    executor.py         721    Navigator：tick 调度 + 只读意图 + 注入 setter + 28 个一行委托
-    plan.py             450    13 个规划函数（选点/规划/收尾/判定）
+    executor.py         721    Navigator：tick 调度 + 只读意图 + 注入 setter + 29 个一行委托
+    plan.py             450    13 个规划函数（选点/规划/收步/判定）
     input.py             85    7 个方向注入函数
     penalties.py        108    PenaltyBook
-    intent.py            28    NavIntent
+    intent.py            30    NavIntent
     actions/
       walk.py           116    exec_walk
       jump.py           146    exec_jump
       climb.py          560    exec_ladder + 5 个爬梯辅助
       drop.py           196    exec_drop
-      edge.py            63    exec_action_edge（传送门/瞬移通用）
-      portal.py          14    exec_portal
-      teleport.py        12    exec_teleport
+      edge.py            67    exec_action_edge（传送门/瞬移通用）
+      portal.py          15    exec_portal
+      teleport.py        13    exec_teleport
 ```
 
-三块头部文件体积变化（Python 口径，起点为重测前的近似值）：
-`nav/executor.py 1925 → 721`、`farm/loop.py 3228 → 3230`（结构外移但新增 intent/probe 若干）、
-`combat/controller.py 1247 → 1365`（收进 `face_gate`，删 3 死方法）。
+三块头部文件（Python 口径）：
+| 文件 | 起点 | V384 | 变化 |
+|---|---|---|---|
+| `nav/executor.py` | 1925 | **721** | **−1204（−63%）** |
+| `farm/loop.py` | 3228 | **2715** | **−513（−16%）** |
+| `combat/controller.py` | 1247 | 1365 | +118（收进 `face_gate` + `intent()`，删 3 死方法后） |
+
+外移代码落点合计 ≈ **2269 行**：
+`nav/actions 1113` · `nav/plan 450` · `farm/dot_track 269` · `farm/login_flow 267` · `combat/attacker 225`
+`farm/potion 153` · `combat/hold_policy 128` · `farm/reconnect 126` · `nav/penalties 108` · `core/action 93`
+`farm/input_guard 91` · `nav/input 85` · intents 55 · `combat/turn_context 22`
 
 ## 2. 单向数据流（已实现）
 
@@ -69,16 +79,19 @@ CombatController.intent()─┼→ core.action.decide() ─→ ActionDecision
 - **28 个一行委托**：28 个方法体已迁出（`plan.*` 13、`input.*` 7、`actions.*` 8）
   > 后续可选清理：把这些调用点直接改为 `plan.xxx(nav, ...)`，删掉委托（预计再 −120 行）
 
-## 4. `FarmLoop` 现状（3230 行 / 82 方法）
+## 4. `FarmLoop` 现状（2715 行 / 79 方法）
 
-已外移：喝药/保命、注入自救、停步打+清怪、转身门控、黄点（归属/候选/静态干扰）、掉线检测+按钮定位、记账、决策、仲裁探针。
-仍在 loop 的大块（下一步目标）：
-| 块 | 约行数 | 计划去向 |
+已外移（八类）：喝药/保命 → `PotionUnit`；注入自救 → `InputGuard`；停步打+清怪 → `HoldPolicy`；
+转身门控 → `CombatController.face_gate`；黄点（归属/候选/静态干扰/更新）→ `DotTracker`；
+掉线检测+登录流程 → `ReconnectDetector`+`login_flow`；记账 → `PenaltyBook`；出刀执行 → `combat/attacker`；
+决策 → `core/action.decide()`。
+
+仍在 loop（按 ARchitecture 视角属"调度/观测"）：
+| 块 | 约行数 | 说明 |
 |---|---|---|
-| `_login_advance` + 3 个点击/确认辅助 | ~250 | `farm/reconnect.py` 的 `LoginFlow` + `LoginContext` |
-| `_do_attack` / `_attack_target` / `_attack_gates` / `_attack_decision` | ~200 | `combat/`（出刀执行器） |
-| `_update_dot_locked` / `_fresh_route_dot*` / `_dot_loop` | ~120 | `farm/dot_track.py`（DotTracker.tick） |
-| 拾取/加buff/宠物/掉线线程 | ~150 | `farm/aux_threads.py`（可选） |
+| 6 个辅助线程（拾取/buff/宠物/掉线/喝药/攻击）+ `_watchdog` | ~200 | 可选再拆 `farm/aux_threads.py` |
+| 状态行 `_status` / `_cf_log` / `_mobs_alive` / 血蓝读取 | ~200 | 观测与感知支撑 |
+| `run()` 调度 + 路线装配 + 门禁 + 校准 | 其余 | **本应留在 loop 的纯调度** |
 
 ## 5. 约束落实情况
 
