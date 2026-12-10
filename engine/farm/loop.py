@@ -844,7 +844,10 @@ class FarmLoop:
                 if _p.id == lp.id:
                     _old_sc = _sc
                     break
-            if _old_sc is not None and _old_sc - cands[0][0] <= 2.0:
+            # ★ N1: 2.0 -> 4.5 —— 平台 x 重叠 + y 只差 11px 时, 黄点 ±3~5px 抖动
+            #   会让归属在两条平台间来回翻 (实测 10 分钟 站错平台 500+ 次)。
+            #   真台阶(11px)差 > 4.5 仍正常切换, 不会卡死。
+            if _old_sc is not None and _old_sc - cands[0][0] <= 4.5:
                 plat = lp
         self._dot_tier = _tier
         # 自身维护滞后状态: 调用方 (_update_dot) 也会写, 但这里自洽更稳
