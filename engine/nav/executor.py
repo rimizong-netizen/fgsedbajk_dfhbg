@@ -320,85 +320,33 @@ class Navigator:
         self.hit_retry_suppress_s = float(rt.get("hit_retry_suppress_s", 0.9))
 
     def _release_walk(self):
-        try:
-            self.prim.walk_stop()
-        except Exception:
-            pass
-
+        """release_walk (Step 5b/5c: 逻辑在 nav.input.release_walk)。"""
+        from nav.input import release_walk
+        return release_walk(self, self)
     def _release_direction(self):
-        """只松开普通方向键，保留爬梯键（战斗占权时不能把角色拽下梯）。"""
-        if not getattr(self.prim, "held_dir", None):
-            return
-        # 必须走 Primitives 的加锁实现: 直接 inj.key_up + 改 _held_dir 会和
-        # 20Hz 攻击线程 (walk_tap/walk_stop) 抢同一份账本 -> 按键与账本失步
-        try:
-            self.prim.release_direction()
-        except AttributeError:           # 测试桩没有该方法
-            try:
-                self.prim.inj.key_up(self.prim.held_dir)
-            finally:
-                self.prim._held_dir = None
-
-    def _notify_direction(self, dirn) -> None:
-        """按住/重按方向成功后把朝向同步给 loop (avoid _facing 账本与实际脱节)"""
-        if dirn not in ("left", "right"):
-            return
-        if getattr(self, "on_direction", None) is None:
-            return
-        try:
-            self.on_direction(dirn)
-        except Exception:                              # noqa: BLE001
-            pass
-
-    def _walk_start(self, dirn: str, force: bool = False) -> bool:
-        try:
-            ok = bool(self.prim.walk_start(dirn, force=force))
-        except TypeError:                  # 测试桩没有 force 形参
-            ok = bool(self.prim.walk_start(dirn))
-        if ok:
-            self.last_dir = dirn
-            self._notify_direction(dirn)
-        return ok
-
-    def _walk_repress(self, dirn: str, force: bool = False) -> bool:
-        try:
-            ok = bool(self.prim.walk_repress(dirn, force=force))
-        except TypeError:                  # 测试桩没有 force 形参
-            ok = bool(self.prim.walk_repress(dirn))
-        if ok:
-            self.last_dir = dirn
-            self._notify_direction(dirn)
-        return ok
-
+        """release_direction (Step 5b/5c: 逻辑在 nav.input.release_direction)。"""
+        from nav.input import release_direction
+        return release_direction(self, self)
+    def _notify_direction(self, dirn):
+        """notify_direction (Step 5b/5c: 逻辑在 nav.input.notify_direction)。"""
+        from nav.input import notify_direction
+        return notify_direction(self, dirn)
+    def _walk_start(self, dirn: str, force: bool = False):
+        """walk_start (Step 5b/5c: 逻辑在 nav.input.walk_start)。"""
+        from nav.input import walk_start
+        return walk_start(self, dirn, force)
+    def _walk_repress(self, dirn: str, force: bool = False):
+        """walk_repress (Step 5b/5c: 逻辑在 nav.input.walk_repress)。"""
+        from nav.input import walk_repress
+        return walk_repress(self, dirn, force)
     def _movement_allowed(self):
-        """外部（战斗）是否允许导航移动；跨平台动作由导航自己持有移动权。"""
-        state = str(self.state).upper()
-        if state == "LADDER":
-            return True
-        # ★ 只有**真的离地**才由导航独占移动权; DROP/to_x|edge|wait 起跳宽限期内
-        #   人还踩在平台上, 必须交回外部(can_move)判定, 否则会绕开战斗让路--
-        #   - 表现为"刚按完下跳就抢着出刀/转身空挥"
-        # JUMP/DROP 是导航自己的跨平台步：无论真空中还是地面边缘段，导航都要能走。
-        # 战斗层另有门禁（loop.ground_edge_move 期间不出刀），两者互不冲突。
-        if state in ("JUMP", "DROP") and (self.airborne or self.ground_edge_move):
-            return True
-        if self._can_move is None:
-            return True
-        try:
-            return bool(self._can_move())
-        except Exception:
-            return True
-
-    def _yield_to_movement_lock(self, now: float) -> bool:
-        """导航被战斗占权时只释放方向并冻结当前步，不推进 si / 不重规划。"""
-        if self._movement_allowed():
-            return False
-        self._release_direction()
-        self._t_act = now
-        self._bx, self._bn, self._unstuck, self._t_stuck = None, 0, False, 0.0
-        self._best_d = None
-        return True
-
+        """movement_allowed (Step 5b/5c: 逻辑在 nav.input.movement_allowed)。"""
+        from nav.input import movement_allowed
+        return movement_allowed(self, self)
+    def _yield_to_movement_lock(self, now: float):
+        """yield_to_movement_lock (Step 5b/5c: 逻辑在 nav.input.yield_to_movement_lock)。"""
+        from nav.input import yield_to_movement_lock
+        return yield_to_movement_lock(self, now)
     def note_damage(self, now: float) -> None:
         """loop 检测到 HP 骤降 -> 记一次受击 (供转移动作做受击重试)"""
         self._last_damage_t = now
