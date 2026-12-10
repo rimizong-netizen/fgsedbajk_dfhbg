@@ -10,6 +10,8 @@ import time
 from nav.executor import _JUMP_ALIGN_GIVEUP_PX, _JUMP_ALIGN_HI, _JUMP_ALIGN_STUCK_S, _JUMP_ALIGN_TOL, _JUMP_EDGE_TOL, _JUMP_TAKEOFF_GRACE
 
 
+from nav.executor import TO_X, ACT, WAIT
+
 def exec_jump(nav, now, dot, plat):
     s = nav.steps[nav.si]
     x = dot[0]

@@ -9,6 +9,8 @@ import time
 
 
 
+from nav.executor import TO_X, EDGE, WAIT
+
 def exec_drop(nav, now, dot, plat):
     s = nav.steps[nav.si]
     x = dot[0]

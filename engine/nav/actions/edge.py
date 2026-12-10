@@ -9,6 +9,8 @@ import time
 
 
 
+from nav.executor import TO_X, ACT, WAIT
+
 def exec_action_edge(nav, now, dot, plat, key, label):
     """传送门/瞬移通用: TO_X 走到 from_x -> ACT 按键 -> WAIT 目标平台确认"""
     s = nav.steps[nav.si]

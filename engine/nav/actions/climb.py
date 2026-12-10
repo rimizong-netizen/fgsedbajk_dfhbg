@@ -10,6 +10,8 @@ import time
 from nav.executor import _CLIMB_ARRIVE_TOL, _CLIMB_DISMOUNT_S, _CLIMB_JUMP_FORCE, _CLIMB_JUMP_RANGE, _CLIMB_MOUNT_HOLD_S, _CLIMB_MOUNT_MAX, _CLIMB_MOUNT_PX, _CLIMB_RISE_PX, _CLIMB_STABLE_S, _CLIMB_STALL_MAX, _CLIMB_STALL_S, _CLIMB_STAND_TRIES, _CLIMB_TICK_S, _CLIMB_TOP_BAND, _LADDER_ALIGN_TOL, _LADDER_CLIMB_PER_PX_MS, _LADDER_POLL_S, _LADDER_TIMEOUT_S, _STUCK_BURSTS, _STUCK_PX
 
 
+from nav.executor import TO_X, CLIMB
+
 def exec_ladder(nav, now, dot, plat):
     s = nav.steps[nav.si]
     ld = next((l for l in nav.map.ladders
