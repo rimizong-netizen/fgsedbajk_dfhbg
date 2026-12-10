@@ -138,7 +138,7 @@ class FarmLoop:
             self.stats_tracker = StatsTracker(self.cfg)
         except Exception:  # noqa: BLE001
             self.stats_tracker = None
-        self._pot_cd = {"hp": 0.0, "mp": 0.0}
+        self._pot_cd = {"hp": 0.0, "mp": 0.0}      # Step 2b: 由 PotionUnit 接管(工厂里同引用)
         # 2026-10-27: 回血优先级最高 -> 独立线程 (主循环慢/导航紧循环时也能按)
         self._pot_lock = threading.RLock()
         self._pot_stop = threading.Event()
@@ -904,60 +904,66 @@ class FarmLoop:
             self._deadlines["walk"] = now + r.uniform(*self.walk_every)
         self._deadlines["break"] = now + r.uniform(*self.break_every)
 
+    def _potion(self):
+        """懒加载 PotionUnit (Step 2b: 喝药/保命状态机从 loop 抽出)。"""
+        u = getattr(self, "_potion_unit", None)
+        if u is not None:
+            return u
+        from farm.potion import PotionUnit
+        _feat = getattr(self, "_feat", {}) or {}
+        u = PotionUnit(
+            tap=self.inj.tap,
+            stats=self.stats,
+            rng=self.rng,
+            state_fn=lambda: getattr(self, "st", {}) or {},
+            paused_fn=self.holds.is_paused,
+            active_holders_fn=self.holds.active,
+            clear_stand_fn=self._clear_stand_until,
+            gate_ok_fn=lambda: bool((getattr(self, "st", {}) or {}).get("gate")),
+            potion_alive_fn=self._pot_alive,
+            warmup=getattr(self, "pot_warmup", 0),
+            cd_s=getattr(self, "pot_cd", 1.0),
+            retry_s=getattr(self, "pot_retry", {}),
+            low_hp=float(getattr(self, "hp_low", 0.0) or 0.0),
+            crit_hp=float(getattr(self, "hp_crit", 0.0) or 0.0),
+            enabled_fn=lambda: bool(_feat.get("potion", True)),
+        )
+        # 兼容: 任何残留读取 self._pot_* 的地方继续可用 (同一个 dict)
+        self._pot_cd = u.cd
+        self._pot_rearm = u.rearm
+        self._pot_latched = u.latched
+        self._pot_at = u.at
+        self._pot_reads = u.reads
+        self._pot_last = u.last
+        self._pot_flat = u.flat
+        self._potion_unit = u
+        return u
+
+    def _clear_stand_until(self) -> None:
+        """保命时让导航继续走 (停步打让路)。"""
+        self._stand_until = 0.0
+
     def _try_potion(self, kind: str, value, threshold: float, now: float):
-        """-> None=无需喝药/门禁暂停/闩住未解 / True=已按成功 / False=ACK失败"""
-        if value is None:
-            return None
+        """委托 PotionUnit.try_potion (Step 2b)。锁留在 loop: potion 线程与主循环共用。"""
+        unit = self._potion()
         if self._pot_lock is not None:
             with self._pot_lock:
-                return self._try_potion_locked(kind, value, threshold, now)
-        return self._try_potion_locked(kind, value, threshold, now)
+                return unit.try_potion(kind, value, threshold, now)
+        return unit.try_potion(kind, value, threshold, now)
 
-    def _try_potion_locked(self, kind: str, value, threshold: float, now: float):
-        if value is None:
-            return None
-        # ① warmup: 前 N 次有效读数不喝 (首帧未渲染会读成 0% -> 一进游戏就空喝)
-        n_read = self._pot_reads.get(kind, 0) + 1
-        self._pot_reads[kind] = n_read
-        if self.pot_warmup > 0 and n_read <= self.pot_warmup:
-            return None
-        # ② rearm: 回到安全线以上 -> 解闩, 本轮算完成
-        _rearm = self._pot_rearm.get(kind) or (threshold + 0.05)
-        if value >= min(1.0, _rearm) and self._pot_latched.get(kind):
-            self._pot_latched[kind] = False
-        # ③ latch: 刚喝过, 等它生效; 只有超过 retry 时间还没回升才强制再喝一瓶
-        if self._pot_latched.get(kind):
-            if now - self._pot_at.get(kind, 0.0) < self.pot_retry.get(kind, 2.0):
-                return None
-            self._pot_latched[kind] = False
-            print(f"[pot] {kind.upper()} 喝过 {self.pot_retry.get(kind, 2.0):.1f}s 仍低于 "
-                  f"{threshold:.2f} (当前 {value:.3f}) -> 允许再喝一瓶")
-        if not 0.0 <= value < threshold or now < self._pot_cd[kind]:
-            return None
-        if self.holds.is_paused() or not (self.st or {}).get("gate"):
-            return None      # 门禁/暂停来源活跃: 不乱按键 (也不计 ACK 失败)
-        key = f"{kind}_pot"
-        ok = self.inj.tap(key, self.rng.uniform(70, 110))
-        if ok:
-            self._pot_cd[kind] = now + self.pot_cd
-            self._pot_latched[kind] = True       # 上闩: 等回升/等 retry 才允许再喝
-            self._pot_at[kind] = now
-            self.stats[f"{kind}_pot"] += 1
-            print(f"[pot] {kind.upper()} {value:.3f} < {threshold} -> {key}")
-            # 连按却没回升 -> 多半是键位/药水不对 (实测: 按了 71 次 HP 从 0.53 掉到 0.08,
-            # 角色被怪连续打退 -> 走不到起跳点/跳不上去, 看起来"呆傻"). 每 5 次提示一遍。
-            _last = self._pot_last.get(kind)
-            if _last is not None and value <= _last + 1e-6:
-                self._pot_flat[kind] = self._pot_flat.get(kind, 0) + 1
-            else:
-                self._pot_flat[kind] = 0
-            self._pot_last[kind] = value
-            if self._pot_flat.get(kind, 0) and self._pot_flat[kind] % 5 == 0:
-                print(f"[pot] {kind.upper()} 连按 {self._pot_flat[kind]} 次都没见回升 "
-                      f"(还在 {value:.3f}) — 检查 keybinds.yaml 的 {key} / 背包里有没有药")
-                # 无效按药先停 15s: 实测 84 次按药把主循环拖到 0.6-0.77s/圈,
-                # 血照掉 (键位/背包问题), 行走/起跳的重试全被拖慢 -> 看起来"更呆"
-                self._pot_cd[kind] = now + 15.0
+    def _holds_block_potion(self) -> bool:
+        """委托 PotionUnit.holds_block_potion (Step 2b)。"""
+        return self._potion().holds_block_potion()
+
+    def _potion_while_paused(self, now: float) -> None:
+        """委托 PotionUnit.while_paused (Step 2b)。"""
+        self._potion().while_paused(now)
+
+    def _survive_tick(self, now: float) -> bool:
+        """委托 PotionUnit.survive_tick (Step 2b); 镜像 hold_until 供攻击线程读取。"""
+        unit = self._potion()
+        ok = unit.survive_tick(now)
+        self._survive_hold_until = unit.hold_until
         return ok
 
     def _ack_fail_step(self) -> int:
@@ -974,70 +980,6 @@ class FarmLoop:
                 print("[farm] KMBox 序号已自救 -> ACK 失败计数清零 (不停机)")
             return 0
         return int(getattr(self, "_ack_fail", 0) or 0) + 1
-
-    def _holds_block_potion(self) -> bool:
-        """门禁来源里只有"路线/采集(gate)"时, 保命按键(喝药)仍然允许。
-
-        用户暂停 / 掉线 / 安全守卫这类才是真该禁按键的来源。
-        """
-        try:
-            for h in self.holds.active():
-                if h not in ("gate",):
-                    return True
-        except Exception:                          # noqa: BLE001
-            return True
-        return False
-
-    def _potion_while_paused(self, now: float) -> None:
-        """★ 门禁/暂停期间只做一件事: 血低就喝药 (不吃药就不打怪、不移动)。
-
-        实测 2026-12-10 死亡: OFF_ROUTE 门禁 -> 主循环 `continue` 跳过喝药 ->
-        HP 0.85 -> 0, 角色站桩被打死。保命动作必须绕过门禁。
-        """
-        if not self._feat.get("potion", True) or self._holds_block_potion():
-            return
-        hp = (self.st or {}).get("hp")
-        if hp is None:
-            return
-        thr = max(float(self.hp_t), float(getattr(self, "hp_low", 0.0) or 0.0))
-        if hp >= thr:
-            return
-        if now < float(getattr(self, "_emerg_cd", 0.0) or 0.0):
-            return
-        try:
-            ok = self.inj.tap("hp_pot", 90)
-        except Exception as e:                     # noqa: BLE001
-            print(f"[pot] 门禁保命喝药失败: {e!r}")
-            return
-        self._emerg_cd = now + 0.8
-        if ok:
-            self.stats["hp_pot"] = int(self.stats.get("hp_pot", 0) or 0) + 1
-            self._pot_at["hp"] = now
-            print(f"[pot] HP {hp:.3f} < {thr:.2f} (门禁中保命) -> hp_pot")
-
-    def _survive_tick(self, now: float) -> bool:
-        """★ 低血保命: 停输出 + 强制喝药 + 让导航把人带走 (不死磕)。
-
-        HP < safety.crit_hp 时把保命窗口拉长 (不给攻击线程抢后摇的机会)。
-        返回 True = 本拍处于保命状态。
-        """
-        hp = (self.st or {}).get("hp")
-        low = float(getattr(self, "hp_low", 0.32) or 0.0)
-        crit = float(getattr(self, "hp_crit", 0.18) or 0.0)
-        if low <= 0.0 or hp is None or hp >= low:
-            self._survive_hold_until = 0.0
-            return False
-        self._survive_hold_until = now + (1.0 if hp < crit else 0.5)
-        self._stand_until = 0.0        # 停步打让路: 让导航继续走(撤离)
-        # 保命不看冷却/节流: 直接解锁药, 交给正常喝药分支去按
-        self._pot_cd["hp"] = 0.0
-        self._pot_latched["hp"] = False
-        if now - float(getattr(self, "_surv_log_t", 0.0) or 0.0) > 2.0:
-            self._surv_log_t = now
-            _lvl = "危" if hp < crit else "低"
-            print(f"[survive] HP {hp:.3f} {_lvl} (< {low:.2f}) -> 停输出+强喝药, "
-                  f"保命窗口 {self._survive_hold_until - now:.1f}s")
-        return True
 
     def _guard(self):
         """懒加载 InputGuard (Step 2a: 注入层自救从 loop 抽出)。"""
