@@ -129,3 +129,28 @@ p10 y=52 比脚下高 18px，但起跳到 y≈60 时 `|52-60| = 8 <= 14(对称�
 - 剩余 `站错平台 82`（其它平台对 p1↔p2 / p2↔p3 之类，每次都能换路继续，不影响到达率）
 
 结论：**「P1 最左侧跳跃打转」已修复**（吸附容差不对称），可以继续重构测试。
+
+### Step 7（V405 → 破坏 → V406 修复）—— PASS
+
+- 内容：把「黄点 → 平台归属」的纯几何规则搬到 `farm/dot_track.assign_platform`
+  （含 x-in/x-out 分层、`tol=max(10,snap+4)`、N5 非对称容差 `dy<-6` 丢弃、
+  罚分 `dy<-3 +4`、N1 滞后 4.5px、N4 空中冻结）；`loop._dot_plat_of` 变薄委托，
+  `_dot_plat/_dot_tier` 状态仍留在 loop。
+- **V405 首测 23 秒 FAIL**：`AttributeError: 'FarmLoop' object has no attribute '_dot_plat_of'`
+  - 根因：我上一版用字符串切片算结束位置，把 `loop.py` **切成了两个 class FarmLoop**
+    （42..800 残片 + 843..4174 真体），真体里丢了该方法
+  - 修法：从 `680d6e2` 恢复 `loop.py`，改用 **AST 按方法行范围（782..872）** 精确替换
+  - 校验：顶层 class 数量 = 1、`hasattr(FarmLoop,'_dot_plat_of')=True`、编译/导入 OK
+- **V406 复测**（`logs/pipe_step7b_1211_074755.log`，621s）：**PASS**
+  | 指标 | 值 |
+  |---|---|
+  | atk 增长 | **277** |
+  | mob 平均 | 4.3（停步打 48 次） |
+  | nav 分布 | WALK 50 / LADDER 6 / DROP 2 / IDLE 1 |
+  | 到达 / 规划 | 93 / 17 |
+  | 站错平台 / p10↔p1 | 54 / **0**（打转仍未复发） |
+  | 卡死 / 换路 | 11 / 39 |
+  | hp | 0.93 ~ 1.00 |
+  | 异常 / `[prim]` / `[nav] 异常` | **0 / 0 / 0** |
+
+教训（已写进流程）：**搬方法必须用 AST 定位行范围**，字符串切片会切断 class 边界。
