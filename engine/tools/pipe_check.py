@@ -14,7 +14,7 @@
   X7 门禁抖动       : '暂停注入: OFF_ROUTE' 次数 > 状态行数 / 2                        -> WARN
   X8 运行时长       : 状态行覆盖时间 < --min-minutes                                  -> WARN(不算失败)
 
-退出码: 0 = PASS(无 FAIL), 1 = FAIL, 2 = 参数/文件问题
+退出码: 0 = PASS(无 FAIL), 1 = FAIL, 2 = INVALID(采集失效/参数问题)
 """
 from __future__ import annotations
 
@@ -63,12 +63,35 @@ def main() -> int:
     if n:
         fails.append(f"X2 注入链路 sendto 错误 x{n}")
 
-    # X3 死亡/掉线
+    # ---- X9 采集失效(优先判定: 环境坏 -> 本次实测作废, 不算回归) ----
+    fps_all = [float(x) for x in FPS_RE.findall(txt)]
+    low_fps = sum(1 for v in fps_all if v < 5.0)
+    # 只用"持续"证据: fps<5 的状态行占一半以上, 或黑屏重启 >=2 次
+    capture_dead = bool(
+        (fps_all and low_fps / len(fps_all) >= 0.5)
+        or txt.count("黑屏已") >= 2)
+    if capture_dead:
+        print("=== pipe_check ===")
+        print(f"日志: {a.log}  行数={len(lines)}")
+        print("INVALID: X9 采集失效（纯黑/无 HDMI 或 fps<5 超过一半状态行）")
+        print("          -> 这不是代码回归；请先确认游戏机有画面输出、采集卡在线，再重跑实测")
+        return 2
+
+    # X3 死亡/掉线（只在采集健康时统计, 避免黑屏把 hp 读成 0.00）
     if "确认掉线" in txt:
         fails.append("X3 掉线(确认掉线对话框)")
-    deaths = [l for l in lines if "hp=0.00" in l]
+    deaths = []
+    for m in re.finditer(r"\[farm\] (?:INIT|OPEN) (.*)", txt):
+        seg = m.group(1)
+        if "hp=0.00" not in seg:
+            continue
+        _fps = re.search(r"fps=([\d.]+)", seg)
+        _conf = re.search(r"conf=([\d.]+)", seg)
+        if _fps and float(_fps.group(1)) >= 10.0 and (
+                not _conf or float(_conf.group(1)) >= 0.9):
+            deaths.append(seg[:60])
     if deaths:
-        fails.append(f"X3 死亡 hp=0.00 x{len(deaths)}")
+        fails.append(f"X3 死亡(采集健康时 hp=0.00) x{len(deaths)}")
 
     # X4 战斗
     atks = [int(m.group(1)) for m in ATK_RE.finditer(txt)]
