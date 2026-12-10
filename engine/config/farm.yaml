@@ -8,7 +8,7 @@ potion:
   mp_retry_ms: 1500
   warmup_reads: 6
 macro:
-  attack_interval_ms: 100
+  attack_interval_ms: 300
   attack_on_mob: true
   attack_jitter: 0.1
   jump_every_s:
