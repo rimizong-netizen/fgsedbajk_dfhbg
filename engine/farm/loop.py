@@ -784,17 +784,10 @@ class FarmLoop:
     def _dot_plat_of(self, rx, ry):
         """黄点 -> 平台归属 (确定性, 不再用 EMA)。
 
-        2026-10-27 重写. 旧实现: 先对 y 做 EMA 平滑, 再拿"平滑值 +2"去 snap_point,
-        容差只有 snap(10px). 实机表现为**吸附错误**:
-          · 下跳/走台阶那一瞬间 y 跳 10~14px, EMA 只走 35% -> 平滑值滞后 6~9px;
-          · 滞后值再 +2 向下偏 -> 落到平台容差之外 -> snap_point 返回 None ->
-            平台判空 -> `[dot] 黄点(199,49) 不在路线平台上 Δy=0 Δx=0` 明明正对着
-            平台却报离线, 门禁反复暂停 (用户: "本来在P0吸附到其他平台")。
-        新规则 (纯几何, 无状态滞后):
-          ① x 落在平台范围 ±max(3,snap) 内才考虑 (snap=10 -> 允许 10px 偏差);
-          ② |平台y - 黄点y| <= max(10, snap+4) px;
-          ③ 打分 = |dy| + (黄点在平台上方超过3px 时 +4) —— 优先判"脚下那条";
-          ④ 只在"新旧平台分数差 <=2px"时保持旧平台 (防 ±1px 抖动翻平台)。
+        ★ Step 2c: 纯几何判定已搬到 farm/dot_track.assign_platform();
+        这里只负责取 route_map、写滞后状态 (_dot_plat/_dot_tier)。
+        规则细节见 dot_track.assign_platform 的文档(①x 容差 ②y 容差 ③打分
+        ④分层 x-in/x-out ⑤同档滞后 <=2px)。
         """
         rm = self.route_map
         if rm is None:
@@ -804,56 +797,14 @@ class FarmLoop:
             y = float(ry)
         except (TypeError, ValueError):
             return None
-        tol = max(10.0, float(getattr(rm, "snap", 10)) + 4.0)
-        # x 方向容差用 route_map.snap (默认 10px), 不能写死 3px:
-        # 实测 黄点(55,69) vs 平台 p1 x[62,119] -> 差 7px, 被 3px 容差判"不在平台上"
-        # -> 连续 12 帧 OFF_ROUTE -> 暂停注入 -> 角色永远走不动(用户报"无法启动挂机")
-        _tol_x = max(3.0, float(getattr(rm, "snap", 10)))
-
-        def _collect(_tx):
-            out = []
-            for p in rm.platforms:
-                if not (float(p.x0) - _tx <= x <= float(p.x1) + _tx):
-                    continue
-                _dy = float(p.y) - y          # >0: 平台在黄点下方
-                if abs(_dy) > tol:
-                    continue
-                # 黄点在平台上方太多(>3px) 说明多半是上面那条, 加点罚分
-                out.append((abs(_dy) + (4.0 if _dy < -3.0 else 0.0), abs(_dy), p))
-            return out
-
-        # ★ 分层 (2026-12-10「一直撞墙」): 先只在"x 真落在平台内(±1px)"里挑, 找不到
-        #   才放宽到 snap。否则 p0[12,104] 与 p2[17,41] 这种 x 重叠、y 只差 12px 的
-        #   台阶, 会被容差把黄点判到"错的上一层" -> 站错平台 -> 重规划 -> 同一条路死循环。
-        cands = _collect(1.0)
-        _tier = "x-in"
-        if not cands:
-            cands = _collect(_tol_x)
-            _tier = "x-out"
-        if not cands:
-            return None
-        cands.sort(key=lambda t: (t[0], t[1]))
-        plat = cands[0][2]
-        lp = self._dot_plat
-        # 滞后只处理"同一档 + 几乎并列(分数差 <=2px)":
-        # 跨档一定按新结果走 (爬梯/下台阶后必须能换平台, 否则永远判不到达)。
-        # **不能按高度差做滞后** —— 地铁图里 6~8px 的真梯子/台阶到处都是。
-        if (lp is not None and plat.id != lp.id
-                and _tier == getattr(self, "_dot_tier", _tier)
-                and float(lp.x0) - 3.0 <= x <= float(lp.x1) + 3.0):
-            _old_sc = None
-            for _sc, _a, _p in cands:
-                if _p.id == lp.id:
-                    _old_sc = _sc
-                    break
-            if _old_sc is not None and _old_sc - cands[0][0] <= 2.0:
-                plat = lp
+        from farm.dot_track import assign_platform
+        plat, _tier = assign_platform(rm.platforms, getattr(rm, "snap", 10),
+                                      x, y, prev_plat=self._dot_plat,
+                                      prev_tier=getattr(self, "_dot_tier", None))
         self._dot_tier = _tier
-        # 自身维护滞后状态: 调用方 (_update_dot) 也会写, 但这里自洽更稳
-        # (有的调用路径只读不写 -> 滞后分支失效 -> 平台来回翻)
+        # 自身维护滞后状态: 有的调用路径只读不写 -> 滞后分支失效会来回翻平台
         self._dot_plat = plat
         return plat
-
     def _note_dot_motion(self, now):
         """反馈式纠错: 按着方向黄点仍不动 -> 该候选是静态干扰(黄蘑菇), 临时拉黑。
 
