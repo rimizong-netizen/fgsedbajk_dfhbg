@@ -8,6 +8,8 @@ from __future__ import annotations
 
 import time
 
+from nav.executor import LADDER, JUMP, DROP, TO_X
+
 def attack_target(host, now: float, frame, allow_reverse: bool, target=None) -> bool:
     """出一次普攻(含反向许可、统计与时间戳)。"""
     """注入一次攻击，并同步 controller/nav 的战斗状态。"""
@@ -112,7 +114,7 @@ def do_attack(host, now, frame):
         if _drop_crit:
             # 只有"走出边缘 / 刚按完 ↓+跳 的起跳宽限"这两个关键瞬间才全禁刀
             # （转身会把人拽回平台中间、破坏下跳轨迹）
-            if now - getattr(self, "_ge_log_t", 0.0) > 1.0:
+            if now - getattr(host, "_ge_log_t", 0.0) > 1.0:
                 host._ge_log_t = now
                 print("[atk] 下跳关键瞬间 -> 本帧不出刀（落地后先转身再打）")
             return
@@ -143,8 +145,8 @@ def do_attack(host, now, frame):
                 host._stand_logged = False
                 host._hold_t = 0.0
                 return
-            host._prom_n = int(getattr(self, "_prom_n", 0)) + 1
-            if now - getattr(self, "_prom_log_t", 0.0) > 1.5:
+            host._prom_n = int(getattr(host, "_prom_n", 0)) + 1
+            if now - getattr(host, "_prom_log_t", 0.0) > 1.5:
                 print(f"[atk] 目标不可用({_snap.get('status')}) -> 快速切换攻击框内目标"
                       f" (本轮累计 {host._prom_n} 次)")
                 host._prom_log_t = now

@@ -342,7 +342,7 @@ class Navigator:
     def _movement_allowed(self):
         """movement_allowed (Step 5b/5c: 逻辑在 nav.input.movement_allowed)。"""
         from nav.input import movement_allowed
-        return movement_allowed(self, self)
+        return movement_allowed(self)
     def _yield_to_movement_lock(self, now: float):
         """yield_to_movement_lock (Step 5b/5c: 逻辑在 nav.input.yield_to_movement_lock)。"""
         from nav.input import yield_to_movement_lock

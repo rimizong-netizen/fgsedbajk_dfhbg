@@ -110,11 +110,11 @@ def login_advance(host, frame, now: float):
     if st == "click_connect":
         if now < host._recon_until:
             return None                        # 等登录界面(木牌)出来
-        _tries = getattr(self, "_conn_tries", 0)
+        _tries = getattr(host, "_conn_tries", 0)
         _tpl = host._rl_conn_tpl is not None
         # (1) 还没点过 & 有模板但按钮还没出现 -> 再等等 (别乱点)
         if _tries == 0 and _tpl and not host._conn_btn_here(frame):
-            if now < getattr(self, "_conn_deadline", 0.0):
+            if now < getattr(host, "_conn_deadline", 0.0):
                 return None
         # (2) 点过了 -> 看按钮还在不在: 消失=进下一屏; 还在=没点动 -> 重试
         if _tries > 0:
@@ -241,7 +241,7 @@ def login_advance(host, frame, now: float):
         #   人还卡在登录/大区界面, 之后主循环一直 OFF_ROUTE 空转)。
         _hp = host.st.get("hp")
         if _hp is not None and _hp > host._rl_hp_back:
-            host._ok_cnt = getattr(self, "_ok_cnt", 0) + 1
+            host._ok_cnt = getattr(host, "_ok_cnt", 0) + 1
             if host._ok_cnt >= 3:
                 host._ok_cnt = 0
                 print(f"[reconnect] 游戏已回来 (HP={_hp:.2f}) -> 恢复挂机")
@@ -257,7 +257,7 @@ def login_advance(host, frame, now: float):
         if abs(now - _real) < 30.0:
             now = _real
         if now >= host._recon_until:
-            _seq = getattr(self, "_login_seq", []) or []
+            _seq = getattr(host, "_login_seq", []) or []
             print("[reconnect] 自动登录超时 -> 交还给人"
                   + (f" (已尝试 {'→'.join(n for n, _, _ in _seq)} 选择; "
                      f"若卡在那几步, 多半是序号或方向键不对)" if _seq else "")

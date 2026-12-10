@@ -23,6 +23,8 @@ from nav.executor import _STUCK_BURSTS, _STUCK_FAIL, _STUCK_FAIL_S, _STUCK_PX, _
 
 from nav.executor import RouteError, find_route
 
+from nav.executor import IDLE, WALK, LADDER, JUMP, DROP, TO_X, PORTAL, TELEPORT
+
 def candidate_order(goals, cur_i, is_bad, plat_id, dot_x, tol):
     """按 round-robin 顺序产出候选下标。
 
@@ -157,21 +159,21 @@ def fail_step(nav, now, dot, plat, reason: str, count=True, hard=False):
     #   这里按"原因签名(数字归一)"计数: 6 次升级硬失败, 10 次拉黑当前目标 + 简易巡逻。
     _sig = "".join(ch if not ch.isdigit() else "#" for ch in str(reason))[:60]
     _tn = now if isinstance(now, (int, float)) else time.monotonic()
-    if _sig == getattr(self, "_rep_sig", None) and _tn - getattr(self, "_rep_t", 0.0) <= 20.0:
-        nav._rep_n = int(getattr(self, "_rep_n", 0)) + 1
+    if _sig == getattr(host, "_rep_sig", None) and _tn - getattr(host, "_rep_t", 0.0) <= 20.0:
+        nav._rep_n = int(getattr(host, "_rep_n", 0)) + 1
     else:
         nav._rep_sig, nav._rep_n, nav._rep_t = _sig, 1, _tn
     if nav._rep_n >= 6 and not count:
         print(f"[nav] 同一失败原因连续 {nav._rep_n} 次 -> 升级为硬失败 (换路/惩罚)")
         count, _misplaced = True, False
     if nav._rep_n >= 10:
-        _gi = int(getattr(self, "goal_i", -1) or -1)
-        _goals = getattr(self, "_goals", None) or []
+        _gi = int(getattr(host, "goal_i", -1) or -1)
+        _goals = getattr(host, "_goals", None) or []
         if 0 <= _gi < len(_goals):
             nav._pen.blacklist_goal(_gi, _tn + _BAD_GOAL_RETRY_S)
             print(f"[nav] 目标#{_gi} 反复失败({nav._rep_n} 次) -> 拉黑 "
                   f"{_BAD_GOAL_RETRY_S:.0f}s 换点")
-        nav.degraded_until = max(float(getattr(self, "degraded_until", 0.0) or 0.0),
+        nav.degraded_until = max(float(getattr(host, "degraded_until", 0.0) or 0.0),
                                   _tn + 30.0)
         nav._rep_sig, nav._rep_n = None, 0
     if key is not None and count and (hard or not _misplaced):
@@ -341,7 +343,7 @@ def stuck(nav, now, dot, plat, x, tx, aligning):
     # 2026-10-25: 战斗正停步打怪/占着移动权时不算卡死 —— 否则每 0.7s 就刷一条
     # "卡死 -> 重按方向"(实机日志满屏), 还会把好步判成失败 (麦嘟嘟走位时不会被
     # 战斗抢方向, 我们边走边打必然走走停停)。
-    if now < getattr(self, "combat_hold_until", 0.0):
+    if now < getattr(host, "combat_hold_until", 0.0):
         nav._best_d = abs(x - tx)
         nav._bx = x
         nav._bn, nav._unstuck, nav._repressed = 0, False, False

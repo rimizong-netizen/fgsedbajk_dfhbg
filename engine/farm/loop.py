@@ -1542,6 +1542,9 @@ class FarmLoop:
                         self._nav_err_n = getattr(self, "_nav_err_n", 0) + 1
                         if self._nav_err_n <= 3 or self._nav_err_n % 200 == 0:
                             print(f"[nav] 异常(第{self._nav_err_n}次, 已跳过): {e!r}")
+                            if self._nav_err_n <= 3:
+                                import traceback as _tb
+                                print(_tb.format_exc())
                     self._sec["nav"] += time.monotonic() - _t_sec
                 # ok 可能是 None (WAIT/过渡动作里): 只要不是明确 False 就同步朝向
                 _ni = self.nav.intent()
@@ -2225,6 +2228,10 @@ class FarmLoop:
                 self._atk_err = getattr(self, "_atk_err", 0) + 1
                 if self._atk_err <= 3 or self._atk_err % 200 == 0:
                     print(f"[atk] 攻击线程异常(第{self._atk_err}次): {e!r}")
+                    # 前 3 次带栈: 没有栈只能看到异常文本, 定位不到行号
+                    if self._atk_err <= 3:
+                        import traceback as _tb
+                        print(_tb.format_exc())
                 if self._atk_err % 200 == 0:
                     time.sleep(0.5)     # 持续故障时退避, 别 20Hz 刷屏
 

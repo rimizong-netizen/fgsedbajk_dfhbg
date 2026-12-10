@@ -106,7 +106,7 @@ def exec_drop(nav, now, dot, plat):
             _ = (fp.x0 - 1) if _dir_left else (fp.x1 + 1)
             # 走出边缘的位置允许一个吸附容差: 实测边缘点 64 与目标平台
             # x0=65 只差 1px, 严格区间会把整条边判死 (然后目标被拉黑 90s)。
-            _tol = max(3.0, float(getattr(self, "snap", 10.0) or 10.0))
+            _tol = max(3.0, float(getattr(host, "snap", 10.0) or 10.0))
             # 两侧边都算一遍, 选"落点确实在目标平台内"的那一侧:
             # 实测 p4[65,121] 下跳 p3[65,132] 画在左侧 (to_x=66), 走左边缘
             # x=64 会落空穿过 p3 掉到底层; 从右边缘 x=122 走反而正落在 p3 上。
@@ -129,7 +129,7 @@ def exec_drop(nav, now, dot, plat):
                     f"— 重画边")
             nav._edge_dir = _pick        # 下面 EDGE 段按这一侧走出平台
         # 方向: 优先用"落点被目标平台覆盖"的那一侧 (见上), 否则退回按 to_x 判
-        dirn = getattr(self, "_edge_dir", None) or (
+        dirn = getattr(host, "_edge_dir", None) or (
             "right" if s["to_x"] >= s["from_x"] else "left")
         nav._edge_dir = None
         nav._t_next = now + 0.05
@@ -177,7 +177,7 @@ def exec_drop(nav, now, dot, plat):
     if (nav._drop_jumped and not nav._drop_walk_fb
             and plat.id == s["platform"]):
         # ★ 起跳宽限内 dot 还吸附源平台是正常现象: 这段时间不许判"没穿透"
-        if (nav.drop_grace_s > 0 and now - float(getattr(self, "_t_grace", 0.0))
+        if (nav.drop_grace_s > 0 and now - float(getattr(host, "_t_grace", 0.0))
                 < nav.drop_grace_s):
             nav._t_next = now + 0.05
             return None

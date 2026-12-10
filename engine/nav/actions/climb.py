@@ -49,7 +49,7 @@ def exec_ladder(nav, now, dot, plat):
         nav._mis_t = 0.0
         # 连贯跳爬: 路过梯口 (trigger 内) 就**保持方向键**直接跳, 不停下对位
         _trig = max(float(_LADDER_ALIGN_TOL),
-                    float(getattr(self, "ladder_trigger_px", 0.0) or 0.0))
+                    float(getattr(host, "ladder_trigger_px", 0.0) or 0.0))
         if abs(x - ld.x) <= _trig:
             if _trig > _LADDER_ALIGN_TOL:
                 _d = ("right" if ld.x > x + 0.5 else
@@ -90,7 +90,7 @@ def exec_ladder(nav, now, dot, plat):
             nav.phase, nav._t_act = TO_X, now
             nav._bx, nav._bn = None, 0
             nav.stats["hit_retry"] += 1
-            nav._climb_hits = int(getattr(self, "_climb_hits", 0) or 0) + 1
+            nav._climb_hits = int(getattr(host, "_climb_hits", 0) or 0) + 1
             # ★ 同一条梯连续被打断 >=2 次: 别再来回撞梯了, 本次会话绕开它换目标
             if nav._climb_hits >= 2:
                 _eid = (_s0.get("edge") or (None, None))[1]
@@ -113,7 +113,7 @@ def exec_ladder(nav, now, dot, plat):
                     nav.prim.walk(_side, 140.0)
                 except Exception:              # noqa: BLE001
                     pass
-                nav._climb_side = 1 - int(getattr(self, "_climb_side", 0))
+                nav._climb_side = 1 - int(getattr(host, "_climb_side", 0))
             print(f"[nav] 爬梯受击打断 -> 先退一步({nav._climb_hits}次) 再重新对齐")
             # 刚被打断又立刻锁怪 = 再打再掉 (麦嘟嘟 LADDER_HIT_RETRY_COMBAT_SUPPRESS)
             nav.set_combat_suppress(now, nav.hit_retry_suppress_s)
@@ -148,7 +148,7 @@ def exec_ladder(nav, now, dot, plat):
     _ly0, _ly1 = sorted((float(ld.y0), float(ld.y1)))
     # 刚做过跳抓 (climb_mount 是 300ms 跳 + 640ms 滞空) 时人本来就在梯顶上方,
     # 这时判"已在梯顶上方"会把每一次正常跳抓都算失败 (实测日志反复出现)。
-    _jump_win = now - float(getattr(self, "_t_mount", 0.0) or 0.0) < 1.1
+    _jump_win = now - float(getattr(host, "_t_mount", 0.0) or 0.0) < 1.1
     if not nav._climb_mounted and not _jump_win:
         if dirn == "up" and y < _ly0 - 2:
             # 已经爬到梯顶(甚至更高): **这步的目的已经达到了**。
@@ -263,7 +263,7 @@ def exec_ladder(nav, now, dot, plat):
         # 干等 ~4s 才跳 (用户: "跳爬前要呆很久")。现在按动作给不同间隔:
         #   走位 0.2s / 站定 0.55s / 跳完 air+确认 (约 1.0s, 防把自己踹下来)。
         _dz = abs(x - ld.x)
-        _ = float(getattr(self, "climb_jump_offset", 6.0) or 6.0)
+        _ = float(getattr(host, "climb_jump_offset", 6.0) or 6.0)
         if nav._climb_mom is not None:
             # 连贯跳抓 (用户要求): 方向键**还按着**, 直接跳 + ↑, 不停不找位置
             _jd, nav._climb_mom = nav._climb_mom, None
@@ -549,7 +549,7 @@ def climb_regrab(nav, now, dot, plat, s, ld, y, goal_p):
                 nav.prim.walk(away, max(80.0, nav.burst_s * 800.0))
             except Exception:
                 pass
-        nav._climb_side = 1 - int(getattr(self, "_climb_side", 0))
+        nav._climb_side = 1 - int(getattr(host, "_climb_side", 0))
         print(f"[nav] 爬梯无进展 -> 脱离重抓(换边) "
               f"({nav._ladder_tries}/{_LADDER_REGRAB_MAX})")
         return None

@@ -125,7 +125,7 @@ def exec_jump(nav, now, dot, plat):
         nav._t_next = now + 0.05            # 起跳瞬间: 仍在原地属正常
         return None
     _took_off = (_JUMP_TAKEOFF_GRACE
-                 + float(getattr(self, "jump_hold_ms", 320)) / 1000.0)
+                 + float(getattr(host, "jump_hold_ms", 320)) / 1000.0)
     if (plat.id == s["platform"] and nav._attempts <= nav.max_retries
             and now - nav._t_grace >= _took_off):
         print(f"[nav] 落回原平台 p{plat.id} -> 重跳 "
