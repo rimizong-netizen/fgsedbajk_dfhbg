@@ -1147,66 +1147,16 @@ class Navigator:
         """drop 动作状态机 (Step 5c: 逻辑在 nav/actions/drop.exec_drop)。"""
         from nav.actions.drop import exec_drop
         return exec_drop(self, now, dot, plat)
-    def _exec_portal(self, now, dot, plat):
-        return self._exec_action_edge(now, dot, plat, self.portal_key, "传送门")
-
-    # ---- 瞬移: 走到 from_x -> 按瞬移技能键 -> 目标平台确认 ----
-    def _exec_teleport(self, now, dot, plat):
-        return self._exec_action_edge(now, dot, plat, self.teleport_key, "瞬移")
-
     def _exec_action_edge(self, now, dot, plat, key, label):
-        """传送门/瞬移通用: TO_X 走到 from_x -> ACT 按键 -> WAIT 目标平台确认"""
-        s = self.steps[self.si]
-        x = dot[0]
-        if self.phase == TO_X:
-            # 2026-10-24 审查修 P1-6: 站在错的平台上按传送键就是空放 (还可能误记边失败)
-            if (plat is not None and s.get("platform") is not None
-                    and plat.id != s["platform"]):
-                if not self._mis_t:
-                    self._mis_t = now
-                elif now - self._mis_t >= 0.3:
-                    self._mis_t = 0.0
-                    return self._fail_step(
-                        now, dot, plat,
-                        f"{label}前站错平台 p{plat.id}≠p{s['platform']}",
-                        count=False)
-                self._release_walk()
-                self._t_next = now + 0.05
-                return None
-            if abs(x - s["from_x"]) <= self.tol:
-                self.phase, self._t_act = ACT, now
-            else:
-                r = self._exec_walk(now, dot, plat, target=s["from_x"])
-                if self.steps[self.si] is not s:
-                    return r
-                return r     # 仍在走向动作起点: 本 tick 结束, 勿落入 WAIT
-        if self.phase == ACT:
-            self._t_next = now + 0.12
-            self._air = True
-            self._attempts += 1
-            self.phase, self._t_act = WAIT, now
-            print(f"[nav] {label} #{self._attempts} key={key} "
-                  f"p{s['platform']}@{s['from_x']}→p{s['to']}@{s['to_x']}")
-            return self.prim.key_tap(key)
-        # WAIT: 等到达目标平台
-        if plat is None:
-            if now - self._t_act > self.step_timeout:
-                self._air = False
-                return self._fail_step(now, dot, plat,
-                                       f"{label}未到达 {self.step_timeout:.0f}s")
-            self._t_next = now + 0.05
-            return None
-        if plat.id == s["to"]:
-            self._air = False
-            print(f"[nav] 步 {self.si + 1}/{len(self.steps)} {label}到达 "
-                  f"p{plat.id} x={dot[0]:.0f}")
-            self._next_step(now, dot, plat)
-            return True
-        if now - self._t_act < self.air_grace:
-            self._t_next = now + 0.05
-            return None
-        self._air = False
-        return self._fail_step(now, dot, plat,
-                               f"{label}落错 p{plat.id}≠p{s['to']}")
+        """edge 动作状态机 (Step 5c: 逻辑在 nav/actions/edge.exec_action_edge)。"""
+        from nav.actions.edge import exec_action_edge
+        return exec_action_edge(self, now, dot, plat, key, label)
 
-
+    def _exec_portal(self, now, dot, plat):
+        """portal 动作状态机 (Step 5c: 逻辑在 nav/actions/portal.exec_portal)。"""
+        from nav.actions.portal import exec_portal
+        return exec_portal(self, now, dot, plat)
+    def _exec_teleport(self, now, dot, plat):
+        """teleport 动作状态机 (Step 5c: 逻辑在 nav/actions/teleport.exec_teleport)。"""
+        from nav.actions.teleport import exec_teleport
+        return exec_teleport(self, now, dot, plat)
