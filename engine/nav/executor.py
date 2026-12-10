@@ -422,6 +422,41 @@ class Navigator:
         """空中/爬梯段 — loop 据此暂停 off-route 计数 (预期离平台)"""
         return self._air
 
+    # ------------------------------------------------------------ 只读快照
+    def intent(self):
+        """-> NavIntent (ActionArbiter 唯一可读入口)。
+
+        Step 1: 纯等价快照, 不改任何行为; Step 3 起 arbiter 只读这里。
+        """
+        from nav.intent import NavIntent
+        st = str(self.state).upper()
+        try:
+            _ph = self.phase
+        except Exception:                          # noqa: BLE001
+            _ph = None
+        return NavIntent(
+            state=st,
+            phase=_ph,
+            in_transition=bool(st in ("LADDER", "JUMP", "DROP")),
+            mid_air=bool(self.mid_air),
+            on_ladder=bool(getattr(self, "_climb_mounted", False)),
+            ground_edge=bool(self.ground_edge_move),
+            edge_critical=bool(self.drop_critical),
+            last_dir=getattr(self, "last_dir", None),
+            paused=bool(getattr(self, "paused_hint", False)),
+            combat_hold=bool(getattr(self, "_combat_hold_until", 0.0)),
+            clear_before_action=bool(getattr(self, "clear_before_action", False)),
+        )
+
+    def set_paused_hint(self, paused: bool) -> None:
+        """外部注入"当前处于暂停(门禁/挂机暂停)" — 取代 loop 直接写 paused_hint。"""
+        self.paused_hint = bool(paused)
+
+    def set_combat_hold(self, until: float) -> None:
+        """外部注入"停步打窗口截止时刻" — 取代 loop 直接写 combat_hold_until。"""
+        self.combat_hold_until = float(until)
+        self._combat_hold_until = float(until)
+
     @property
     def drop_critical(self) -> bool:
         """**下跳关键瞬间**：走出边缘 / 刚按完 ↓+跳 的起跳宽限。

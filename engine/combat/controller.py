@@ -868,6 +868,24 @@ class CombatController:
             "lock_serial": self._lock_serial,
         }
 
+    def intent(self):
+        """-> CombatIntent (ActionArbiter 唯一可读入口; 只读目标状态机已有事实)。"""
+        from combat.intent import CombatIntent
+        try:
+            snap = self.target_snapshot()
+        except Exception:                          # noqa: BLE001
+            snap = {}
+        _st = str(snap.get("status") or "searching")
+        _tgt = snap.get("target")
+        _unreach = getattr(self, "_target_unreachable_since", None) is not None
+        return CombatIntent(
+            target_status=_st,
+            has_target=_tgt is not None,
+            can_attack=bool(snap.get("actionable")),
+            suppress_attack=False,                 # Step 4: 收拢过渡抑制后启用
+            unreachable=bool(_unreach),
+        )
+
     def target_snapshot(self) -> dict:
         """原子读取目标状态，攻击线程不会拿到跨扫描批次的混合字段。"""
         with self._lock:

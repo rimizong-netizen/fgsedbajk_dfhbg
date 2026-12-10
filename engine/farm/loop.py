@@ -876,7 +876,7 @@ class FarmLoop:
             self._dot_lock_t = now
             return
         if (now - self._dot_lock_t >= 1.0 and self.nav is not None
-                and self.nav.last_dir is not None and b not in self._dot_excl):
+                and self.nav.intent().last_dir is not None and b not in self._dot_excl):
             # 还有别的候选可换才拉黑 (否则全黑 -> 反而无点可用)
             cands = (self._dot_hit or {}).get("cands") or []
             others = [c for c in cands
@@ -894,7 +894,7 @@ class FarmLoop:
                 return
             self._dot_excl[b] = now + 3.0
             print(f"[dot] 候选({d[0]:.0f},{d[1]:.0f}) 按住"
-                  f"{self.nav.last_dir}仍不动 — 疑似静态干扰(蘑菇), 临时换候选")
+                  f"{self.nav.intent().last_dir}仍不动 — 疑似静态干扰(蘑菇), 临时换候选")
 
     def _schedule(self, now: float, first: bool) -> None:
         r = self.rng
@@ -1124,7 +1124,8 @@ class FarmLoop:
                     if _d is not None else
                     (" dot=-" if self._dot_hit is None else " dot?"))
         if self.nav is not None:
-            dsuf += f" nav={self.nav.state}/{self.nav.phase or '-'}"
+            _ni = self.nav.intent()
+            dsuf += f" nav={_ni.state}/{_ni.phase or '-'}"
         _mob_n = len(self.combat.mobs_snapshot()[1])
         # [perf] CPU/内存/实际扫描频率 (卡顿排查: 用户只要看这一行)
         _cpu = ""
@@ -1420,7 +1421,7 @@ class FarmLoop:
                         # 落地确认/超时由 nav 收口 (超时后 _air 清除照常计数)
                         plat, rx, ry, asc = (self._dot_plat, self._dot_rx,
                                              self._dot_ry, self._dot_asc)
-                        transit = ((self.nav is not None and self.nav.mid_air)
+                        transit = ((self.nav is not None and self.nav.intent().mid_air)
                                    or now < self._chase_until)
                         if self.route_debug and now - self._t_dbg >= 0.5:
                             self._t_dbg = now
@@ -1634,7 +1635,7 @@ class FarmLoop:
                     print(f"[travel] 无怪赶路 -> {_tk}")
 
             # 不在"过渡前清怪"场景 -> 清等待计时 (下次过渡重新计时)
-            if self.nav is None or not self.nav.clear_before_action:
+            if self.nav is None or not self.nav.intent().clear_before_action:
                 self._clear_t0 = 0.0
                 self._clear_gave_up = False
             # ---- 战斗优先 (对齐麦嘟嘟 handle_combat_priority) ----            # 近身怪先打完再走: 否则"边走边打"被贴身追砍 -> 掉血、打断过渡动作。
@@ -1644,7 +1645,7 @@ class FarmLoop:
                 if (self.close_threat_px > 0 and self.nav is not None
                         and self._feat.get("attack", True)
                         and not self._nav_no_attack()
-                        and not self.nav.clear_before_action):
+                        and not self.nav.intent().clear_before_action):
                     _td = self.combat.target_delta(self._frame)
                     if _td is not None and abs(_td[0]) <= self.close_threat_px:
                         self._fight_until = max(self._fight_until, now + 0.25)
@@ -1653,8 +1654,8 @@ class FarmLoop:
             if self.nav is not None:
                 # 2026-10-24 P1-7: 告诉导航这次没跑是不是真暂停 —— 门禁暂停才顺延
                 # 计时; 单纯慢循环(>1.2s/tick)不许清超时与卡死窗口
-                self.nav.paused_hint = bool(self.holds.is_paused()
-                                            or not (self.st or {}).get("gate"))
+                self.nav.set_paused_hint(bool(self.holds.is_paused()
+                                             or not (self.st or {}).get("gate")))
             if (self.patrol_on and self._feat.get("walk", True) and not _sf
                     and now >= self._fight_until
                     and not self.combat.owns_movement
@@ -1671,7 +1672,7 @@ class FarmLoop:
                     and (self._nav_climbing() or self._nav_can_move(now))
                     and not (self._feat.get("attack", True)
                              and self.monster_clear
-                             and self.nav.clear_before_action
+                             and self.nav.intent().clear_before_action
                              and self.combat.mob_near(self._frame)
                              and self._clear_wait_ok(now))):
                 if getattr(self.nav, "degraded_until", 0.0) > now:
@@ -1684,7 +1685,7 @@ class FarmLoop:
                         _hold = max(float(self._stand_until or 0.0),
                                     (now + 0.25) if self.combat.owns_movement else 0.0)
                         if _hold > getattr(self.nav, "combat_hold_until", 0.0):
-                            self.nav.combat_hold_until = _hold
+                            self.nav.set_combat_hold(_hold)
                     except Exception:  # noqa: BLE001
                         pass
                     try:
@@ -1699,14 +1700,14 @@ class FarmLoop:
                             print(f"[nav] 异常(第{self._nav_err_n}次, 已跳过): {e!r}")
                     self._sec["nav"] += time.monotonic() - _t_sec
                 # ok 可能是 None (WAIT/过渡动作里): 只要不是明确 False 就同步朝向
-                if ok is not False and self.nav.last_dir:
+                _ni = self.nav.intent()
+                if ok is not False and _ni.last_dir:
                     _prev_dir = self._get_facing()
-                    self._set_facing(self.nav.last_dir)
+                    self._set_facing(_ni.last_dir)
                     # 导航真的改了朝向（下跳/走边缘/过渡动作）-> 未完成的攻击中间态作废，
                     # 否则朝向账本与实际朝向脱节，下一次出刀就不再转身
-                    if (self.nav.last_dir != _prev_dir
-                            and (getattr(self.nav, "ground_edge_move", False)
-                                 or getattr(self.nav, "in_transition", False))):
+                    if (_ni.last_dir != _prev_dir
+                            and (_ni.ground_edge or _ni.in_transition)):
                         self._face_settle_until = 0.0
                         self._stand_until = 0.0
                         self._hold_t = 0.0
@@ -3046,7 +3047,7 @@ class FarmLoop:
                 return
 
             _nav_state = str(getattr(self.nav, "state", "")).upper()
-            _nav_air = bool(self.nav is not None and self.nav.mid_air)
+            _nav_air = bool(self.nav is not None and self.nav.intent().mid_air)
             # 下跳/走边缘的前半段人还在地面上（见 nav.ground_edge_move），
             # 不能当"空中"处理 —— 否则 face_first_attack 的转身会被绕过（反向空挥）
             _ground_edge = bool(getattr(self.nav, "ground_edge_move", False))
@@ -3433,7 +3434,7 @@ class FarmLoop:
             return False
         # 导航正在跳/爬(空中段): 随机跳+随机走会松开导航按住的方向键, 把跳一半的
         # 起跳打断 -> 落回原平台 (上跳失败). 空中段交给导航自己的超时收口。
-        if self.nav is not None and self.nav.mid_air:
+        if self.nav is not None and self.nav.intent().mid_air:
             self._wd_ref = None
             return False
         # 刚攻击过: 角色被攻击动作定住是正常现象, 别乱插随机跳+随机走
