@@ -19,6 +19,8 @@ from nav.executor import _step_edge, route_text
 
 from nav.executor import SimpleNamespace, route_text
 
+from nav.executor import _STUCK_BURSTS, _STUCK_FAIL, _STUCK_FAIL_S, _STUCK_PX, _STUCK_REPRESS_S, _STUCK_UNSTUCK_S
+
 def candidate_order(goals, cur_i, is_bad, plat_id, dot_x, tol):
     """按 round-robin 顺序产出候选下标。
 
@@ -263,3 +265,132 @@ def pick_goal(nav, now, dot, plat):
               f"— 原地待命{_hint}")
     nav._t_next = now + 2.0                # 2s 后再试 (防日志刷屏)
     return False
+
+def step_arrived(nav, s, x, y, plat):
+    """本步是否已到位 —— **与 _exec_walk 的到达判定同源** (活锁根治)。
+
+    重规划时用同一个判定跳过"已经到位"的首步: 两边口径一旦不一致
+    (执行器判到了、重规划又推出同一步) 就会无限刷 "到达/换边规划", 人原地卡死。
+    2026-10-14 实机: 平接 p2→p3 (152→154) 在 x=152(±1 台阶容差) 就判到达, 而
+    重规划只跳 walk 不跳 link -> 又推同一条 link -> 刷屏卡死 (只能靠打怪把角色
+    挤过去)。target 模式(动作前对位)不走这里。
+    """
+    if s.get("op") == "link" and s.get("to") is not None:
+        # 2026-10-24 审查修 P1-6b: 只看"x 落在目标区间"在**两块平台 x 重叠且
+        # 有高差**时会把"人还站在上层/下层、只是走到重叠区"判成已到达 ->
+        # 提前清计数并重规划 -> 下一步按目标平台走 -> 判"站错平台" -> 又推回
+        # 这条 link = 原地软失败活锁 (野猪 p3[65,132]→p0[17,69], x=65)。
+        # 只在这种"重叠+高差"的歧义几何上收紧；真正的跨缝隙 link 保持原判据。
+        sp = nav.map.platform(s.get("platform"))
+        tp = nav.map.platform(s["to"])
+        if (plat is not None and sp is not None and tp is not None
+                and plat.id == s.get("platform")):
+            _ov = min(sp.x1, tp.x1) - max(sp.x0, tp.x0)
+            if _ov > 1 and abs(sp.y - tp.y) > 9:
+                return False
+        if tp is not None and (tp.x0 - 1 <= x <= tp.x1 + 1):
+            return True
+        return plat is not None and plat.id == s["to"]
+    if s.get("op") != "walk":
+        return False
+    if abs(x - s["to_x"]) > nav.tol:
+        return False
+    if plat is None:
+        return False
+    if s.get("platform") is None:
+        return True
+    return nav._on_step_plat(plat, s, x, y)
+
+def on_step_plat(nav, plat, s, x, y):
+    """黄点归属是否可算作"在本步的平台上" (带**台阶交界容差**)。
+
+    相邻台阶交界处黄点归属会 ±1px 抖动 (p4 159..164,y64 与 p5 165..184,y68 交界
+    x=164: 黄点 y 抖 3px 就从 p4 翻到 p5), 直接比 id 会判"站错平台" -> 软失败 ->
+    重规划又推回原路 -> 在两级台阶之间来回乱走 (实测"站错平台"332 次)。
+    容差: x 落在本步平台 x 范围(±1px) **且** 归属平台与本步平台同层 (|dy|<=9,
+    排除"上下叠放"的平台: 如 p9 y=26 与 p8 y=57 差 31px 仍严格分开)。
+    9px 是为了 7~8px 的真实台阶 (地铁图 p1/p2 只差 7px, 6px 容差下永远判"站错平台"
+    -> 同一位置无限重规划 -> 用户看到的"在一个平台来回走")。
+    """
+    pid = s.get("platform") if s else None
+    if plat is None or pid is None:
+        return True
+    if plat.id == pid:
+        return True
+    # 刚爬完梯子: 小地图平台归属会滞后, 先信 ladder 的 to 平台 (1.0s)
+    if (nav._trust_plat_id is not None and pid == nav._trust_plat_id
+            and time.monotonic() < nav._trust_plat_until):
+        return True
+    p = nav.map.platform(pid)
+    if p is None:
+        return False
+    if not (p.x0 - 1 <= x <= p.x1 + 1):
+        return False
+    return abs(float(y) - float(p.y)) <= 9
+
+def stuck(nav, now, dot, plat, x, tx, aligning):
+    """卡死判定: 一段时间内没能更接近目标 -> 重按方向 / 解卡跳 / 步失败。
+
+    抖动免疫: 原版按 |x-_bx|>=4 刷新窗口, 但角色顶着台阶/墙原地抖 ±2px
+    达不到 4px -> 窗口永不刷新也就永不判卡(实机"一直撞墙不跳")。改看
+    "离目标的距离有没有实质变小"(best_d 记窗口内最近距离): 抖动来回不算
+    进展, 只有真在靠近(>=3px)或大跳(>=14px, 传送/落地)才重开窗口。
+    """
+    # 2026-10-25: 战斗正停步打怪/占着移动权时不算卡死 —— 否则每 0.7s 就刷一条
+    # "卡死 -> 重按方向"(实机日志满屏), 还会把好步判成失败 (麦嘟嘟走位时不会被
+    # 战斗抢方向, 我们边走边打必然走走停停)。
+    if now < getattr(self, "combat_hold_until", 0.0):
+        nav._best_d = abs(x - tx)
+        nav._bx = x
+        nav._bn, nav._unstuck, nav._repressed = 0, False, False
+        nav._t_stuck = now
+        return False
+    d = abs(x - tx)
+    # 进展阈值 2px (不是 3px): 边打边走时角色前进本来就慢, 3px 会误判"没进展"
+    if (nav._best_d is None or d <= nav._best_d - 2
+            or (nav._bx is not None and abs(x - nav._bx) >= 14)):
+        nav._best_d = d
+        nav._bx = x
+        nav._bn, nav._unstuck, nav._repressed = 0, False, False
+        nav._t_stuck = now
+    else:
+        nav._best_d = min(nav._best_d, d)
+        nav._bn += 1
+        if not nav._t_stuck:
+            nav._t_stuck = now
+    el = now - nav._t_stuck
+    # 攻击动作把角色定住的那段时间不算卡死 (边走边打本来就会走走停停)
+    _atk = (nav._last_atk_t > 0.0
+            and now - nav._last_atk_t < nav.atk_settle_s)
+    # 阶梯1: 先重按方向 (按键可能丢失), 再谈跳 (麦嘟嘟 WALK_STUCK_REPRESS)
+    if (el >= _STUCK_REPRESS_S and not nav._repressed and not aligning
+            and nav._bn >= 2):
+        nav._repressed = True
+        dirn = "right" if tx > x else "left"
+        print(f"[nav] 卡死: x={x:.0f} 目标{tx} {el:.1f}s没动 -> 重按方向{dirn}")
+        try:
+            nav._walk_repress(dirn, force=True)   # 解卡重按: 必须能盖过战斗保护窗
+        except Exception:
+            pass
+        nav._t_next = now + 0.05
+        return True
+    if _atk:
+        return False        # 刚攻击过: 再等等, 别解卡跳/别判失败
+    if el >= _STUCK_FAIL_S and nav._bn >= _STUCK_FAIL:
+        nav._fail_step(now, dot, plat,
+                        f"卡死 x={x:.0f}→{tx} {el:.1f}s 位移<{_STUCK_PX}px"
+                        + ("" if not nav._unstuck else " (解卡跳无效)"))
+        return True
+    if (el >= _STUCK_UNSTUCK_S and nav._bn >= _STUCK_BURSTS
+            and not nav._unstuck and not aligning and nav.stuck_jump):
+        nav._unstuck = True
+        nav.stats["unstuck"] += 1
+        # 朝目标方向跳 (原地跳不位移 -> 上台阶无效)
+        dirn = "right" if tx > x else "left"
+        print(f"[nav] 卡死: x={x:.0f} 目标{tx} {el:.1f}s没动 -> 解卡跳{dirn}")
+        nav.prim.jump_move(dirn, nav.air_ms)
+        nav._t_next = now + 0.4
+        return True
+    return False
+
+# ---- 绳梯: 对齐梯位 (±5px 微调) -> 段式爬 -> 落位确认 ----

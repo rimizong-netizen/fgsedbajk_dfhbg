@@ -12,6 +12,10 @@ from nav.executor import _CLIMB_ARRIVE_TOL, _CLIMB_DISMOUNT_S, _CLIMB_JUMP_FORCE
 
 from nav.executor import TO_X, CLIMB
 
+from nav.executor import _CLIMB_MOUNT_HOLD_S, _CLIMB_MOUNT_INTERVAL
+
+from nav.executor import _LADDER_REGRAB_MAX
+
 def exec_ladder(nav, now, dot, plat):
     s = nav.steps[nav.si]
     ld = next((l for l in nav.map.ladders
@@ -478,3 +482,79 @@ def exec_ladder(nav, now, dot, plat):
     nav.last_dir = None
     nav._t_next = time.monotonic() + 0.02    # 保持按住/继续跳抓, 下一 tick 继续
     return None
+
+def climb_release(nav):
+    """松开爬梯键 + 复位跳抓状态 (到达/受击/超时/重抓/换路 任一退出路径都必须调)"""
+    if nav._climb_dir is not None:
+        nav.prim.climb_stop()
+        nav._climb_dir = None
+    nav._climb_last_y = None
+    nav._climb_progress_t = 0.0
+    nav._climb_mounted = False
+    nav._climb_ref_y = None
+    nav._climb_mounts = 0
+    nav._climb_stalls = 0
+    nav._t_mount = 0.0
+    nav._climb_top_y = None
+    nav._climb_top_t = 0.0
+
+def mount_interval(nav):
+    """两次抓梯尝试至少等 air + 确认时间 + 余量 (2026-10-26 "只跳不爬")。
+
+    以前固定 0.3s，而"挂上确认"要 0.35~0.6s：就算真挂上了、正在慢慢爬，
+    0.3s 后又跳一次，把自己踹下来。现在 = 空中时间 + 确认时间 + 余量。
+    """
+    return max(float(_CLIMB_MOUNT_INTERVAL),
+               nav.air_ms / 1000.0 + float(_CLIMB_MOUNT_HOLD_S) + 0.1)
+
+def step_aside(nav, x, ld, offset):
+    """offset=None -> 朝梯子走近；否则退到 梯x±offset 的一侧当跳抓起跳位。"""
+    if offset is None:
+        tx = float(ld.x)
+    else:
+        # 人在左边就从左边起跳，反之从右边 (原地跳是挂不上的)
+        sign = -1.0 if x <= ld.x else 1.0
+        tx = float(ld.x) + sign * float(offset)
+    side = "right" if tx > x else "left"
+    nav._release_walk()
+    try:
+        nav.prim.walk(side, max(45.0, nav.burst_s * 0.6))
+    except Exception:  # noqa: BLE001
+        pass
+    _what = "退到一侧" if offset else "靠近"
+    print(f"[nav] 爬梯{_what} #{nav._climb_mounts}: "
+          f"x={x:.0f} 目标{tx:.0f} 梯x={ld.x} -> {side}")
+
+def climb_hit_should_reset(nav):
+    """挂梯中挨打要不要"松手重来" (2026-10-25)。
+
+    抓梯阶段只"对齐 + 按住 ↑"(对齐麦嘟嘟 `_execute_climb`, 全程不跳),
+    没挂上时挨打继续按住即可; 只有**已挂上**被打断 (会掉下来) 才值得松手重对齐。
+    """
+    return bool(nav._climb_mounted)
+
+def climb_regrab(nav, now, dot, plat, s, ld, y, goal_p):
+    """爬梯无进展 -> 脱离重抓 (麦嘟嘟 DETACH_REGRAB); 超上限才判失败"""
+    if nav._ladder_tries < _LADDER_REGRAB_MAX:
+        nav._ladder_tries += 1
+        nav._air = False
+        nav.phase, nav._t_act = TO_X, now
+        nav._bx, nav._bn = None, 0
+        nav._climb_up_t = 0.0
+        nav._climb_best_y = None
+        p = nav.map.platform(s["platform"])
+        if p is not None:                   # 朝远离梯子方向走点, 脱离后重对齐
+            away = "left" if ld.x <= (p.x0 + p.x1) / 2 else "right"
+            try:
+                nav.prim.walk(away, max(80.0, nav.burst_s * 800.0))
+            except Exception:
+                pass
+        nav._climb_side = 1 - int(getattr(self, "_climb_side", 0))
+        print(f"[nav] 爬梯无进展 -> 脱离重抓(换边) "
+              f"({nav._ladder_tries}/{_LADDER_REGRAB_MAX})")
+        return None
+    nav._air = False
+    return nav._fail_step(now, dot, plat,
+                           f"爬梯无进展 y={y:.0f}→{goal_p.y} (受击/抓空?)")
+
+# ---- 走到 from_x -> 组合跳 -> 落地确认 (落错/落回重试/超时) ----

@@ -713,41 +713,10 @@ class Navigator:
         """到站收尾 (Step 5b-2: 逻辑在 nav/plan.finish_goal)。"""
         from nav.plan import finish_goal
         finish_goal(self, now)
-    def _step_arrived(self, s, x, y, plat) -> bool:
-        """本步是否已到位 —— **与 _exec_walk 的到达判定同源** (活锁根治)。
-
-        重规划时用同一个判定跳过"已经到位"的首步: 两边口径一旦不一致
-        (执行器判到了、重规划又推出同一步) 就会无限刷 "到达/换边规划", 人原地卡死。
-        2026-10-14 实机: 平接 p2→p3 (152→154) 在 x=152(±1 台阶容差) 就判到达, 而
-        重规划只跳 walk 不跳 link -> 又推同一条 link -> 刷屏卡死 (只能靠打怪把角色
-        挤过去)。target 模式(动作前对位)不走这里。
-        """
-        if s.get("op") == "link" and s.get("to") is not None:
-            # 2026-10-24 审查修 P1-6b: 只看"x 落在目标区间"在**两块平台 x 重叠且
-            # 有高差**时会把"人还站在上层/下层、只是走到重叠区"判成已到达 ->
-            # 提前清计数并重规划 -> 下一步按目标平台走 -> 判"站错平台" -> 又推回
-            # 这条 link = 原地软失败活锁 (野猪 p3[65,132]→p0[17,69], x=65)。
-            # 只在这种"重叠+高差"的歧义几何上收紧；真正的跨缝隙 link 保持原判据。
-            sp = self.map.platform(s.get("platform"))
-            tp = self.map.platform(s["to"])
-            if (plat is not None and sp is not None and tp is not None
-                    and plat.id == s.get("platform")):
-                _ov = min(sp.x1, tp.x1) - max(sp.x0, tp.x0)
-                if _ov > 1 and abs(sp.y - tp.y) > 9:
-                    return False
-            if tp is not None and (tp.x0 - 1 <= x <= tp.x1 + 1):
-                return True
-            return plat is not None and plat.id == s["to"]
-        if s.get("op") != "walk":
-            return False
-        if abs(x - s["to_x"]) > self.tol:
-            return False
-        if plat is None:
-            return False
-        if s.get("platform") is None:
-            return True
-        return self._on_step_plat(plat, s, x, y)
-
+    def _step_arrived(self, s, x, y, plat):
+        """step_arrived (Step 5b/5c: 逻辑在 nav.plan.step_arrived)。"""
+        from nav.plan import step_arrived
+        return step_arrived(self, s, x, y, plat)
     def _replan_edge(self, now, dot, plat) -> bool:
         """每边重规划闭环 (Step 5b-2: 逻辑在 nav/plan.replan_edge)。"""
         from nav.plan import replan_edge
@@ -789,178 +758,38 @@ class Navigator:
         """walk 动作状态机 (Step 5c-1: 逻辑在 nav/actions/walk.exec_walk)。"""
         from nav.actions.walk import exec_walk
         return exec_walk(self, now, dot, plat, target=target, align_tol=align_tol)
-    def _on_step_plat(self, plat, s, x, y) -> bool:
-        """黄点归属是否可算作"在本步的平台上" (带**台阶交界容差**)。
-
-        相邻台阶交界处黄点归属会 ±1px 抖动 (p4 159..164,y64 与 p5 165..184,y68 交界
-        x=164: 黄点 y 抖 3px 就从 p4 翻到 p5), 直接比 id 会判"站错平台" -> 软失败 ->
-        重规划又推回原路 -> 在两级台阶之间来回乱走 (实测"站错平台"332 次)。
-        容差: x 落在本步平台 x 范围(±1px) **且** 归属平台与本步平台同层 (|dy|<=9,
-        排除"上下叠放"的平台: 如 p9 y=26 与 p8 y=57 差 31px 仍严格分开)。
-        9px 是为了 7~8px 的真实台阶 (地铁图 p1/p2 只差 7px, 6px 容差下永远判"站错平台"
-        -> 同一位置无限重规划 -> 用户看到的"在一个平台来回走")。
-        """
-        pid = s.get("platform") if s else None
-        if plat is None or pid is None:
-            return True
-        if plat.id == pid:
-            return True
-        # 刚爬完梯子: 小地图平台归属会滞后, 先信 ladder 的 to 平台 (1.0s)
-        if (self._trust_plat_id is not None and pid == self._trust_plat_id
-                and time.monotonic() < self._trust_plat_until):
-            return True
-        p = self.map.platform(pid)
-        if p is None:
-            return False
-        if not (p.x0 - 1 <= x <= p.x1 + 1):
-            return False
-        return abs(float(y) - float(p.y)) <= 9
-
-    def _stuck(self, now, dot, plat, x, tx, aligning) -> bool:
-        """卡死判定: 一段时间内没能更接近目标 -> 重按方向 / 解卡跳 / 步失败。
-
-        抖动免疫: 原版按 |x-_bx|>=4 刷新窗口, 但角色顶着台阶/墙原地抖 ±2px
-        达不到 4px -> 窗口永不刷新也就永不判卡(实机"一直撞墙不跳")。改看
-        "离目标的距离有没有实质变小"(best_d 记窗口内最近距离): 抖动来回不算
-        进展, 只有真在靠近(>=3px)或大跳(>=14px, 传送/落地)才重开窗口。
-        """
-        # 2026-10-25: 战斗正停步打怪/占着移动权时不算卡死 —— 否则每 0.7s 就刷一条
-        # "卡死 -> 重按方向"(实机日志满屏), 还会把好步判成失败 (麦嘟嘟走位时不会被
-        # 战斗抢方向, 我们边走边打必然走走停停)。
-        if now < getattr(self, "combat_hold_until", 0.0):
-            self._best_d = abs(x - tx)
-            self._bx = x
-            self._bn, self._unstuck, self._repressed = 0, False, False
-            self._t_stuck = now
-            return False
-        d = abs(x - tx)
-        # 进展阈值 2px (不是 3px): 边打边走时角色前进本来就慢, 3px 会误判"没进展"
-        if (self._best_d is None or d <= self._best_d - 2
-                or (self._bx is not None and abs(x - self._bx) >= 14)):
-            self._best_d = d
-            self._bx = x
-            self._bn, self._unstuck, self._repressed = 0, False, False
-            self._t_stuck = now
-        else:
-            self._best_d = min(self._best_d, d)
-            self._bn += 1
-            if not self._t_stuck:
-                self._t_stuck = now
-        el = now - self._t_stuck
-        # 攻击动作把角色定住的那段时间不算卡死 (边走边打本来就会走走停停)
-        _atk = (self._last_atk_t > 0.0
-                and now - self._last_atk_t < self.atk_settle_s)
-        # 阶梯1: 先重按方向 (按键可能丢失), 再谈跳 (麦嘟嘟 WALK_STUCK_REPRESS)
-        if (el >= _STUCK_REPRESS_S and not self._repressed and not aligning
-                and self._bn >= 2):
-            self._repressed = True
-            dirn = "right" if tx > x else "left"
-            print(f"[nav] 卡死: x={x:.0f} 目标{tx} {el:.1f}s没动 -> 重按方向{dirn}")
-            try:
-                self._walk_repress(dirn, force=True)   # 解卡重按: 必须能盖过战斗保护窗
-            except Exception:
-                pass
-            self._t_next = now + 0.05
-            return True
-        if _atk:
-            return False        # 刚攻击过: 再等等, 别解卡跳/别判失败
-        if el >= _STUCK_FAIL_S and self._bn >= _STUCK_FAIL:
-            self._fail_step(now, dot, plat,
-                            f"卡死 x={x:.0f}→{tx} {el:.1f}s 位移<{_STUCK_PX}px"
-                            + ("" if not self._unstuck else " (解卡跳无效)"))
-            return True
-        if (el >= _STUCK_UNSTUCK_S and self._bn >= _STUCK_BURSTS
-                and not self._unstuck and not aligning and self.stuck_jump):
-            self._unstuck = True
-            self.stats["unstuck"] += 1
-            # 朝目标方向跳 (原地跳不位移 -> 上台阶无效)
-            dirn = "right" if tx > x else "left"
-            print(f"[nav] 卡死: x={x:.0f} 目标{tx} {el:.1f}s没动 -> 解卡跳{dirn}")
-            self.prim.jump_move(dirn, self.air_ms)
-            self._t_next = now + 0.4
-            return True
-        return False
-
-    # ---- 绳梯: 对齐梯位 (±5px 微调) -> 段式爬 -> 落位确认 ----
+    def _on_step_plat(self, plat, s, x, y):
+        """on_step_plat (Step 5b/5c: 逻辑在 nav.plan.on_step_plat)。"""
+        from nav.plan import on_step_plat
+        return on_step_plat(self, plat, s, x, y)
+    def _stuck(self, now, dot, plat, x, tx, aligning):
+        """stuck (Step 5b/5c: 逻辑在 nav.plan.stuck)。"""
+        from nav.plan import stuck
+        return stuck(self, now, dot, plat, x, tx, aligning)
     def _exec_ladder(self, now, dot, plat):
         """climb 动作状态机 (Step 5c: 逻辑在 nav/actions/climb.exec_ladder)。"""
         from nav.actions.climb import exec_ladder
         return exec_ladder(self, now, dot, plat)
     def _climb_release(self):
-        """松开爬梯键 + 复位跳抓状态 (到达/受击/超时/重抓/换路 任一退出路径都必须调)"""
-        if self._climb_dir is not None:
-            self.prim.climb_stop()
-            self._climb_dir = None
-        self._climb_last_y = None
-        self._climb_progress_t = 0.0
-        self._climb_mounted = False
-        self._climb_ref_y = None
-        self._climb_mounts = 0
-        self._climb_stalls = 0
-        self._t_mount = 0.0
-        self._climb_top_y = None
-        self._climb_top_t = 0.0
-
-    def _mount_interval(self) -> float:
-        """两次抓梯尝试至少等 air + 确认时间 + 余量 (2026-10-26 "只跳不爬")。
-
-        以前固定 0.3s，而"挂上确认"要 0.35~0.6s：就算真挂上了、正在慢慢爬，
-        0.3s 后又跳一次，把自己踹下来。现在 = 空中时间 + 确认时间 + 余量。
-        """
-        return max(float(_CLIMB_MOUNT_INTERVAL),
-                   self.air_ms / 1000.0 + float(_CLIMB_MOUNT_HOLD_S) + 0.1)
-
-    def _step_aside(self, x, ld, offset) -> None:
-        """offset=None -> 朝梯子走近；否则退到 梯x±offset 的一侧当跳抓起跳位。"""
-        if offset is None:
-            tx = float(ld.x)
-        else:
-            # 人在左边就从左边起跳，反之从右边 (原地跳是挂不上的)
-            sign = -1.0 if x <= ld.x else 1.0
-            tx = float(ld.x) + sign * float(offset)
-        side = "right" if tx > x else "left"
-        self._release_walk()
-        try:
-            self.prim.walk(side, max(45.0, self.burst_s * 0.6))
-        except Exception:  # noqa: BLE001
-            pass
-        _what = "退到一侧" if offset else "靠近"
-        print(f"[nav] 爬梯{_what} #{self._climb_mounts}: "
-              f"x={x:.0f} 目标{tx:.0f} 梯x={ld.x} -> {side}")
-
-    def _climb_hit_should_reset(self) -> bool:
-        """挂梯中挨打要不要"松手重来" (2026-10-25)。
-
-        抓梯阶段只"对齐 + 按住 ↑"(对齐麦嘟嘟 `_execute_climb`, 全程不跳),
-        没挂上时挨打继续按住即可; 只有**已挂上**被打断 (会掉下来) 才值得松手重对齐。
-        """
-        return bool(self._climb_mounted)
-
+        """climb_release (Step 5b/5c: 逻辑在 nav.actions.climb.climb_release)。"""
+        from nav.actions.climb import climb_release
+        return climb_release(self, self)
+    def _mount_interval(self):
+        """mount_interval (Step 5b/5c: 逻辑在 nav.actions.climb.mount_interval)。"""
+        from nav.actions.climb import mount_interval
+        return mount_interval(self, self)
+    def _step_aside(self, x, ld, offset):
+        """step_aside (Step 5b/5c: 逻辑在 nav.actions.climb.step_aside)。"""
+        from nav.actions.climb import step_aside
+        return step_aside(self, x, ld, offset)
+    def _climb_hit_should_reset(self):
+        """climb_hit_should_reset (Step 5b/5c: 逻辑在 nav.actions.climb.climb_hit_should_reset)。"""
+        from nav.actions.climb import climb_hit_should_reset
+        return climb_hit_should_reset(self, self)
     def _climb_regrab(self, now, dot, plat, s, ld, y, goal_p):
-        """爬梯无进展 -> 脱离重抓 (麦嘟嘟 DETACH_REGRAB); 超上限才判失败"""
-        if self._ladder_tries < _LADDER_REGRAB_MAX:
-            self._ladder_tries += 1
-            self._air = False
-            self.phase, self._t_act = TO_X, now
-            self._bx, self._bn = None, 0
-            self._climb_up_t = 0.0
-            self._climb_best_y = None
-            p = self.map.platform(s["platform"])
-            if p is not None:                   # 朝远离梯子方向走点, 脱离后重对齐
-                away = "left" if ld.x <= (p.x0 + p.x1) / 2 else "right"
-                try:
-                    self.prim.walk(away, max(80.0, self.burst_s * 800.0))
-                except Exception:
-                    pass
-            self._climb_side = 1 - int(getattr(self, "_climb_side", 0))
-            print(f"[nav] 爬梯无进展 -> 脱离重抓(换边) "
-                  f"({self._ladder_tries}/{_LADDER_REGRAB_MAX})")
-            return None
-        self._air = False
-        return self._fail_step(now, dot, plat,
-                               f"爬梯无进展 y={y:.0f}→{goal_p.y} (受击/抓空?)")
-
-    # ---- 走到 from_x -> 组合跳 -> 落地确认 (落错/落回重试/超时) ----
+        """climb_regrab (Step 5b/5c: 逻辑在 nav.actions.climb.climb_regrab)。"""
+        from nav.actions.climb import climb_regrab
+        return climb_regrab(self, now, dot, plat, s, ld, y, goal_p)
     def _exec_jump(self, now, dot, plat):
         """jump 动作状态机 (Step 5c: 逻辑在 nav/actions/jump.exec_jump)。"""
         from nav.actions.jump import exec_jump
