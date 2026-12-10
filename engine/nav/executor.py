@@ -664,18 +664,11 @@ class Navigator:
         if self._pen.goals_all_bad(n):
             print(f"[nav] {n} 个目标都失败过 — 拉黑重置再试 (惩罚保留)")
             self._pen.reset_goals()
-        start = (self.goal_i + 1) % n
-        for k in range(n):
-            i = (start + k) % n
-            if i in self._bad_goals:
-                continue
+        # 选点轮转(跳过拉黑/已站在脚下) 交给 nav/plan.py; 寻路与状态写入仍在这里
+        from nav.plan import candidate_order
+        for i in candidate_order(self._goals, self.goal_i, self._pen.is_goal_bad,
+                                 plat.id, int(dot[0]), self.tol):
             st = self._goals[i]
-            # 目标就在当前平台上且已经站在上面 -> 这一轮算它到过, 直接看下一个目标
-            # (以前是"改去本平台另一端": 用户只画 2 个站桩点时, 到站后还会莫名横穿
-            #  整张平台 -> 看起来"不按我画的路线走"; 全都在脚下时才由下面的
-            #  "本平台来回走" 兜底, 不会站桩)
-            if st.platform == plat.id and abs(int(dot[0]) - st.x) <= self.tol:
-                continue
             res = self._route(plat.id, int(dot[0]), st.platform, st.x)
             if res is None:
                 continue
@@ -683,12 +676,9 @@ class Navigator:
             self.steps, self.si = res["steps"], 0
             self._warned_noreach = False
             # 目标落在当前平台 = 该平台无出口边(死胡同): 提示并节流
+            from nav.plan import has_exit
             _ar = self.map.params.get("auto_reverse", True)
-            _has_exit = any(
-                l.from_p == plat.id
-                or (l.kind == "walk" and l.to_p == plat.id)
-                or (_ar and l.kind in ("jump", "drop") and l.to_p == plat.id)
-                for l in self.map.links)
+            _has_exit = has_exit(self.map.links, plat.id, _ar)
             if len(self._goals) > 1 and not _has_exit:
                 if now - self._dead_end_t.get(plat.id, 0.0) > 20.0:
                     self._dead_end_t[plat.id] = now
@@ -701,21 +691,21 @@ class Navigator:
         # 兜底: 没有可达目标(路线断/全拉黑) 也绝不站桩 -> 就在本平台来回走
         # (巡逻优先: 站着不动 = 完全没输出)
         if dot is not None and plat is not None:
-            _lo, _hi = int(getattr(plat, "x0", 0)), int(getattr(plat, "x1", 0))
-            if _hi > _lo:
-                _far = _hi if abs(dot[0] - _lo) < abs(dot[0] - _hi) else _lo
-                if abs(_far - int(dot[0])) > self.tol:
-                    _res = self._route(plat.id, int(dot[0]), plat.id, int(_far))
-                    if _res is not None:
-                        if not self._warned_noreach:
-                            self._warned_noreach = True
-                            print(f"[nav] 无可达目标 (共{n}个) -> 本平台来回走 "
-                                  f"p{plat.id} {int(dot[0])}→{int(_far)}")
-                        self.goal = SimpleNamespace(platform=plat.id, x=int(_far))
-                        self.goal_i = -1
-                        self.steps, self.si = _res["steps"], 0
-                        self._begin_step(now)
-                        return True
+            from nav.plan import far_edge_x
+            _far = far_edge_x(plat, int(dot[0]), self.tol)
+            # far_edge_x 已把"平台没有宽度/不值得走"折成 None
+            if _far is not None:
+                _res = self._route(plat.id, int(dot[0]), plat.id, int(_far))
+                if _res is not None:
+                    if not self._warned_noreach:
+                        self._warned_noreach = True
+                        print(f"[nav] 无可达目标 (共{n}个) -> 本平台来回走 "
+                              f"p{plat.id} {int(dot[0])}→{int(_far)}")
+                    self.goal = SimpleNamespace(platform=plat.id, x=int(_far))
+                    self.goal_i = -1
+                    self.steps, self.si = _res["steps"], 0
+                    self._begin_step(now)
+                    return True
         if not self._warned_noreach:
             self._warned_noreach = True
             _hint = ""
