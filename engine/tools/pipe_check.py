@@ -93,14 +93,30 @@ def main() -> int:
     if deaths:
         fails.append(f"X3 死亡(采集健康时 hp=0.00) x{len(deaths)}")
 
-    # X4 战斗
-    atks = [int(m.group(1)) for m in ATK_RE.finditer(txt)]
+    # X4 战斗（稀疏地图感知）
+    atks = []
+    mobs_n = []
+    for line in lines:
+        m = re.search(r"\[farm\] (?:INIT|OPEN) .*?atk=(\d+)", line)
+        if m:
+            atks.append(int(m.group(1)))
+        m2 = re.search(r"\[farm\] (?:INIT|OPEN) .*?mob=(\d+)", line)
+        if m2:
+            mobs_n.append(int(m2.group(1)))
+    mob_avg = (sum(mobs_n) / len(mobs_n)) if mobs_n else 0.0
     if atks:
         grow = atks[-1] - atks[0]
-        if grow < a.expect_atk_min:
-            fails.append(f"X4 战斗无效 atk 增长仅 {grow} (< {a.expect_atk_min})")
+        # 硬底线: 10 分钟连 30 刀都打不出 == 真的不打
+        if grow < 30:
+            fails.append(f"X4 战斗无效 atk 增长仅 {grow} (< 硬底线 30, mob均={mob_avg:.1f})")
+        elif grow < a.expect_atk_min and mob_avg >= 3.0:
+            fails.append(f"X4 战斗偏低 atk 增长 {grow} (< {a.expect_atk_min}, mob均={mob_avg:.1f})")
+        elif grow < a.expect_atk_min:
+            warns.append(f"X4 atk 增长 {grow} 低于期望 {a.expect_atk_min}，但该图怪少"
+                         f"(mob均={mob_avg:.1f})，不判失败")
     else:
         fails.append("X4 日志里没有 atk 计数")
+    print(f"   mob 平均={mob_avg:.1f}  停步打={txt.count('停步打')} 次")
 
     # X5 导航
     navs = re.findall(r"nav=(\w+)/", txt)
