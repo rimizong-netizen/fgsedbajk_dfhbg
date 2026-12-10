@@ -1904,15 +1904,15 @@ class FarmLoop:
         walk_tap 与导航的 walk_start 是两条线程 -> 需要底层 Primitives._lk 内再判一次
         (direction_guard 就是那个在锁内被调的回调)。
         """
+        # ★ Step 3: 口径收敛到 core.action.guard_direction()（语义与旧实现等价）
         now = time.monotonic()
         try:
-            if self._turn_guard_active(now):
-                return True
-            if now < float(getattr(self, "_stand_until", 0.0) or 0.0):
-                return True
+            from core.action import guard_direction as _gd
+            return _gd(paused=bool(self.holds.is_paused()),
+                       turn_guard_active=bool(self._turn_guard_active(now)),
+                       wants_hold=bool(now < float(getattr(self, "_stand_until", 0.0) or 0.0)))
         except Exception:                              # noqa: BLE001
             return True
-        return False
 
     def _nav_can_move(self, now: float = None):
         """路线优先: 战斗目标状态不冻结导航；跨平台动作仍由导航接管。
