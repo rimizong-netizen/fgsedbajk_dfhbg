@@ -149,7 +149,7 @@ player:
   bulb_offset_x: 0
   bulb_offset_y: 0
   anchor_tol_px: 80
-  anchor_hz: 15
+  anchor_hz: 6.0
   miss_max: 45
   offset_x: 0.0
 patrol:

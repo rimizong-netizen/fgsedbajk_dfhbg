@@ -164,22 +164,65 @@ class Injector:
         except Exception:                          # noqa: BLE001
             pass
 
+    def _rebuild_link(self) -> bool:
+        """关掉旧 socket -> 排空 -> 重新握手。
+
+        为什么必须关旧的: 半开/残留的连接会持续回**垃圾帧**(实测 cmd=0x23234343),
+        只 resync 序号治不了, 下一次按键立刻又错位。
+        """
+        import time as _t
+        cli = getattr(self, "client", None)
+        if cli is None:
+            return False
+        try:
+            f = getattr(cli, "close", None)
+            if callable(f):
+                f()
+        except Exception:                      # noqa: BLE001
+            pass
+        try:
+            sock = getattr(cli, "_sock", None)
+            if sock is not None:
+                sock.close()
+        except Exception:                      # noqa: BLE001
+            pass
+        try:
+            cli._sock = None
+        except Exception:                      # noqa: BLE001
+            pass
+        _t.sleep(0.05)                         # 给盒子一点时间释放旧会话
+        try:
+            cli.connect()
+            return True
+        except Exception as e:                 # noqa: BLE001
+            print(f"[inject] 重连失败: {e!r}")
+            return False
+
     def _on_mismatch(self) -> None:
-        """序号错位一次就自救 (不累积): 排空残留 -> 重新握手 (客户端序号归零)。"""
+        """序号错位自救: 重建链路; 失败走指数退避, 冷却期内不再狂重连。"""
+        import time as _t
         if getattr(self, "_resyncing", False):
             return
+        now = _t.monotonic()
+        if now < float(getattr(self, "_reconnect_block_until", 0.0) or 0.0):
+            return                             # 冷却中: 等盒子恢复, 别把设备打爆
         self._resyncing = True
         try:
             self.ack_mismatch_n = int(getattr(self, "ack_mismatch_n", 0)) + 1
-            try:
-                self._drain_sock()
-                self.client.connect()
-            except Exception as e:             # noqa: BLE001
-                print(f"[inject] 序号错位自救失败 (第 {self.ack_mismatch_n} 次): {e!r}")
-                return
-            self.resync_serial = int(getattr(self, "resync_serial", 0)) + 1
-            print(f"[inject] 序号错位 -> 已自动 resync "
-                  f"(第 {self.ack_mismatch_n} 次, serial={self.resync_serial})")
+            if self._rebuild_link():
+                self._reconnect_wait = 0.0
+                self._reconnect_block_until = 0.0
+                self.resync_serial = int(getattr(self, "resync_serial", 0)) + 1
+                print(f"[inject] 序号错位 -> 已重建链路 "
+                      f"(第 {self.ack_mismatch_n} 次, serial={self.resync_serial})")
+            else:
+                _w = float(getattr(self, "_reconnect_wait", 0.0) or 0.0)
+                _w = min(8.0, max(1.0, _w * 2.0 if _w else 1.0))
+                self._reconnect_wait = _w
+                self._reconnect_block_until = now + _w
+                if self.ack_mismatch_n in (5, 10) or self.ack_mismatch_n % 10 == 0:
+                    print(f"[inject] 序号错位累计 {self.ack_mismatch_n} 次, 重建失败 -> "
+                          f"冷却 {_w:.0f}s 后重试 (检查 KMBox 是否被其它程序占用/掉线)")
         finally:
             self._resyncing = False
 
@@ -318,15 +361,12 @@ class Injector:
                 self._drain_sock()
             except Exception:                      # noqa: BLE001
                 pass
-            try:
-                self.client.connect()
+            if self._rebuild_link():
                 self.resync_serial = int(getattr(self, "resync_serial", 0)) + 1
                 print(f"[inject] 已 resync{(' (' + reason + ')') if reason else ''} "
                       f"(serial={self.resync_serial})")
                 return True
-            except Exception as e:                 # noqa: BLE001
-                print(f"[inject] resync 失败: {e!r}")
-                return False
+            return False
 
     def _drain_sock(self) -> None:
         """非阻塞读空 socket 里的残留应答（防止旧包污染下一次校验）"""
