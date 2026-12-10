@@ -108,7 +108,7 @@ class CaptureThread:
         self._warm_tries = int(cfg.get("warm_frames", 4) or 4)
         # ---- V381: 打开/重连时间常数 (对齐系统「相机」: 一次协商 + 长期持有) ----
         self._reopen_wait_s = float(cfg.get("reopen_wait_s", 0.8) or 0.0)
-        self._open_tries = max(1, int(cfg.get("open_tries", 2) or 1))
+        self._open_tries = max(1, int(cfg.get("open_tries", 1) or 1))
         self._open_timeout_ms = int(cfg.get("open_timeout_ms", 3000) or 3000)
         self._read_timeout_ms = int(cfg.get("read_timeout_ms", 800) or 800)
         self._no_frame_reopen_s = float(cfg.get("no_frame_reopen_s", 8.0) or 0.0)
@@ -269,10 +269,11 @@ class CaptureThread:
         import cv2 as _cv
         table = [("msmf", _cv.CAP_MSMF), ("dshow", _cv.CAP_DSHOW)]
         _bk = str(getattr(self, "_backend", "auto") or "auto")
-        _good = str(getattr(self, "_good_api", "") or "")
-        if _bk == "msmf" or _good == "msmf":
-            return [table[0], table[1]]
-        return [table[1], table[0]]
+        # ★ V383: 默认 **MSMF 优先**。实测这张 USB2 卡: MSMF 能协商到 MJPG 1080p30
+        # (历史日志 `采集后端 = msmf` 一直正常), 而 DSHOW 只给 YUY2(USB2 带宽跑不动)。
+        if _bk == "dshow":
+            return [table[1], table[0]]
+        return [table[0], table[1]]
 
     def _try_backend(self, name, api):
         """★ V382: 2 参数打开 + **严格属性顺序**(FOURCC -> 宽 -> 高 -> FPS) + 校验。
@@ -334,13 +335,19 @@ class CaptureThread:
                 _gf = float(cap.get(_cv.CAP_PROP_FPS) or 0.0)
             except Exception:                       # noqa: BLE001
                 _gw, _gh, _gf = 0, 0, 0.0
-            _ok_fmt = (str(_fcc_s).strip("\x00").upper() == "MJPG"
-                       and _gw == int(self._w) and _gh == int(self._h))
+            # ★ V383: 校验只认"尺寸对不对 + 暖机是否真读到帧"。
+            #   FOURCC 只记录不否决: MSMF 常把 FOURCC 读回 0/未知, DSHOW 又可能给 YUY2,
+            #   硬性要求 "==MJPG" 会把**本来能用的后端**判死 (V382 就是这么全灭的)。
+            _ok_size = (_gw == int(self._w) and _gh == int(self._h))
+            _enc_warn = ""
+            if str(_fcc_s).strip("\x00").upper() not in ("MJPG", "?"):
+                _enc_warn = (f" 注意: 实际编码={_fcc_s} (非 MJPG); 若卡顿/掉流,"
+                             f" 把 device.yaml 的 backend 设为 msmf")
             print(f"[capture] 协商 {name}: {_fcc_s} {_gw}x{_gh}@{_gf:.0f} "
-                  f"{'OK' if _ok_fmt else '不符'}"
-                  f" (需要 MJPG {int(self._w)}x{int(self._h)})")
-            if not _ok_fmt:
-                print(f"[capture] {name} 协商不符 -> 换后端 (保持 1080p, 不降分辨率)")
+                  f"{'OK' if _ok_size else '尺寸不符'}"
+                  f" (需要 {int(self._w)}x{int(self._h)}, 编码优先 MJPG){_enc_warn}")
+            if not _ok_size:
+                print(f"[capture] {name} 尺寸不符 -> 换后端 (保持 1080p, 不降分辨率)")
                 try:
                     cap.release()
                 except Exception:                   # noqa: BLE001
