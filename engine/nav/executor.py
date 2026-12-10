@@ -556,7 +556,7 @@ class Navigator:
             combat_hold=bool(getattr(self, "combat_hold_until", 0.0)),
             attack_forbidden=bool(st in ("PORTAL", "TELEPORT")
                                  or getattr(self, "_climb_mounted", False)),
-            clear_before_action=bool(self.clear_before_action()),
+            clear_before_action=bool(self.clear_before_action),   # property, 不能调用
         )
 
     def tick(self, now: float, dot, plat):
