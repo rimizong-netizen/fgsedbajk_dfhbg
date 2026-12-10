@@ -654,61 +654,21 @@ class Navigator:
         from nav.plan import pick_goal
         return pick_goal(self, now, dot, plat)
     def _route(self, sp, sx, gp, gx):
-        try:
-            return find_route(self.map, sp, sx, gp, gx, penalties=self.penalties)
-        except RouteError:
-            return None
-
+        """route (Step 5b/5c: 逻辑在 nav.plan.route)。"""
+        from nav.plan import route
+        return route(self, sp, sx, gp, gx)
     def _replan(self, now, dot, plat, why: str):
         """replan (Step 5b/5c: 逻辑在 nav.plan.replan)。"""
         from nav.plan import replan
         return replan(self, now, dot, plat, why)
     def _begin_step(self, now: float):
-        s = self.steps[self.si]
-        # 只有爬梯步先松方向 (段式微调对位); 其余步保持按住 ->
-        # 走路方向不变时不松开, 消除步与步之间的停顿
-        if s["op"] == "ladder":
-            self._release_walk()
-        self.state = {"walk": "WALK", "link": "WALK", "ladder": "LADDER",
-                      "jump": "JUMP", "drop": "DROP", "portal": "PORTAL",
-                      "teleport": "TELEPORT"}.get(s["op"], "WALK")
-        self.phase = TO_X
-        self._t_act = now
-        self._t_next = now                      # 新步立即开始
-        self._attempts = 0
-        self._climb_hits = 0          # 同一步内"挂梯被打断"次数 (>=2 绕开该梯)
-        self._bx, self._bn, self._unstuck = None, 0, False
-        self._best_d = None
-        self._t_stuck = 0.0
-        self._t_off = 0.0
-        # 软失败判定必须**以步为界**: 跨步累积会把一条好边误升级成真失败
-        self._soft_key, self._soft_n = None, 0
-        self._mis_t = 0.0
-        self._ladder_tries = 0
-        self._jx_best, self._jx_t = None, 0.0
-        self._air = False
-        # 下跳: ↓+跳 (麦嘟嘟 _execute_down_jump)。先下跳, 不落地再退回"走出边缘"
-        self._drop_jumped = False
-        self._drop_walk_fb = False
-        print(f"[nav] 步 {self.si + 1}/{len(self.steps)} {_step_text(s)}")
-
+        """begin_step (Step 5b/5c: 逻辑在 nav.plan.begin_step)。"""
+        from nav.plan import begin_step
+        return begin_step(self, now)
     def _next_step(self, now, dot, plat):
-        # 成功走完一步 -> 这条边是好的: 清掉它的失败计数与惩罚
-        # (以前只加不减 -> 时间久了梯子/跳跃边被罚死 = "久了不再攀爬")
-        if self.si < len(self.steps):
-            key = _step_edge(self.steps[self.si])
-            if key is not None:
-                self._pen.clear_edge(key)
-        self.si += 1
-        if self.si >= len(self.steps):
-            self._finish_goal(now)
-            return
-        # 每条边做完就重新规划 (对齐 Mdd: plan_path -> 只执行首条边 -> 重新观察):
-        # 计划永远从"人现在实际在哪"出发, 不会拿着过期清单继续走。
-        if self._replan_edge(now, dot, plat):
-            return                              # 已切到新计划并 _begin_step
-        self._begin_step(now)
-
+        """next_step (Step 5b/5c: 逻辑在 nav.plan.next_step)。"""
+        from nav.plan import next_step
+        return next_step(self, now, dot, plat)
     def _finish_goal(self, now):
         """到站收尾 (Step 5b-2: 逻辑在 nav/plan.finish_goal)。"""
         from nav.plan import finish_goal

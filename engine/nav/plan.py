@@ -21,6 +21,8 @@ from nav.executor import SimpleNamespace, route_text
 
 from nav.executor import _STUCK_BURSTS, _STUCK_FAIL, _STUCK_FAIL_S, _STUCK_PX, _STUCK_REPRESS_S, _STUCK_UNSTUCK_S
 
+from nav.executor import RouteError, find_route
+
 def candidate_order(goals, cur_i, is_bad, plat_id, dot_x, tol):
     """按 round-robin 顺序产出候选下标。
 
@@ -394,3 +396,55 @@ def stuck(nav, now, dot, plat, x, tx, aligning):
     return False
 
 # ---- 绳梯: 对齐梯位 (±5px 微调) -> 段式爬 -> 落位确认 ----
+
+def begin_step(nav, now: float):
+    s = nav.steps[nav.si]
+    # 只有爬梯步先松方向 (段式微调对位); 其余步保持按住 ->
+    # 走路方向不变时不松开, 消除步与步之间的停顿
+    if s["op"] == "ladder":
+        nav._release_walk()
+    nav.state = {"walk": "WALK", "link": "WALK", "ladder": "LADDER",
+                  "jump": "JUMP", "drop": "DROP", "portal": "PORTAL",
+                  "teleport": "TELEPORT"}.get(s["op"], "WALK")
+    nav.phase = TO_X
+    nav._t_act = now
+    nav._t_next = now                      # 新步立即开始
+    nav._attempts = 0
+    nav._climb_hits = 0          # 同一步内"挂梯被打断"次数 (>=2 绕开该梯)
+    nav._bx, nav._bn, nav._unstuck = None, 0, False
+    nav._best_d = None
+    nav._t_stuck = 0.0
+    nav._t_off = 0.0
+    # 软失败判定必须**以步为界**: 跨步累积会把一条好边误升级成真失败
+    nav._soft_key, nav._soft_n = None, 0
+    nav._mis_t = 0.0
+    nav._ladder_tries = 0
+    nav._jx_best, nav._jx_t = None, 0.0
+    nav._air = False
+    # 下跳: ↓+跳 (麦嘟嘟 _execute_down_jump)。先下跳, 不落地再退回"走出边缘"
+    nav._drop_jumped = False
+    nav._drop_walk_fb = False
+    print(f"[nav] 步 {nav.si + 1}/{len(nav.steps)} {_step_text(s)}")
+
+def next_step(nav, now, dot, plat):
+    # 成功走完一步 -> 这条边是好的: 清掉它的失败计数与惩罚
+    # (以前只加不减 -> 时间久了梯子/跳跃边被罚死 = "久了不再攀爬")
+    if nav.si < len(nav.steps):
+        key = _step_edge(nav.steps[nav.si])
+        if key is not None:
+            nav._pen.clear_edge(key)
+    nav.si += 1
+    if nav.si >= len(nav.steps):
+        nav._finish_goal(now)
+        return
+    # 每条边做完就重新规划 (对齐 Mdd: plan_path -> 只执行首条边 -> 重新观察):
+    # 计划永远从"人现在实际在哪"出发, 不会拿着过期清单继续走。
+    if nav._replan_edge(now, dot, plat):
+        return                              # 已切到新计划并 _begin_step
+    nav._begin_step(now)
+
+def route(nav, sp, sx, gp, gx):
+    try:
+        return find_route(nav.map, sp, sx, gp, gx, penalties=nav.penalties)
+    except RouteError:
+        return None
