@@ -808,14 +808,9 @@ class Navigator:
         self._begin_step(now)
 
     def _finish_goal(self, now):
-        # 到站: 不再松方向键 (松了 = 停一下; 巡逻要连贯, 下一步的 walk_start 会接管)
-        st = self.goal
-        self.stats["arrive"] += 1
-        print(f"[nav] 到达目标#{self.goal_i} p{st.platform}@{st.x} — 下一站")
-        self.goal, self.steps, self.si, self.state = None, [], 0, "IDLE"
-        self.phase = None
-        self._t_next = now + 0.02               # 立刻选下一站 (不站桩)
-
+        """到站收尾 (Step 5b-2: 逻辑在 nav/plan.finish_goal)。"""
+        from nav.plan import finish_goal
+        finish_goal(self, now)
     def _step_arrived(self, s, x, y, plat) -> bool:
         """本步是否已到位 —— **与 _exec_walk 的到达判定同源** (活锁根治)。
 
@@ -852,41 +847,9 @@ class Navigator:
         return self._on_step_plat(plat, s, x, y)
 
     def _replan_edge(self, now, dot, plat) -> bool:
-        """每条边执行完 -> 用当前位置重算路线, 只执行新的首条边 (Mdd 同款闭环)。
-
-        只有"新的首条边 != 旧计划的下一条"才打印 —— 正常前进时新旧一致(静默),
-        只有真的过冲/被打退导致路线变了才刷一行, 避免每条边都刷屏。
-        """
-        st = self.goal
-        if st is None or plat is None or dot is None or self._dot_src is None:
-            return False                       # 离线测试路径保持老的"整条清单执行"
-        _next = self.steps[self.si] if self.si < len(self.steps) else None
-        res = self._route(plat.id, int(dot[0]), st.platform, st.x)
-        if res is None or not res["steps"]:
-            return False                       # 算不出新路 -> 继续走旧的下一条
-        steps = res["steps"]
-        # 【活锁修复, 2026-10-14 实机 p8→203 / 平接 p2→p3 原地不动】: 跳过"已经到位"的
-        # 首步 (walk 与 link 都算), 判定用 **与执行器同一个** _step_arrived:
-        # 执行器说"到了"、重规划又推出同一步 -> 无限刷 到达/换边规划, 一个键都不按。
-        # (walk: 规划器要求落点精确等于锚点 px, 执行器容差 5px; link: 执行器带 ±1 台阶
-        #  容差, 重规划此前只跳 walk -> 平接必卡。) 后面的 jump/ladder/drop/门/瞬 都自带
-        # 同容差的自主对位, 这段粗走/平接不需要精确补足。
-        i = 0
-        while i < len(steps) and self._step_arrived(steps[i], dot[0], dot[1], plat):
-            i += 1
-        if i:
-            steps = steps[i:]
-            if not steps:
-                # 唯一的 goal walk/link 也已在容差内 = 人已经站到目标点上
-                self._finish_goal(now)
-                return True
-        self.steps, self.si = steps, 0
-        if _next != self.steps[0]:
-            print(f"[nav] 换边规划 (位置变了, 只执行首条): "
-                  f"{route_text({**res, 'steps': self.steps})}")
-        self._begin_step(now)
-        return True
-
+        """每边重规划闭环 (Step 5b-2: 逻辑在 nav/plan.replan_edge)。"""
+        from nav.plan import replan_edge
+        return replan_edge(self, now, dot, plat)
     def _fail_step(self, now, dot, plat, reason: str, count=True, hard=False):
         self._release_walk()
         """步失败 -> 记边失败+惩罚 -> 重寻路/换站 (逻辑失败, 不算 ACK)
