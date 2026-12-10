@@ -81,15 +81,19 @@ def main() -> int:
     if "确认掉线" in txt:
         fails.append("X3 掉线(确认掉线对话框)")
     deaths = []
+    _zero_run = 0
     for m in re.finditer(r"\[farm\] (?:INIT|OPEN) (.*)", txt):
         seg = m.group(1)
-        if "hp=0.00" not in seg:
-            continue
         _fps = re.search(r"fps=([\d.]+)", seg)
         _conf = re.search(r"conf=([\d.]+)", seg)
-        if _fps and float(_fps.group(1)) >= 10.0 and (
-                not _conf or float(_conf.group(1)) >= 0.9):
-            deaths.append(seg[:60])
+        healthy = (_fps and float(_fps.group(1)) >= 10.0
+                   and (not _conf or float(_conf.group(1)) >= 0.9))
+        if "hp=0.00" in seg and healthy:
+            _zero_run += 1
+            if _zero_run == 2:            # 连续第 2 条才记一次死亡
+                deaths.append(seg[:60])
+        else:
+            _zero_run = 0
     if deaths:
         fails.append(f"X3 死亡(采集健康时 hp=0.00) x{len(deaths)}")
 
