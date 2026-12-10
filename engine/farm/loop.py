@@ -1039,62 +1039,39 @@ class FarmLoop:
                   f"保命窗口 {self._survive_hold_until - now:.1f}s")
         return True
 
-    def _ack_heal(self, where: str = "") -> bool:
-        """连续 ACK 失败 -> **不停机**, 就地自救 (用户要求"一直挂机")。
+    def _guard(self):
+        """懒加载 InputGuard (Step 2a: 注入层自救从 loop 抽出)。"""
+        g = getattr(self, "_input_guard", None)
+        if g is not None:
+            return g
+        from farm.input_guard import InputGuard
+        g = InputGuard(
+            inj=getattr(self, "inj", None),
+            stats=self.stats,
+            mobs_fn=(lambda: self.combat.mobs_snapshot()) if getattr(self, "combat", None) else None,
+            cfg_fn=lambda: getattr(self, "cfg", {}) or {},
+        )
+        self._input_guard = g
+        return g
 
-        实测 2026-12-10: 停机 = 死因。程序一停就不再发键, 角色站在怪堆里被打死。
-        所以这里: 硬释放(避免卡键) -> injector.resync(序号归零) -> 3s 冷却 -> 计数清零。
-        冷却期内失败不再叠加, 主循环继续走路线/打怪, 盒子恢复后自动接上。
+    def _ack_heal(self, where: str = "") -> bool:
+        """★ 委托 InputGuard.heal() (Step 2a: 注入层自救已抽出)。
+
+        这里只负责 watchdog 自己的计数复位; 硬释放/resync/冷却都在 InputGuard 里。
         """
-        inj = getattr(self, "inj", None)
-        now = time.monotonic()
-        if now < float(getattr(self, "_ack_heal_until", 0.0) or 0.0):
-            return False                           # 冷却中: 等盒子恢复
-        self.stats["ack_heal"] = int(self.stats.get("ack_heal", 0) or 0) + 1
-        print(f"[farm] 连续 {self._ack_fail} 次 ACK 失败({where}) -> 自救: "
-              f"释放+resync, 不停机 (第 {self.stats['ack_heal']} 次)")
-        if inj is not None:
+        ok = self._guard().heal(int(getattr(self, "_ack_fail", 0) or 0), where)
+        if ok:
+            self._ack_fail = 0
             try:
-                inj.hard_release_all()
-            except Exception as e:                 # noqa: BLE001
-                print(f"[farm] 自救: 硬释放失败 {e!r}")
-            try:
-                inj.resync(f"ack-fail x{self._ack_fail}")
-            except Exception as e:                 # noqa: BLE001
-                print(f"[farm] 自救: resync 失败 {e!r}")
-        self._ack_fail = 0
-        try:
-            self._ack_resync_seen = int(getattr(inj, "resync_serial", 0) or 0)
-        except Exception:                          # noqa: BLE001
-            pass
-        self._ack_heal_until = now + 3.0
-        return True
+                inj = getattr(self, "inj", None)
+                self._ack_resync_seen = int(getattr(inj, "resync_serial", 0) or 0)
+            except Exception:                      # noqa: BLE001
+                pass
+        return ok
 
     def _stop_safety(self, why: str = "") -> None:
-        """★ 停机止损: 程序一停就不再发键, 角色会站在原地被打死 (2026-12-10 实测)。
-
-        停之前只做两件事: ①硬释放所有键/鼠标键 ②攻击框里还有怪就补一瓶 HP 药。
-        **不回城** —— 用户要求一直挂机, 停机不等于要撤离这张图。
-        """
-        inj = getattr(self, "inj", None)
-        if inj is None:
-            return
-        try:
-            out = inj.hard_release_all()
-            print(f"[safety] 停机止损({why}): 硬释放 {out}")
-        except Exception as e:                     # noqa: BLE001
-            print(f"[safety] 停机止损({why}): 硬释放失败 {e!r}")
-        try:
-            mobs, _all = self.combat.mobs_snapshot()
-        except Exception:                          # noqa: BLE001
-            mobs = ()
-        _s = ((getattr(self, "cfg", {}) or {}).get("safety") or {})
-        try:
-            if mobs and bool(_s.get("potion_on_stop", True)):
-                inj.tap("hp_pot", 90)
-                print(f"[safety] 停机止损({why}): 框内还有 {len(mobs)} 只怪 -> 补一瓶 HP 药")
-        except Exception as e:                     # noqa: BLE001
-            print(f"[safety] 停机止损({why}): 应急按键失败 {e!r}")
+        """★ 委托 InputGuard.stop_safety() (Step 2a: 停机止损已抽出)。"""
+        self._guard().stop_safety(why)
 
     def _status(self, now: float) -> None:
         if now - self._t_status < 10.0:
