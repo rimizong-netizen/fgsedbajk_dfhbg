@@ -1970,18 +1970,6 @@ class FarmLoop:
             time.sleep(0.03)
         return None
 
-    def _slow_slam(self) -> None:
-        """慢速多次撞左上角, 把光标钉在 (0,0) —— 绝对定位的原点。
-
-        ⚠ **必须慢发**: 快速连发 (20ms 间隔 ×4) 会被盒子丢掉 -> 光标停在原地
-        (实测停在 (960,12), 于是后面所有开环定位全歪)。实测 8~10 次、间隔 150ms
-        才稳 (撞完光标正好在 (0,0), 之后一次相对移动就是 1:1)。
-        """
-        for _ in range(8):
-            self.inj.move_rel(-9999, -9999)
-            time.sleep(0.15)
-        time.sleep(0.15)
-
     def _click_precise(self, x: float, y: float) -> bool:
         """闭环点击: **慢速撞角定原点** -> 一次相对移动 (实测 1:1) -> 从画面核对光标
         位置 -> 有偏差就修正 -> 到位再点。

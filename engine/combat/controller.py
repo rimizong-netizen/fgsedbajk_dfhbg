@@ -1124,16 +1124,6 @@ class CombatController:
             return best
 
     # ---------- 判定 ----------
-    def attack_box(self, frame, facing):
-        """攻击框 (角色周围矩形, 分左右朝向) — 移植上游 get_attack_range"""
-        cx, cy = self.ref_pt(frame)
-        if facing == "left":
-            x0, x1 = cx - self.engage, cx
-        else:
-            x0, x1 = cx, cx + self.engage
-        band = self.band_y if self.band_y > 0 else 320.0
-        return x0, cy - band, x1, cy + band
-
     def _center_in_range(self, mob, frame, band_y=None) -> bool:
         """MIMI 原版交战判定：目标中心 abs(dx)<=150, abs(dy)<=80。"""
         if frame is None or mob is None or self.engage <= 0:
@@ -1182,12 +1172,6 @@ class CombatController:
                 nr += 1
         return nl, nr
 
-    def nearest_in_range(self, frame):
-        """当前锁定目标中心进入 MIMI 交战矩形 -> 检测项 | None。"""
-        if not self._center_in_range(self._target, frame):
-            return None
-        return self._target
-
     def in_range(self, frame) -> bool:
         """范围内怪 >= 最低攻击怪物数 -> 可打"""
         if not self.attack_on_mob:
@@ -1210,18 +1194,6 @@ class CombatController:
     def mob_near(self, frame) -> bool:
         """攻击框(左右并集)内有怪 (不分朝向, 不受攻击门控影响) — 过渡点清怪判定"""
         return self.n_mobs_in_range(frame) > 0
-
-    def approach_dir(self, frame):
-        """锁定目标水平超距时返回接近方向；纵向超带时不横移。"""
-        if frame is None or self._target is None or self.engage <= 0:
-            return None
-        cx, cy = self.ref_pt(frame)
-        mx, my = self._c(self._target)
-        if abs(my - cy) > (self.band_y if self.band_y > 0 else 80):
-            return None
-        if abs(mx - cx) <= self.engage:
-            return None
-        return "right" if mx >= cx else "left"
 
     def target_delta(self, frame, target=None):
         """当前锁定目标中心相对角色的 (dx,dy)；无目标返回 None。"""
