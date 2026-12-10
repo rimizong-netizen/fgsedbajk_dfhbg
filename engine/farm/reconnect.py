@@ -86,3 +86,41 @@ class ReconnectDetector:
     def snapshot(self) -> dict:
         return {"frozen_s": self.t, "last": self.last,
                 "at_login_cnt": self.at_login_cnt}
+
+def conn_btn_here(frame, tpl, thr: float = 0.8) -> bool:
+    """登录界面的【连接】按钮**还在不在** (有模板才判得了; 没模板 -> False)。
+
+    用途: 点完【连接】后验证"到底点动了没有" —— 模板还在=没点动(再点/继续等),
+    模板消失=真的进下一屏了。没模板就只能盲点 connect_tries 次。
+    """
+    if frame is None or tpl is None:
+        return False
+    try:
+        import cv2 as _cv
+        th, tw = tpl.shape[:2]
+        if frame.shape[0] < th or frame.shape[1] < tw:
+            return False
+        r = _cv.matchTemplate(frame, tpl, _cv.TM_CCOEFF_NORMED)
+        return float(_cv.minMaxLoc(r)[1]) >= float(thr)
+    except Exception:                              # noqa: BLE001
+        return False
+
+
+def find_connect_btn(frame, tpl, thr: float = 0.8, fallback_xy=None):
+    """定位登录界面的【连接】按钮 -> (x, y) | None。
+
+    有模板就模板匹配(游戏窗口挪了也能找到); 没命中或没模板 -> 用配置坐标兜底。
+    坐标 = 采集卡画面坐标 = 桌面坐标(1920x1080 对齐), 可直接 click_at。
+    """
+    if frame is not None and tpl is not None:
+        try:
+            import cv2 as _cv
+            th, tw = tpl.shape[:2]
+            if frame.shape[0] >= th and frame.shape[1] >= tw:
+                r = _cv.matchTemplate(frame, tpl, _cv.TM_CCOEFF_NORMED)
+                _, mx, _, loc = _cv.minMaxLoc(r)
+                if mx >= float(thr):
+                    return (int(loc[0] + tw // 2), int(loc[1] + th // 2))
+        except Exception:                          # noqa: BLE001
+            pass
+    return fallback_xy
