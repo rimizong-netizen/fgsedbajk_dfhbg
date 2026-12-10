@@ -81,6 +81,8 @@ def main() -> int:
     if "确认掉线" in txt:
         fails.append("X3 掉线(确认掉线对话框)")
     deaths = []
+    if "确认掉线" in txt:                      # 掉线对话框识别 = 硬证据
+        deaths.append("确认掉线(掉线对话框)")
     _zero_run = 0
     for m in re.finditer(r"\[farm\] (?:INIT|OPEN) (.*)", txt):
         seg = m.group(1)
@@ -90,8 +92,8 @@ def main() -> int:
                    and (not _conf or float(_conf.group(1)) >= 0.9))
         if "hp=0.00" in seg and healthy:
             _zero_run += 1
-            if _zero_run == 2:            # 连续第 2 条才记一次死亡
-                deaths.append(seg[:60])
+            if _zero_run == 3:                 # 连续 3 条才认死亡
+                deaths.append(f"hp=0.00 连续 {_zero_run}+ 条")
         else:
             _zero_run = 0
     if deaths:
