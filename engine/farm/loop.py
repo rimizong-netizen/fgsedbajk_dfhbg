@@ -2833,41 +2833,35 @@ class FarmLoop:
         out["alive"] = bool(out["in_box"] > 0)
         return out
 
+    def _hold(self):
+        """懒加载 HoldPolicy（Step 6: 停步打冻结/清怪等待已搬出 loop）。"""
+        h = getattr(self, "_hold_policy", None)
+        if h is not None:
+            return h
+        from combat.hold_policy import HoldPolicy
+        h = HoldPolicy(
+            mobs_alive_fn=self._mobs_alive,
+            cf_log=self._cf_log,
+            frame_fn=lambda: getattr(self, "_frame", None),
+            hp_fn=lambda: (self.st or {}).get("hp"),
+            combat_first=bool(getattr(self, "combat_first", True)),
+            confirm_kill_frames=int(getattr(self, "confirm_kill_frames", 2) or 2),
+            max_fight_hold_s=float(getattr(self, "max_fight_hold_s", 20.0) or 0.0),
+            fight_cooldown_s=float(getattr(self, "fight_cooldown_s", 3.0) or 0.0),
+            clear_wait_s=float(getattr(self, "clear_wait_s", 3.0) or 0.0),
+            clear_max_wait_s=float(getattr(self, "clear_max_wait_s", 60.0) or 0.0),
+            no_dps_release_s=float(getattr(self, "no_dps_release_s", 15.0) or 0.0),
+        )
+        self._hold_policy = h
+        return h
+
     def _fight_hold(self, now: float, frame) -> bool:
-        """攻击框内有怪 -> 持续占用寻路；攻击框内没怪 -> 放行
-
-        安全阀：同一批怪在框内超过 max_fight_hold_s 还没死（够不着/无敌/隔墙），
-        冷却 fight_cooldown_s 后强制放行，避免永久站桩。
-        """
-        if not getattr(self, "combat_first", True):
-            return False
-        if now < float(getattr(self, "_fight_cool_until", 0.0)):
-            return False                      # 冷却中：先走路，别死磕
-        info = self._mobs_alive(frame, now)
-        need = max(1, int(getattr(self, "confirm_kill_frames", 2) or 2))
-        if info["alive"]:
-            if float(getattr(self, "_fight_t0", 0.0)) <= 0:
-                self._fight_t0 = now
-            held = now - self._fight_t0
-            mx = float(getattr(self, "max_fight_hold_s", 20.0) or 0.0)
-            if mx > 0 and held >= mx:
-                self._fight_t0 = 0.0
-                self._fight_cool_until = now + max(0.5, float(getattr(self, "fight_cooldown_s", 3.0) or 0.0))
-                self._fight_until = 0.0
-                self._cf_log(f"[combat] 攻击框内怪 {held:.0f}s 未清（够不着/无敌？）-> 冷却 "
-                         f"{self.fight_cooldown_s:.0f}s 后强行寻路")
-                return False
-            self._mobs_clear_n = 0
-            self._fight_until = max(self._fight_until, now + 0.5)
-            return True
-        # 框内清空 -> 连续 confirm 帧确认
-        self._fight_t0 = 0.0
-        self._mobs_clear_n = int(getattr(self, "_mobs_clear_n", 0)) + 1
-        if self._mobs_clear_n < need:
-            self._fight_until = max(self._fight_until, now + 0.2)
-            return True
-        return False
-
+        """委托 HoldPolicy.fight_hold（Step 6）；镜像 fight_until/mobs_clear_n 回 loop。"""
+        h = self._hold()
+        ok = h.fight_hold(now, frame)
+        self._fight_until = h.fight_until
+        self._mobs_clear_n = h.mobs_clear_n
+        return ok
     def _nav_no_attack(self) -> bool:
         """导航正处在"一攻击就会崩"的动作里 (爬梯/传送/瞬移)。
 
@@ -2898,60 +2892,12 @@ class FarmLoop:
         return str(getattr(self.nav, "state", "")).upper() == "LADDER"
 
     def _clear_wait_ok(self, now) -> bool:
-        """过渡前清怪: 还要不要继续等 (最多 route.clear_wait_s 秒, 到点先走不卡死)
-
-        ⚠ 2026-10-24 审查修: 以前超时后把 _clear_t0 归零, 下一 tick 又从头计时 ->
-        怪一直在旁边时导航变成"等 3s 放行 1 帧, 再等 3s"(日志 W W … G W W … G),
-        一步路要翻倍时间。现在超时置 _clear_gave_up, 本场景内不再等;
-        场景结束 (nav.clear_before_action 变 False) 时在 tick 里复位。
-        """
-        if self.clear_wait_s <= 0:
-            return False
-        if self._clear_gave_up:
-            return False
-        if self._clear_t0 <= 0.0:
-            self._clear_t0 = now
-        # ---- 战斗优先 3：不再 3s 硬超时放行，一直等到"确认清空" ----
-        frame = getattr(self, "_frame", None)
-        info = self._mobs_alive(frame, now) if getattr(self, "combat_first", True) else {"alive": False}
-        need = max(1, int(getattr(self, "confirm_kill_frames", 2) or 2))
-        if info.get("alive"):
-            self._mobs_clear_n = 0
-        else:
-            self._mobs_clear_n = int(getattr(self, "_mobs_clear_n", 0)) + 1
-            if self._mobs_clear_n >= need:
-                return False                    # 确认清空 -> 放行
-        # 兜底 1：长时间无伤害输出（HP 没掉、怪也没少）
-        hp = None
-        try:
-            hp = (self.st or {}).get("hp")
-        except Exception:                       # noqa: BLE001
-            hp = None
-        if hp is not None:
-            if self._dps_hp is None:
-                self._dps_hp, self._dps_t = float(hp), now
-            elif abs(float(hp) - self._dps_hp) >= 0.5:
-                self._dps_hp, self._dps_t = float(hp), now
-        no_dps = (now - float(getattr(self, "_dps_t", now))) if self._dps_hp is not None else 0.0
-        if self.no_dps_release_s > 0 and info.get("alive") and no_dps >= self.no_dps_release_s:
-            self._clear_gave_up = True
-            # ★ 重置计时锚: 不重置的话下一次进入必定"秒放行" (日志里 384s/789s 的来源)
-            self._dps_hp, self._dps_t = float(hp), now
-            self._cf_log(f"[combat] 清怪 {no_dps:.1f}s 无伤害输出（HP 未变）-> 兜底放行 "
-                     f"(in_box={info.get('in_box')} nearby={info.get('nearby')})")
-            return False
-        # 兜底 2：绝对上限
-        waited = now - float(self._clear_t0)
-        if self.clear_max_wait_s > 0 and waited >= self.clear_max_wait_s:
-            self._clear_gave_up = True
-            self._cf_log(f"[combat] 清怪等待 {waited:.0f}s 达上限 {self.clear_max_wait_s:.0f}s -> 兜底放行")
-            return False
-        if waited >= self.clear_wait_s and not getattr(self, "_clear_logged", False):
-            self._clear_logged = True
-            self._cf_log(f"[combat] 怪仍在（in_box={info.get('in_box')} nearby={info.get('nearby')}）"
-                     f"-> 继续等，不推进路线")
-        return True
-
+        """委托 HoldPolicy.clear_wait_ok（Step 6）。"""
+        h = self._hold()
+        ok = h.clear_wait_ok(now)
+        self._mobs_clear_n = h.mobs_clear_n
+        self._clear_gave_up = h.clear_gave_up
+        return ok
     def _check_bgr_once(self, frame) -> None:
         """第一帧做一次通道顺序体检 (BGR vs RGB) —— 只做一次, 开销可忽略"""
         if getattr(self, "_bgr_checked", False) or frame is None:
