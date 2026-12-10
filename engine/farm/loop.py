@@ -15,26 +15,12 @@ from vision.cursor import cursor_at, cursor_like, diff_blobs
 
 # 黄点抗丢失 (2026-10-27): 角色标记偶尔被怪物/特效挡住 -> 单帧判丢会触发
 # OFF_ROUTE 暂停注入; 装饰黄块被选中时坐标又会突然跳到图外。
-_DOT_HOLD_S = 0.8        # 丢失后沿用上次位置的时间 (秒)
-_DOT_JUMP_PX = 26.0      # 一帧跳这么远先当噪声 (路线坐标/原生裁剪同尺度)
-_DOT_JUMP_GRACE_S = 1.5  # 跳变保护的有效窗口 (超时说明真传送/被击飞)
-_DOT_JUMP_N = 3          # 连续这么多帧都跳这么远才认
+# 黄点跳变保护常量: 已随 DotTracker 搬到 farm/dot_track.py (此处导入保持引用)
+from farm.dot_track import (_DOT_HOLD_S, _DOT_JUMP_GRACE_S,
+                           _DOT_JUMP_N, _DOT_JUMP_PX)
 
-def _changed(a, b, min_px: int = 3000) -> bool:
-    """两帧是否有"实质变化" (整屏变化像素数 > min_px) —— 判断一次点击有没有生效。
-
-    阈值 3000px: 实测登录界面完全静止时是 0; 但**频道界面有场景动画** (负载条闪动等)
-    按钮/选中高亮变化是几千 px 以上。取 400 兼顾"光标自己动"不算数。
-    """
-    if a is None or b is None or a.shape != b.shape:
-        return False
-    try:
-        import cv2 as _cv
-        d = _cv.absdiff(_cv.cvtColor(a, _cv.COLOR_BGR2GRAY),
-                        _cv.cvtColor(b, _cv.COLOR_BGR2GRAY))
-        return int((d > 18).sum()) > min_px
-    except Exception:  # noqa: BLE001
-        return False
+# 帧差判定已抽到 farm/frame_diff.py (loop 与 login_flow 共用)
+from farm.frame_diff import changed as _changed
 from core.primitives import Primitives
 from combat.controller import CombatController
 

@@ -9,6 +9,12 @@ from __future__ import annotations
 
 import time
 
+# ---- 黄点跳变保护 (原定义在 farm/loop.py 顶部, 搬迁到组件内) ----
+_DOT_HOLD_S = 0.8        # 丢失后沿用上次位置的时间 (秒)
+_DOT_JUMP_PX = 26.0      # 一帧跳这么远先当噪声 (路线坐标/原生裁剪同尺度)
+_DOT_JUMP_GRACE_S = 1.5  # 跳变保护的有效窗口 (超时说明真传送/被击飞)
+_DOT_JUMP_N = 3          # 连续这么多帧都跳这么远才认
+
 
 def assign_platform(platforms, snap, x, y, prev_plat=None, prev_tier=None):
     """-> (平台 or None, 档位字符串)。

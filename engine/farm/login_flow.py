@@ -10,6 +10,8 @@ from __future__ import annotations
 
 import time
 
+from farm.frame_diff import changed as _changed
+
 def click_verified(host, x: float, y: float, label: str = ""):
     """点击并校验(连点/重试), 返回是否成功。"""
     """点一下; **画面没变**就换几个小偏移再点 (擦边补救)。
