@@ -259,96 +259,100 @@ class CaptureThread:
 
     # ------------------------------------------------------------ 后端选择
     def _api_order(self):
-        """★ V381: MSMF 优先(与系统「相机」同一条路, 但**带打开参数**), DSHOW 兜底。
+        """★ V382: **DSHOW 优先**(UVC 打开通常 200~500ms), MSMF 兜底。
 
-        旧顺序 good_api -> 配置 -> msmf -> dshow, 且打开之后才 set 格式:
-        MSMF 会二次协商(实测 1~3s)、`OPEN/READ_TIMEOUT_MSEC` 又设晚了(等于无效),
-        于是"打开慢 + 无帧时 read 卡 10s"。
+        OpenCV 5.0 的 Python 绑定**不支持** VideoCapture(0, api, params)
+        (实测 "takes at most 2 arguments"), 所以 V381 的"打开时一次协商"走不通;
+        改成"2 参数打开 + 严格属性顺序"(见 _try_backend), 用 DSHOW 这条快路径。
+        配置 backend=msmf 或上次 msmf 成功过 -> 仍按配置/记忆优先。
         """
         import cv2 as _cv
         table = [("msmf", _cv.CAP_MSMF), ("dshow", _cv.CAP_DSHOW)]
-        if str(getattr(self, "_backend", "auto")) == "dshow":
-            return [table[1], table[0]]
-        if str(getattr(self, "_good_api", "") or "") == "dshow":
-            return [table[1], table[0]]
-        return [table[0], table[1]]
+        _bk = str(getattr(self, "_backend", "auto") or "auto")
+        _good = str(getattr(self, "_good_api", "") or "")
+        if _bk == "msmf" or _good == "msmf":
+            return [table[0], table[1]]
+        return [table[1], table[0]]
 
     def _try_backend(self, name, api):
-        """★ V381: **打开时一次性带参数协商**, 打开后不再 set 格式。
+        """★ V382: 2 参数打开 + **严格属性顺序**(FOURCC -> 宽 -> 高 -> FPS) + 校验。
 
-        系统「相机」快且稳, 因为它在打开时就选定 native media type; 我们是打开后
-        再 `set(FOURCC/宽/高/FPS)`, MSMF 必须停流重协商 -> 慢、偶发失败。
-        分辨率必须保持 1920x1080 (怪物模板全是 1080p 截图), 协商不到就换后端,
-        **绝不降分辨率**。
+        V381 用的 `VideoCapture(0, api, params)` 在 OpenCV 5.0 的 Python 绑定里不存在
+        (`takes at most 2 arguments (3 given)`) -> 所有后端全部抛异常、采集卡打不开。
+        这里回到 2 参数, 但仍避免"打开后再换尺寸/编码"的二次协商:
+          · 先设 FOURCC(锁定 MJPG), 再设宽高 —— 让驱动在 MJPG 允许的尺寸里选;
+          · DSHOW 对顺序敏感, 顺序错了会静静回退到 YUY2(带宽爆掉)。
+        分辨率必须 1920x1080(怪物模板全是 1080p 截图), 协商不到就换后端, 绝不降级。
         """
         import cv2 as _cv
         cap = None
-        params = {
-            _cv.CAP_PROP_FOURCC: _cv.VideoWriter_fourcc(*"MJPG"),
-            _cv.CAP_PROP_FRAME_WIDTH: int(self._w),
-            _cv.CAP_PROP_FRAME_HEIGHT: int(self._h),
-            _cv.CAP_PROP_FPS: float(self._fps),
-            _cv.CAP_PROP_CONVERT_RGB: 1,
-            _cv.CAP_PROP_OPEN_TIMEOUT_MSEC: int(getattr(self, "_open_timeout_ms", 3000)),
-            _cv.CAP_PROP_READ_TIMEOUT_MSEC: int(getattr(self, "_read_timeout_ms", 800)),
-        }
         try:
-            try:
-                cap = _cv.VideoCapture(0, api, params)   # 打开即协商 (OpenCV >= 4.5)
-            except TypeError:                            # 老后端不支持 params 重载
-                cap = _cv.VideoCapture(0, api)
-                for _k, _v in params.items():
-                    try:
-                        cap.set(_k, _v)
-                    except Exception:                    # noqa: BLE001
-                        pass
+            cap = _cv.VideoCapture(0, api)          # 2 参数(5.0 绑定只支持这个)
             if not cap.isOpened():
                 try:
                     cap.release()
-                except Exception:                        # noqa: BLE001
+                except Exception:                   # noqa: BLE001
                     pass
                 return None
-            if name == "dshow":
-                # DSHOW 顺序敏感: FOURCC 必须在尺寸之前
-                for _k, _v in ((_cv.CAP_PROP_FOURCC, params[_cv.CAP_PROP_FOURCC]),
-                               (_cv.CAP_PROP_FRAME_WIDTH, int(self._w)),
-                               (_cv.CAP_PROP_FRAME_HEIGHT, int(self._h)),
-                               (_cv.CAP_PROP_FPS, float(self._fps))):
+            _fcc = _cv.VideoWriter_fourcc(*"MJPG")
+            # 顺序: 编码 -> 宽 -> 高 -> FPS (DSHOW/msmf 都要这个顺序)
+            try:
+                cap.set(_cv.CAP_PROP_FOURCC, _fcc)
+            except Exception:                       # noqa: BLE001
+                pass
+            try:
+                cap.set(_cv.CAP_PROP_FRAME_WIDTH, int(self._w))
+                cap.set(_cv.CAP_PROP_FRAME_HEIGHT, int(self._h))
+                cap.set(_cv.CAP_PROP_FPS, float(self._fps))
+            except Exception:                       # noqa: BLE001
+                pass
+            if name == "msmf":
+                for _k, _v in ((_cv.CAP_PROP_CONVERT_RGB, 1),
+                               (_cv.CAP_PROP_OPEN_TIMEOUT_MSEC,
+                                int(getattr(self, "_open_timeout_ms", 3000))),
+                               (_cv.CAP_PROP_READ_TIMEOUT_MSEC,
+                                int(getattr(self, "_read_timeout_ms", 800)))):
                     try:
                         cap.set(_k, _v)
-                    except Exception:                    # noqa: BLE001
+                    except Exception:               # noqa: BLE001
                         pass
+            else:
+                try:
+                    cap.set(_cv.CAP_PROP_BUFFERSIZE, 1)
+                except Exception:                   # noqa: BLE001
+                    pass
             # 校验实际协商结果 (旧代码从不校验 -> 可能落到超带宽格式还不知道)
             try:
                 _fcc_i = int(cap.get(_cv.CAP_PROP_FOURCC) or 0)
-            except Exception:                            # noqa: BLE001
+            except Exception:                       # noqa: BLE001
                 _fcc_i = 0
-            _fcc = "".join(chr((_fcc_i >> (8 * i)) & 0xFF) for i in range(4)) if _fcc_i else "?"
+            _fcc_s = ("".join(chr((_fcc_i >> (8 * i)) & 0xFF) for i in range(4))
+                      if _fcc_i else "?")
             try:
                 _gw = int(cap.get(_cv.CAP_PROP_FRAME_WIDTH) or 0)
                 _gh = int(cap.get(_cv.CAP_PROP_FRAME_HEIGHT) or 0)
                 _gf = float(cap.get(_cv.CAP_PROP_FPS) or 0.0)
-            except Exception:                            # noqa: BLE001
+            except Exception:                       # noqa: BLE001
                 _gw, _gh, _gf = 0, 0, 0.0
-            _ok_fmt = (str(_fcc).strip("\x00").upper() == "MJPG"
+            _ok_fmt = (str(_fcc_s).strip("\x00").upper() == "MJPG"
                        and _gw == int(self._w) and _gh == int(self._h))
-            _tag = "OK" if _ok_fmt else "不符"
-            print(f"[capture] 协商 {name}: {_fcc} {_gw}x{_gh}@{_gf:.0f} {_tag}"
+            print(f"[capture] 协商 {name}: {_fcc_s} {_gw}x{_gh}@{_gf:.0f} "
+                  f"{'OK' if _ok_fmt else '不符'}"
                   f" (需要 MJPG {int(self._w)}x{int(self._h)})")
             if not _ok_fmt:
                 print(f"[capture] {name} 协商不符 -> 换后端 (保持 1080p, 不降分辨率)")
                 try:
                     cap.release()
-                except Exception:                        # noqa: BLE001
+                except Exception:                   # noqa: BLE001
                     pass
                 return None
-            # 暖机试读: 读到一帧才算可用 (读超时 800ms 现在真的生效)
+            # 暖机试读: 读到一帧才算可用
             _n = max(1, int(getattr(self, "_warm_tries", 3) or 1))
             t0 = time.monotonic()
             for _ in range(_n):
                 try:
                     ok, fr = cap.read()
-                except Exception:                        # noqa: BLE001
+                except Exception:                   # noqa: BLE001
                     ok, fr = False, None
                 if ok and fr is not None:
                     return cap
@@ -356,15 +360,15 @@ class CaptureThread:
                     break
             try:
                 cap.release()
-            except Exception:                            # noqa: BLE001
+            except Exception:                       # noqa: BLE001
                 pass
             return None
-        except Exception as e:                           # noqa: BLE001
+        except Exception as e:                      # noqa: BLE001
             print(f"[capture] 后端 {name} 打开异常: {e!r}")
             try:
                 if cap is not None:
                     cap.release()
-            except Exception:                            # noqa: BLE001
+            except Exception:                       # noqa: BLE001
                 pass
             return None
 
