@@ -1016,6 +1016,7 @@ class FarmLoop:
                 hold_reason="stand_and_attack",
                 face_ready=not (now < _settle),
                 suppress_attack=bool(now < float(getattr(self, "_survive_hold_until", 0.0) or 0.0)),
+                turn_guard_active=bool(self._turn_guard_active(now)),
             )
             d = decide(nav_i, combat_i, paused=bool(self.holds.is_paused()))
             key = (d.move_owner, d.allow_move, d.allow_turn, d.allow_attack,
@@ -1875,13 +1876,12 @@ class FarmLoop:
         """
         now = time.monotonic()
         try:
-            if self._turn_guard_active(now):
-                return True
-            if now < float(getattr(self, "_stand_until", 0.0) or 0.0):
-                return True
+            from core.action import guard_direction as _gd
+            return _gd(paused=bool(self.holds.is_paused()),
+                       turn_guard_active=bool(self._turn_guard_active(now)),
+                       wants_hold=bool(now < float(getattr(self, "_stand_until", 0.0) or 0.0)))
         except Exception:                              # noqa: BLE001
             return True
-        return False
 
     def _nav_can_move(self, now: float = None):
         """路线优先: 战斗目标状态不冻结导航；跨平台动作仍由导航接管。

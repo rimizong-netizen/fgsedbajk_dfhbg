@@ -20,3 +20,4 @@ class CombatIntent:
     hold_reason: str = ""
     suppress_attack: bool = False      # 过渡协同/爬梯受击抑制
     unreachable: bool = False          # 目标纵向不可达
+    turn_guard_active: bool = False    # 刚转身, 方向键仍要拦 (Step 3a)
