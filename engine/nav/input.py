@@ -29,7 +29,7 @@ def notify_direction(nav, dirn):
     """按住/重按方向成功后把朝向同步给 loop (avoid _facing 账本与实际脱节)"""
     if dirn not in ("left", "right"):
         return
-    if getattr(host, "on_direction", None) is None:
+    if getattr(nav, "on_direction", None) is None:
         return
     try:
         nav.on_direction(dirn)

@@ -2462,7 +2462,7 @@ class FarmLoop:
             return None
         combat_i = CombatIntent(
             suppress_attack=bool(gates["survive"] or gates["suppressed"]),
-            wants_hold=bool(now < float(getattr(self._hold().fight_until, 0.0) or 0.0)),
+            wants_hold=bool(now < float(self._hold().fight_until or 0.0)),
             hold_reason="fight_in_box",
             turn_guard_active=bool(self._turn_guard_active(now)),
             owns_movement=bool(getattr(self.combat, "owns_movement", False)),
