@@ -54,7 +54,31 @@ git revert <delete-commit>     # 或 git checkout HEAD~1 -- <file>
 | 盲打模式 `not attack_on_mob` | `farm/loop.py` `_do_attack` | 关掉"识别到怪才打"时用固定节拍 |
 | `backend=msmf/dshow` 记忆 | `core/capture.py _api_order` | 采集卡自愈路径，V382/V383 已验证需要 |
 
-## 五、下一步
+## 五、第二轮扫描（重构后复扫，Step 6-2）
 
-1. 你确认「第一节 4 个方法可删」→ 我一次性删除并提交（约 −40 行），任何时刻可 revert；
-2. 之后再做 Step 5b（`nav/plan.py RoutePlanner`）与 Step 5c（`nav/actions/`）。
+第一节的 4 个方法已在 Step 6-1（commit `80b4db5`）删除。重构后对三大文件再次复扫：
+
+| 文件 | 方法数 | 仅在定义处出现（真死） |
+|---|---|---|
+| `farm/loop.py` | 82 | **无** |
+| `combat/controller.py` | 56 | **无** |
+| `nav/executor.py` | 48 | **无** |
+
+**结论：当前不存在零引用的方法，Step 6 的死代码清理已完成。**
+
+### 扫描口径的三次修正（重要，避免后人重犯）
+
+| 版本 | 规则 | 误判原因 |
+|---|---|---|
+| v1 | 正则 `(?<![A-Za-z0-9_.])name\(` | 排除了 `self.`/`nav.` 前缀 → **在用的方法全被报成零引用**（差点误删 `_do_attack` 等） |
+| v2 | 允许前缀但要求 `name(` | 漏掉**线程目标**（`threading.Thread(target=self._pot_loop)`）、**属性**（`nav.in_transition`）、**回调注入**（`clear_stand_fn=self._clear_stand_until`）→ 又误报 12 个 |
+| **v3（采用）** | 标识符出现次数 ≥2 即算引用（定义 1 次 + 任何其它用法），并额外计入 `getattr(obj, "name")` 字符串 | 上面三类都不会漏 |
+
+v3 抽查自证：`_pot_loop 4 次` / `_dot_loop 4 次` / `_attack_loop 6 次` / `_scan_worker 3 次` /
+`in_transition 10 次` / `_guard_turn 4 次` / `_clear_stand_until 3 次` —— 全部在用。
+
+## 六、下一步
+
+1. `LoginFlow` + `LoginContext`（`_login_advance` 210 行，loop 最后一块大逻辑）
+2. 可选：删除 `Navigator` 的 29 个一行委托（调用点直连 `plan.*`/`input.*`/`actions.*`，预计 −150 行；已做过 dry-run，映射表见 `ARCHITECTURE.md`）
+3. 可选：`_do_attack` → `combat/attacker.py`；`_update_dot_locked` → `DotTracker.tick()`
