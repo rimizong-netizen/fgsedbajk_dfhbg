@@ -2092,43 +2092,16 @@ class FarmLoop:
         return False
 
     def _conn_btn_here(self, frame) -> bool:
-        """登录界面的【连接】按钮**还在不在** (有模板才判得了; 没模板 -> False)。
+        """委托 reconnect.conn_btn_here（Step 8a，只读）。"""
+        from farm.reconnect import conn_btn_here as _impl
+        return _impl(self, frame)
 
-        用途: 点完【连接】后验证"到底点动了没有" —— 模板还在=没点动(再点/继续等),
-        模板消失=真的进下一屏了。没模板就只能盲点 connect_tries 次。
-        """
-        if frame is None or self._rl_conn_tpl is None:
-            return False
-        try:
-            import cv2 as _cv
-            t = self._rl_conn_tpl
-            th, tw = t.shape[:2]
-            if frame.shape[0] < th or frame.shape[1] < tw:
-                return False
-            r = _cv.matchTemplate(frame, t, _cv.TM_CCOEFF_NORMED)
-            return float(_cv.minMaxLoc(r)[1]) >= self._rl_conn_thr
-        except Exception:  # noqa: BLE001
-            return False
 
     def _find_connect_btn(self, frame):
-        """定位登录界面的【连接】按钮 -> (x, y) | None。
+        """委托 reconnect.find_connect_btn（Step 8a，只读）。"""
+        from farm.reconnect import find_connect_btn as _impl
+        return _impl(self, frame)
 
-        有模板就模板匹配 (游戏窗口挪了也能找到); 没命中或没模板 -> 用配置坐标兜底。
-        坐标 = 采集卡画面坐标 = 桌面坐标 (1920x1080 对齐), 可直接 click_at。
-        """
-        if frame is not None and self._rl_conn_tpl is not None:
-            try:
-                import cv2 as _cv
-                t = self._rl_conn_tpl
-                th, tw = t.shape[:2]
-                if frame.shape[0] >= th and frame.shape[1] >= tw:
-                    r = _cv.matchTemplate(frame, t, _cv.TM_CCOEFF_NORMED)
-                    _, mx, _, loc = _cv.minMaxLoc(r)
-                    if mx >= self._rl_conn_thr:
-                        return (int(loc[0] + tw // 2), int(loc[1] + th // 2))
-            except Exception:  # noqa: BLE001
-                pass
-        return self._rl_conn_xy
 
     def _login_advance(self, frame, now: float):
         """登录流程状态机 (掉线确认 -> 点【连接】 -> 选大区/频道/角色 -> 等游戏回来 -> 自动恢复)
