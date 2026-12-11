@@ -126,6 +126,8 @@ class FarmLoop:
         # ---- G3-3: 官方图执行器（A/B 开关，默认关）----
         self._onav_on = bool((cfg.get("nav") or {}).get("official", False))
         self._patrol_src = str((cfg.get("nav") or {}).get("patrol_source", "route"))
+        self._path_src = str((cfg.get("nav") or {}).get("path_source", "route"))
+        self._graph_planner = None
         self._graph_order_log = None
         self._onav = None
         self._onav_targets = []
@@ -650,6 +652,12 @@ class FarmLoop:
                         # 导航按住/重按方向成功 -> 立刻回传朝向, 消除账本滞后
                         self.nav.on_direction = self._set_facing
                         # ★ G8-1: 巡逻顺序改用官方图闭环（执行仍是旧 Navigator）
+                        # ★ G8-2: 规划改用官方图 A*（执行仍是旧技能），失败回落旧规划
+                        if getattr(self, "_path_src", "route") == "graph":
+                            try:
+                                self._install_graph_planner()
+                            except Exception as _e:        # noqa: BLE001
+                                print(f"[nav] 图规划安装失败(用旧规划): {type(_e).__name__}: {_e}")
                         if getattr(self, "_patrol_src", "route") == "graph":
                             try:
                                 self._apply_graph_patrol_order()
@@ -905,6 +913,38 @@ class FarmLoop:
             print(f"[world] 平台 y 校准失败（跳过）: {type(e).__name__}: {e}")
 
     # ------------------------------------------------------------ G3-3 官方图执行器
+    def _install_graph_planner(self) -> None:
+        """把 Navigator._route 换成"官方图 A* + 旧执行器"的桥接版本。"""
+        if self.nav is None or self.route_map is None:
+            return
+        from world.mapdata import resolve_data_dir
+        from world.graphcheck import _load
+        from world.bridge import GraphRoutePlanner
+        from route.pathfind import find_route
+        from route.model import RouteError
+        root = resolve_data_dir(getattr(self, "_world_dir", "") or "data/world")
+        mid = str(getattr(self, "_world_map_id", "") or "")
+        if not mid:
+            return
+        gpath = os.path.join(root, "graph", f"{mid}.graph.json")
+        epath = os.path.join(root, "graph", f"{mid}.edges.json")
+        if not (os.path.exists(gpath) and os.path.exists(epath)):
+            print(f"[nav] 缺图/边文件，保持旧规划: {gpath}")
+            return
+        graph, edges = _load(gpath), _load(epath)
+
+        def _fallback(sp, sx, gp, gx, penalties=None):
+            try:
+                return find_route(self.route_map, sp, sx, gp, gx, penalties=penalties)
+            except RouteError:
+                return None
+
+        pl = GraphRoutePlanner(graph, edges, self.route_map, fallback=_fallback)
+        self.nav._route = pl._route
+        self._graph_planner = pl
+        print(f"[nav] 规划改用官方图 A*: 可映射平台 {len(pl.g2r)} 个"
+              f"（路线平台 {len(self.route_map.platforms)} 个）；失败自动回落旧规划")
+
     def _apply_graph_patrol_order(self) -> None:
         """用官方图闭环顺序重排旧 Navigator 的巡逻点（只换顺序，不换执行）。"""
         if self.route_map is None or self.nav is None:
