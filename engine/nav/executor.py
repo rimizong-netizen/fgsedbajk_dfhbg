@@ -646,85 +646,9 @@ class Navigator:
 
     # ---------- 目标与寻路 ----------
     def _pick_goal(self, now, dot, plat) -> bool:
-        """round-robin 选下一个可达站桩点并寻路 (惩罚生效); 全不可达 False"""
-        n = len(self._goals)
-        # 拉黑**带期限**: 过期自动重新纳入巡逻。
-        # 【实测 2026-10-14】以前只在"全部拉黑"时才清 -> 少数目标一旦拉黑就永久跳过:
-        # 日志里 目标#2..#10 各走了 19~20 次, 而 #0/#1/#11..#17 只走了 1~3 次就被拉黑
-        # (下跳落点判定太严/爬梯超时/卡死), 巡逻序越走越少 -> 用户看到"挂久了忘了路线,
-        # 只在几级台阶上来回走"。现在每个目标拉黑 N 秒后自动重试。
-        _expired = [i for i, t in self._bad_until.items() if t <= now]
-        for i in _expired:
-            self._bad_until.pop(i, None)
-            self._bad_goals.discard(i)
-            _st = self._goals[i] if 0 <= i < n else None
-            print(f"[nav] 目标#{i} 拉黑到期 -> 重新纳入巡逻"
-                  + (f" (p{_st.platform}@{_st.x})" if _st is not None else ""))
-        if len(self._bad_goals) >= n:
-            print(f"[nav] {n} 个目标都失败过 — 拉黑重置再试 (惩罚保留)")
-            self._bad_goals.clear()
-            self._bad_until.clear()
-        start = (self.goal_i + 1) % n
-        for k in range(n):
-            i = (start + k) % n
-            if i in self._bad_goals:
-                continue
-            st = self._goals[i]
-            # 目标就在当前平台上且已经站在上面 -> 这一轮算它到过, 直接看下一个目标
-            # (以前是"改去本平台另一端": 用户只画 2 个站桩点时, 到站后还会莫名横穿
-            #  整张平台 -> 看起来"不按我画的路线走"; 全都在脚下时才由下面的
-            #  "本平台来回走" 兜底, 不会站桩)
-            if st.platform == plat.id and abs(int(dot[0]) - st.x) <= self.tol:
-                continue
-            res = self._route(plat.id, int(dot[0]), st.platform, st.x)
-            if res is None:
-                continue
-            self.goal, self.goal_i = st, i
-            self.steps, self.si = res["steps"], 0
-            self._warned_noreach = False
-            # 目标落在当前平台 = 该平台无出口边(死胡同): 提示并节流
-            _ar = self.map.params.get("auto_reverse", True)
-            _has_exit = any(
-                l.from_p == plat.id
-                or (l.kind == "walk" and l.to_p == plat.id)
-                or (_ar and l.kind in ("jump", "drop") and l.to_p == plat.id)
-                for l in self.map.links)
-            if len(self._goals) > 1 and not _has_exit:
-                if now - self._dead_end_t.get(plat.id, 0.0) > 20.0:
-                    self._dead_end_t[plat.id] = now
-                    print(f"[nav] 平台 p{plat.id} 无出口边(死胡同) — "
-                          f"编辑器补一条出去的 连接/起跳")
-                self._t_next = now + 2.0
-            print(f"[nav] 规划 → 目标#{i} p{st.platform}@{st.x}: {route_text(res)}")
-            self._begin_step(now)
-            return True
-        # 兜底: 没有可达目标(路线断/全拉黑) 也绝不站桩 -> 就在本平台来回走
-        # (巡逻优先: 站着不动 = 完全没输出)
-        if dot is not None and plat is not None:
-            _lo, _hi = int(getattr(plat, "x0", 0)), int(getattr(plat, "x1", 0))
-            if _hi > _lo:
-                _far = _hi if abs(dot[0] - _lo) < abs(dot[0] - _hi) else _lo
-                if abs(_far - int(dot[0])) > self.tol:
-                    _res = self._route(plat.id, int(dot[0]), plat.id, int(_far))
-                    if _res is not None:
-                        if not self._warned_noreach:
-                            self._warned_noreach = True
-                            print(f"[nav] 无可达目标 (共{n}个) -> 本平台来回走 "
-                                  f"p{plat.id} {int(dot[0])}→{int(_far)}")
-                        self.goal = SimpleNamespace(platform=plat.id, x=int(_far))
-                        self.goal_i = -1
-                        self.steps, self.si = _res["steps"], 0
-                        self._begin_step(now)
-                        return True
-        if not self._warned_noreach:
-            self._warned_noreach = True
-            _hint = ""
-            if self.map.ladders and not any(l.kind == "drop" for l in self.map.links):
-                _hint = " — 绳梯只上不下: 下行请在路线页画「下跳」线"
-            print(f"[nav] 无可达目标 (共{n}个, 拉黑{len(self._bad_goals)}个) "
-                  f"— 原地待命{_hint}")
-        self._t_next = now + 2.0                # 2s 后再试 (防日志刷屏)
-        return False
+        from nav.plan import pick_goal as _impl
+        return _impl(self, now, dot, plat)
+
 
     def _route(self, sp, sx, gp, gx):
         try:
@@ -733,42 +657,9 @@ class Navigator:
             return None
 
     def _replan(self, now, dot, plat, why: str):
-        """步失败后同目标重寻路; 仍绕不开失败边 -> 拉黑该站换目标"""
-        key = _step_edge(self.steps[self.si]) if self.si < len(self.steps) else None
-        self.steps, self.si = [], 0
-        if self.goal is None:
-            return
-        if plat is None:
-            # 悬空 (落地超时/落错后仍在空中): 没法算路 -> 回 IDLE 等落地,
-            # 边失败计数与惩罚已在 _fail_step 记下, 落地后重新选路生效
-            print(f"[nav] 位置未知 (悬空) — 等落地后重新选路 ({why})")
-            self.goal = None
-            self.state, self.phase = "IDLE", None
-            return
-        res = self._route(plat.id, int(dot[0]), self.goal.platform, self.goal.x)
-        loop_edge = (key is not None
-                     and self._edge_fails.get(key, 0) >= self.max_edge_fails
-                     and res is not None
-                     and any(_step_edge(s) == key for s in res["steps"]))
-        if res is None or loop_edge:
-            if self.goal_i is not None and self.goal_i >= 0:
-                self._bad_goals.add(self.goal_i)
-                self._bad_until[self.goal_i] = now + _BAD_GOAL_RETRY_S
-                print(f"[nav] 换目标: 目标#{self.goal_i} {why} — 拉黑跳过 "
-                      f"({_BAD_GOAL_RETRY_S:.0f}s 后自动重试)")
-            else:
-                # 兜底伪目标(-1, 本平台往返) 不进站桩点黑名单: 否则会污染
-                # 索引空间, 让"所有目标都失败过"的判定提前成立, 90s 退避失效
-                print(f"[nav] 本平台往返失败 ({why}) -> 重新挑目标")
-            self.goal = None
-            self.steps, self.si = [], 0
-            self.state, self.phase = "IDLE", None
-            self._pick_goal(now, dot, plat)
-            return
-        self.stats["reroute"] += 1
-        print(f"[nav] 换路 ({why}): {route_text(res)}")
-        self.steps, self.si = res["steps"], 0
-        self._begin_step(now)
+        from nav.plan import replan as _impl
+        return _impl(self, now, dot, plat, why)
+
 
     # ---------- 当前步 ----------
     def _begin_step(self, now):
@@ -787,75 +678,14 @@ class Navigator:
 
 
     def _step_arrived(self, s, x, y, plat) -> bool:
-        """本步是否已到位 —— **与 _exec_walk 的到达判定同源** (活锁根治)。
+        from nav.plan import step_arrived as _impl
+        return _impl(self, s, x, y, plat)
 
-        重规划时用同一个判定跳过"已经到位"的首步: 两边口径一旦不一致
-        (执行器判到了、重规划又推出同一步) 就会无限刷 "到达/换边规划", 人原地卡死。
-        2026-10-14 实机: 平接 p2→p3 (152→154) 在 x=152(±1 台阶容差) 就判到达, 而
-        重规划只跳 walk 不跳 link -> 又推同一条 link -> 刷屏卡死 (只能靠打怪把角色
-        挤过去)。target 模式(动作前对位)不走这里。
-        """
-        if s.get("op") == "link" and s.get("to") is not None:
-            # 2026-10-24 审查修 P1-6b: 只看"x 落在目标区间"在**两块平台 x 重叠且
-            # 有高差**时会把"人还站在上层/下层、只是走到重叠区"判成已到达 ->
-            # 提前清计数并重规划 -> 下一步按目标平台走 -> 判"站错平台" -> 又推回
-            # 这条 link = 原地软失败活锁 (野猪 p3[65,132]→p0[17,69], x=65)。
-            # 只在这种"重叠+高差"的歧义几何上收紧；真正的跨缝隙 link 保持原判据。
-            sp = self.map.platform(s.get("platform"))
-            tp = self.map.platform(s["to"])
-            if (plat is not None and sp is not None and tp is not None
-                    and plat.id == s.get("platform")):
-                _ov = min(sp.x1, tp.x1) - max(sp.x0, tp.x0)
-                if _ov > 1 and abs(sp.y - tp.y) > 9:
-                    return False
-            if tp is not None and (tp.x0 - 1 <= x <= tp.x1 + 1):
-                return True
-            return plat is not None and plat.id == s["to"]
-        if s.get("op") != "walk":
-            return False
-        if abs(x - s["to_x"]) > self.tol:
-            return False
-        if plat is None:
-            return False
-        if s.get("platform") is None:
-            return True
-        return self._on_step_plat(plat, s, x, y)
 
     def _replan_edge(self, now, dot, plat) -> bool:
-        """每条边执行完 -> 用当前位置重算路线, 只执行新的首条边 (Mdd 同款闭环)。
+        from nav.plan import replan_edge as _impl
+        return _impl(self, now, dot, plat)
 
-        只有"新的首条边 != 旧计划的下一条"才打印 —— 正常前进时新旧一致(静默),
-        只有真的过冲/被打退导致路线变了才刷一行, 避免每条边都刷屏。
-        """
-        st = self.goal
-        if st is None or plat is None or dot is None or self._dot_src is None:
-            return False                       # 离线测试路径保持老的"整条清单执行"
-        _next = self.steps[self.si] if self.si < len(self.steps) else None
-        res = self._route(plat.id, int(dot[0]), st.platform, st.x)
-        if res is None or not res["steps"]:
-            return False                       # 算不出新路 -> 继续走旧的下一条
-        steps = res["steps"]
-        # 【活锁修复, 2026-10-14 实机 p8→203 / 平接 p2→p3 原地不动】: 跳过"已经到位"的
-        # 首步 (walk 与 link 都算), 判定用 **与执行器同一个** _step_arrived:
-        # 执行器说"到了"、重规划又推出同一步 -> 无限刷 到达/换边规划, 一个键都不按。
-        # (walk: 规划器要求落点精确等于锚点 px, 执行器容差 5px; link: 执行器带 ±1 台阶
-        #  容差, 重规划此前只跳 walk -> 平接必卡。) 后面的 jump/ladder/drop/门/瞬 都自带
-        # 同容差的自主对位, 这段粗走/平接不需要精确补足。
-        i = 0
-        while i < len(steps) and self._step_arrived(steps[i], dot[0], dot[1], plat):
-            i += 1
-        if i:
-            steps = steps[i:]
-            if not steps:
-                # 唯一的 goal walk/link 也已在容差内 = 人已经站到目标点上
-                self._finish_goal(now)
-                return True
-        self.steps, self.si = steps, 0
-        if _next != self.steps[0]:
-            print(f"[nav] 换边规划 (位置变了, 只执行首条): "
-                  f"{route_text({**res, 'steps': self.steps})}")
-        self._begin_step(now)
-        return True
 
     def _fail_step(self, now, dot, plat, reason: str, count=True, hard=False):
         self._release_walk()
