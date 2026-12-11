@@ -686,7 +686,7 @@ class FarmLoop:
         return f"黄点 ({rx:.0f},{ry:.0f}) 不在路线平台上{near}"
 
 
-    def _pick_dot(hit):
+    def _pick_dot(self, hit):
         from farm.dot_track import pick_dot as _impl
         return _impl(self, hit)
 
@@ -712,7 +712,7 @@ class FarmLoop:
 
 
 
-    def _note_dot_motion(now):
+    def _note_dot_motion(self, now):
         from farm.dot_track import note_dot_motion as _impl
         return _impl(self, now)
 
@@ -1580,27 +1580,27 @@ class FarmLoop:
 
     # ---- 黄点 (M6c) ----
 
-    def _update_dot(frame, hit):
+    def _update_dot(self, frame, hit):
         from farm.dot_track import update_dot as _impl
         return _impl(self, frame, hit)
 
 
-    def _update_dot_locked(frame, hit):
+    def _update_dot_locked(self, frame, hit):
         from farm.dot_track import update_dot_locked as _impl
         return _impl(self, frame, hit)
 
 
-    def _fresh_route_dot():
+    def _fresh_route_dot(self):
         from farm.dot_track import fresh_route_dot as _impl
         return _impl(self)
 
 
-    def _fresh_route_dot_locked():
+    def _fresh_route_dot_locked(self):
         from farm.dot_track import fresh_route_dot_locked as _impl
         return _impl(self)
 
 
-    def _dot_loop():
+    def _dot_loop(self):
         from farm.dot_track import dot_loop as _impl
         return _impl(self)
 
