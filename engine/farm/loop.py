@@ -125,6 +125,8 @@ class FarmLoop:
         self._world_attr_miss = 0
         # ---- G3-3: 官方图执行器（A/B 开关，默认关）----
         self._onav_on = bool((cfg.get("nav") or {}).get("official", False))
+        self._patrol_src = str((cfg.get("nav") or {}).get("patrol_source", "route"))
+        self._graph_order_log = None
         self._onav = None
         self._onav_targets = []
         self._onav_ti = 0
@@ -647,6 +649,12 @@ class FarmLoop:
                                              can_move=self._nav_can_move)
                         # 导航按住/重按方向成功 -> 立刻回传朝向, 消除账本滞后
                         self.nav.on_direction = self._set_facing
+                        # ★ G8-1: 巡逻顺序改用官方图闭环（执行仍是旧 Navigator）
+                        if getattr(self, "_patrol_src", "route") == "graph":
+                            try:
+                                self._apply_graph_patrol_order()
+                            except Exception as _e:        # noqa: BLE001
+                                print(f"[nav] 图巡航顺序应用失败(保持原序): {type(_e).__name__}: {_e}")
                         print(f"[nav] 路线导航就绪: {len(_m.stations)} 站桩轮巡  "
                               f"burst={rt.get('burst_ms', 100)}ms  "
                               f"air={rt.get('air_ms', 260)}ms  "
@@ -897,6 +905,63 @@ class FarmLoop:
             print(f"[world] 平台 y 校准失败（跳过）: {type(e).__name__}: {e}")
 
     # ------------------------------------------------------------ G3-3 官方图执行器
+    def _apply_graph_patrol_order(self) -> None:
+        """用官方图闭环顺序重排旧 Navigator 的巡逻点（只换顺序，不换执行）。"""
+        if self.route_map is None or self.nav is None:
+            return
+        from world.mapdata import resolve_data_dir
+        from world.graphcheck import _load  # 复用读文件的工具
+        root = resolve_data_dir(getattr(self, "_world_dir", "") or "data/world")
+        mid = str(getattr(self, "_world_map_id", "") or "")
+        if not mid:
+            return
+        gpath = os.path.join(root, "graph", f"{mid}.graph.json")
+        epath = os.path.join(root, "graph", f"{mid}.edges.json")
+        if not (os.path.exists(gpath) and os.path.exists(epath)):
+            return
+        graph, edges = _load(gpath), _load(epath)
+        from world.navcore import prepare_canvas
+        prepare_canvas(graph, 250.0, 99.0)
+        from world.patrol import build_patrol
+        pr = build_patrol(graph, edges, count=8)
+        gpids = [int(x) for x in (pr.get("pids") or [])]
+        if not gpids:
+            return
+        # 图平台 -> 路线平台（按 y 与 x 重叠匹配）
+        g_by_id = {int(p["id"]): p for p in graph["platforms"]}
+        route_order = []
+        for gpid in gpids:
+            gp = g_by_id.get(gpid)
+            if gp is None:
+                continue
+            best = None
+            for rp in self.route_map.platforms:
+                dy = abs(float(gp["cy"]) - float(rp.y))
+                ov = (min(float(gp["cx_max"]), float(rp.x1))
+                      - max(float(gp["cx_min"]), float(rp.x0)))
+                if dy <= 6.0 and ov > 0:
+                    if best is None or (dy, -ov) < best[0]:
+                        best = ((dy, -ov), rp.id)
+            if best is not None and best[1] not in route_order:
+                route_order.append(best[1])
+        if len(route_order) < 3:
+            print(f"[nav] 图巡航顺序可映射平台过少({len(route_order)})，保持原序")
+            return
+        from route.patrol import platform_patrol_points
+        pts = platform_patrol_points(self.route_map, mode="id")
+        groups = {}
+        for pt in pts:
+            groups.setdefault(pt.platform, []).append(pt)
+        new_goals = [pt for pid in route_order for pt in groups.get(pid, [])]
+        for pid, lst in groups.items():                    # 没被图选中的平台放末尾
+            if pid not in route_order:
+                new_goals.extend(lst)
+        if new_goals:
+            self.nav._goals = new_goals
+            self._graph_order_log = route_order
+            print(f"[nav] 巡逻顺序来自官方图闭环(闭环={pr.get('closed')} "
+                  f"代价={pr.get('total')}): 路线平台 {route_order} → {len(new_goals)} 个巡逻点")
+
     def _onav_init(self) -> bool:
         if getattr(self, "_onav", None) is not None:
             return True
