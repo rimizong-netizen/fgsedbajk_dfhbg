@@ -286,9 +286,13 @@ def update_dot_locked(host, frame, hit):
         host._dot_plat = (getattr(host, "_dot_plat", None) or plat) if _air2 else plat
     # ★ W1: 官方几何世界坐标（可选钩子；无该属性/未启用则完全跳过 -> 行为等价）
     try:
-        _wu = getattr(host, "_world_update", None)
-        if callable(_wu) and host._dot_rx is not None:
-            _wu(host._dot_rx, host._dot_ry)
+        _wp = getattr(host, "_world_update_px", None)
+        if callable(_wp) and host._dot is not None:
+            _wp(host._dot[0], host._dot[1])            # ★ 裁剪坐标（不依赖底图对齐）
+        else:
+            _wu = getattr(host, "_world_update", None)
+            if callable(_wu) and host._dot_rx is not None:
+                _wu(host._dot_rx, host._dot_ry)
     except Exception:                                  # noqa: BLE001
         pass
     return host._dot_route, host._dot_plat

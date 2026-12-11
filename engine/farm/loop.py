@@ -101,6 +101,8 @@ class FarmLoop:
         self._world_view = None
         self._world_log_t = 0.0
         self._world_n = 0
+        self._world_pad = None      # 裁剪相对 minimap_rect 的 pad（px）
+        self._world_scale = None    # 裁剪内容 -> 官方 canvas 的缩放
         # 保命阈值: 0 = 关闭该级
         try:
             self.hp_low = float(s.get("low_hp", 0.32) or 0.0)
@@ -744,6 +746,71 @@ class FarmLoop:
             print(f"[world] 初始化失败（已降级为无官方数据）: {type(e).__name__}: {e}")
             self._world_on = False
             return False
+
+    def _world_geom(self) -> bool:
+        """算出 pad 与缩放：裁剪内容 -> 官方 canvas。"""
+        if self._world_pad is not None:
+            return True
+        try:
+            omap = self._world_omap
+            rect = getattr(getattr(self.route_map, "minimap_rect", None), "__iter__", None)
+            rect = self.route_map.minimap_rect if self.route_map is not None else None
+            pp = getattr(self, "ppoint", None)
+            mrect = getattr(pp, "_map_rect", None) if pp is not None else None
+            if rect and mrect and omap is not None:
+                pad_x = int(rect[0]) - int(mrect[0])
+                pad_y = int(rect[1]) - int(mrect[1])
+                self._world_pad = (pad_x, pad_y)
+                vw, vh = float(rect[2]), float(rect[3])
+                self._world_scale = (omap.canvas_w / vw, omap.canvas_h / vh)
+            else:
+                self._world_pad = (0, 0)
+                self._world_scale = (1.0, 1.0)
+            return True
+        except Exception:                              # noqa: BLE001
+            self._world_pad = (0, 0)
+            self._world_scale = (1.0, 1.0)
+            return False
+
+    def _world_update_px(self, px, py) -> None:
+        """小地图裁剪坐标 -> 世界坐标（不依赖 route 底图对齐）。"""
+        if not getattr(self, "_world_on", False):
+            return
+        if not self._world_init():
+            return
+        if not self._world_geom():
+            return
+        loc = self._world_loc
+        if loc is None or px is None:
+            return
+        padx, pady = self._world_pad
+        sx, sy = self._world_scale
+        loc.scale = (sx, sy)
+        loc.off_x, loc.off_y = -padx, -pady
+        r = loc.update(px, py)
+        if not r:
+            return
+        st = self.st
+        st["wx"], st["wy"] = r["world"]
+        st["wsnap"] = r["snapped"]
+        st["wfh"] = r["foothold"]
+        self._world_n += 1
+        try:
+            import time as _t
+            now = _t.monotonic()
+        except Exception:                              # noqa: BLE001
+            now = 0.0
+        if (now - self._world_log_t) >= max(1.0, self._world_log_s):
+            self._world_log_t = now
+            cx, cy = r["canvas"]
+            wx, wy = r["world"]
+            swx, swy = r["snapped"]
+            fh = r["foothold"]
+            _f = "-" if fh is None else f"{fh.get('prev')}->{fh.get('next')}"
+            print(f"[world] canvas=({cx:.0f},{cy:.0f}) world=({wx:.0f},{wy:.0f}) "
+                  f"snap=({swx:.0f},{swy:.0f}) "
+                  f"dy={0 if r['dy_snap'] is None else round(r['dy_snap'])} "
+                  f"fh={_f} n={self._world_n} pad={self._world_pad}")
 
     def _world_update(self, rx, ry) -> None:
         """路线坐标 -> 世界坐标（只写状态/日志，不参与判定）。"""
