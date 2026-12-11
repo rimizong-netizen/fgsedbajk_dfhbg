@@ -165,3 +165,22 @@ p10 y=52 比脚下高 18px，但起跳到 y≈60 时 `|52-60| = 8 <= 14(对称�
 
 搬迁方法：**AST 定位行范围 -> 反缩进 -> `self.`/裸 `self` -> `host` -> 追加为模块函数 -> loop 留薄委托**；
 每步都做「作用域感知未定义名扫描」（8c 首次扫描抓到 `time` / `cursor_at` / `_changed` 三个缺失，补完后为 0）。
+
+### Step 9a / 9b / 9c（V410 / V411 / V412）—— 全部 PASS
+
+搬走 `nav/executor.py` 里的规划/步进逻辑到 `nav/plan.py`（nav 句柄）：
+
+| 版本 | 搬走内容 | 10 分钟实测 |
+|---|---|---|
+| V410 (9a) | `on_step_plat` / `finish_goal` / `next_step` / `begin_step` | atk **463**、停步打 88、异常 0 |
+| V411 (9b) | `pick_goal` / `replan` / `step_arrived` / `replan_edge` | atk **378**、停步打 89、异常 0 |
+| V412 (9c) | `fail_step` / `stuck`（失败升级 + 卡死判定，158 行） | atk **376**、停步打 89、异常 0 |
+
+排错记录（9b）：
+- 生成委托时签名照抄错了 —— 原方法实际是 `_replan(self, now, dot, plat, why)`、
+  `_step_arrived(self, s, x, y, plat)`、`_replan_edge(self, now, dot, plat)`
+- 委托还漏了 `self` → 已逐个修正；改完 `inspect.signature` 与调用点
+  （executor 616 / 782 / 863 / 799 / 895）全部对齐
+- 9c 自动补回 `_STUCK_BURSTS/_STUCK_FAIL/_STUCK_FAIL_S/_STUCK_PX/_STUCK_REPRESS_S/_STUCK_UNSTUCK_S` 与 `re`
+
+`nav/executor.py`：2174 → **1793** 行；`nav/plan.py`：0 → **460** 行（新增）。
