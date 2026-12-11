@@ -15,10 +15,13 @@ from __future__ import annotations
 import json
 import os
 
-# 聚类/绑定容差（与文档一致）
-VERT_WALL_PX = 2.0
-MERGE_DY_PX = 12.0
-MERGE_GAP_PX = 20.0
+# 聚类/绑定容差
+# 1 canvas px ≈ 16 世界 px；合并阈值用 canvas 尺度表达（Δy 1.5px≈24世界px，缝隙 2px≈32世界px）
+VERT_WALL_PX = 2.0          # 世界 px：竖直墙判定
+CANVAS_W = 250.0
+CANVAS_H = 99.0
+MERGE_DY_PX = 1.5 * 16.0    # 世界 px 等价：24
+MERGE_GAP_PX = 2.0 * 16.0   # 世界 px 等价：32
 LADDER_BOTTOM_TOL = 60.0
 LADDER_X_SLACK = 64.0     # 世界 px：允许梯子落在平台缝隙附近
 LADDER_TOP_UP = 40.0
@@ -68,17 +71,20 @@ def build_graph(geom: dict, map_id: str) -> dict:
             pass
     stand = [(i, f) for i, f in enumerate(fhs) if _standable(f)]
 
-    # ---- 1) 按 prev/next 串链（只在可站立段之间串）----
+    # ---- 1) 按几何邻接串链（prev/next 在本客户端不可用：462 个引用仅 21~32 个几何吻合）----
     find, union = _union_find(len(fhs))
-    stand_ids = {i for i, _ in stand}
-    for i, f in stand:
-        for nb in (f.get("prev"), f.get("next")):
-            try:
-                j = int(nb)
-            except (TypeError, ValueError):
-                continue
-            if j in stand_ids:
-                union(i, j)
+    rows_all = sorted(((i, _seg(f)) for i, f in stand), key=lambda t: t[1][0])
+    for a in range(len(rows_all)):
+        ia, (ax1, ay1, ax2, ay2) = rows_all[a]
+        for b in range(a + 1, len(rows_all)):
+            ib, (bx1, by1, bx2, by2) = rows_all[b]
+            if bx1 > ax2 + MERGE_GAP_PX:
+                break                       # x 距离已超容差，后面更远
+            dy = abs(((ay1 + ay2) / 2.0) - ((by1 + by2) / 2.0))
+            gap = max(0.0, min(abs(bx1 - ax2), abs(ax1 - bx2)))
+            overlap = min(ax2, bx2) - max(ax1, bx1)
+            if dy <= MERGE_DY_PX and (gap <= MERGE_GAP_PX or overlap >= 0):
+                union(ia, ib)
     chains = {}
     for i, f in stand:
         chains.setdefault(find(i), []).append(f)

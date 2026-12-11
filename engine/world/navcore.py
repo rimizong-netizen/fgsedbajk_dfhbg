@@ -94,13 +94,27 @@ class Router:
         for e, met in path:
             act = e.get("action")
             if act == "DOWN_JUMP":
-                extra = f"窗口[{e['trigger_x_range'][0]:.0f},{e['trigger_x_range'][1]:.0f}]"
+                rr = e.get("canvas_trigger_x_range")
+                if rr:
+                    extra = f"窗口[{rr[0]:.0f},{rr[1]:.0f}]canvas"
+                else:
+                    extra = f"窗口[{e['trigger_x_range'][0]:.0f},{e['trigger_x_range'][1]:.0f}]"
             elif act in ("JUMP_LEFT", "JUMP_RIGHT"):
-                extra = f"起跳x={e['takeoff_x']:.0f} 落点x={e['landing_x']:.0f}"
+                tx = e.get("canvas_takeoff_x")
+                lx = e.get("canvas_landing_x")
+                if tx is not None and lx is not None:
+                    extra = f"起跳x={tx:.1f} 落点x={lx:.1f}canvas"
+                else:
+                    extra = f"起跳x={e['takeoff_x']:.0f} 落点x={e['landing_x']:.0f}"
             elif act in ("CLIMB_UP", "CLIMB_DOWN"):
                 extra = f"梯x={e['trigger_x']:.0f}"
             else:
-                extra = f"边缘x={e.get('trigger_x')} 落点x={e.get('landing_x')}"
+                tx = e.get("canvas_trigger_x")
+                lx = e.get("canvas_landing_x")
+                if tx is not None:
+                    extra = f"边缘x={tx:.1f} 落点x={lx if lx is None else round(lx, 1)}canvas"
+                else:
+                    extra = f"边缘x={e.get('trigger_x')} 落点x={e.get('landing_x')}"
             out.append(f"{act} p{e['from']}->p{e['to']} {extra}")
         last = path[-1][1]
         out.append(f"[总代价 {last[0]:.2f}  绳梯 {last[1]}  跳/落 {last[2]}]")
