@@ -586,7 +586,7 @@ lie:
 # ---- 官方几何 / 世界坐标（离线解包产物；enabled=false 时完全不参与）----
 world:
   enabled: true           # W1 只写状态/日志(零接线)，实测确认后用状态替换经验容差
-  data_dir: D:/mxd-map-full
+  data_dir: data/world          # 相对 engine/ 解析；当前图的数据已内置
   map_id: "101040000"     # 勇士部落东入口（官方名；路线里叫"勇士部落东部入口"）
   foot_offset: 45.0       # 台沿表面 -> 角色身体中心的竖直偏移（文档第 6.1 节）
   log_s: 5.0              # 日志节流

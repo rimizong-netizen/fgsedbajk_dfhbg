@@ -129,9 +129,25 @@ class OfficialMap:
         return wx, y - foot_offset, f
 
 
+def resolve_data_dir(data_dir: str) -> str:
+    """相对路径按 engine 根解析（也允许 D:/... 这样的绝对路径）。"""
+    d = str(data_dir or "")
+    if not d:
+        return d
+    if os.path.isabs(d) and os.path.exists(d):
+        return d
+    here = os.path.dirname(os.path.abspath(__file__))          # engine/world/
+    eng = os.path.dirname(here)                                # engine/
+    for base in (eng, os.path.dirname(eng)):
+        cand = os.path.join(base, d)
+        if os.path.exists(cand):
+            return cand
+    return os.path.join(eng, d)
+
+
 def load_map(data_dir: str, map_id: str):
     """加载失败返回 None（调用方降级为"无官方数据"模式）。"""
     try:
-        return OfficialMap(data_dir, map_id)
+        return OfficialMap(resolve_data_dir(data_dir), map_id)
     except Exception:                                    # noqa: BLE001
         return None
