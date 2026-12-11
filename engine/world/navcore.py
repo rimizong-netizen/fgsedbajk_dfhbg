@@ -120,6 +120,7 @@ class Router:
                 out = list(path)
                 if tail > 0.01:
                     out.append(({"action": "WALK", "from": pid, "to": pid,
+                                 "to_x": round(float(goal_x), 2),
                                  "cost": round(tail, 3)},
                                 (met[0] + tail, met[1], met[2])))
                 return out

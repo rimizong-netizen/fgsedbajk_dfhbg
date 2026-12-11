@@ -106,8 +106,9 @@ class OfficialNav:
             self.stats["arrived"] += 1
             return self.state
 
-        # 已经在 to 上 -> 这一步算完成
-        if pid is not None and int(pid) == int(e["to"]):
+        # 已经在 to 上 -> 这一步算完成（WALK 伪边例外：它就是"留在本平台走动"）
+        if (str(e.get("action")) != "WALK" and pid is not None
+                and int(pid) == int(e["to"])):
             self._advance()
             return self.tick(now, x, y, pid)
 
@@ -135,11 +136,14 @@ class OfficialNav:
             self._stop_walk()
             return self.status()
 
-        # WALK：朝这条边的触发点走
+        # WALK：朝这条边的目标点走（平台内移动，走到即完成）
         tx = self._trigger_x(e)
         dirn = self._dir_of(tx, x)
         if dirn is None:
             self._stop_walk()
+            if str(e.get("action")) == "WALK":
+                self._advance()
+                return self.status()
             self._begin_action(now, e)
             return self.status()
         self._walk(dirn)
@@ -195,8 +199,12 @@ class OfficialNav:
         if act in ("JUMP_LEFT", "JUMP_RIGHT"):
             return float(e.get("canvas_takeoff_x") or 0.0)
         if act in ("CLIMB_UP", "CLIMB_DOWN"):
-            # 梯子 x 是世界坐标；换成 canvas 需 graph 元数据
+            v = e.get("canvas_trigger_x")
+            if v is not None:
+                return float(v)
             return float(self._canvas_of_world(float(e.get("trigger_x") or 0.0)))
+        if act == "WALK":
+            return float(e.get("to_x") or 0.0)
         return float(e.get("canvas_trigger_x") or 0.0)
 
     def _canvas_of_world(self, wx: float) -> float:

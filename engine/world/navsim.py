@@ -13,7 +13,8 @@ sys.path.insert(0, ROOT)
 from world.navcore import Router, nearest_platform, prepare_canvas   # noqa: E402
 from world.official_nav import OfficialNav                          # noqa: E402
 
-WALK_CPS = 125.0 / 16.0        # canvas px / s
+WALK_CPS = 125.0 / 16.0        # canvas px / s（走路）
+JUMP_CPS = 202.0 / 16.0        # canvas px / s（跳跃水平，G4 标定值）
 DT = 0.05
 
 
@@ -30,19 +31,20 @@ class FakePrim:
     def walk_stop(self):
         self.body["dirn"] = None
 
-    def _land(self, x, dy_min=-3.0, dy_max=40.0):
-        """把 body 落到 x 处、当前高度下方最近的平台。"""
+    def _land(self, x, dy_min=-3.0, dy_max=40.0, ref_y=None):
+        """把 body 落到 x 处、相对 ref_y（默认当前高度）最近的平台。"""
         b = self.body
         if not self.graph:
             return
+        base = b["y"] if ref_y is None else ref_y
         best = None
         for p in self.graph.get("platforms") or []:
             if not (float(p["cx_min"]) - 1.0 <= x <= float(p["cx_max"]) + 1.0):
                 continue
-            dy = float(p["cy"]) - b["y"]
+            dy = float(p["cy"]) - base
             if not (dy_min <= dy <= dy_max):
                 continue
-            if best is None or dy < best[0]:
+            if best is None or abs(dy) < abs(best[0]):
                 best = (dy, p)
         if best is not None:
             b["x"] = min(max(x, float(best[1]["cx_min"])), float(best[1]["cx_max"]))
@@ -50,9 +52,11 @@ class FakePrim:
 
     def jump_move(self, d, air_ms=360.0):
         b = self.body
-        b["x"] += (1 if d == "right" else -1) * WALK_CPS * (air_ms / 1000.0)
+        from_y = b["y"]
+        b["x"] += (1 if d == "right" else -1) * JUMP_CPS * (air_ms / 1000.0)
         self.actions.append(("jump_move", d, round(b["x"], 1)))
-        self._land(b["x"])
+        # 落点：x 覆盖且高度在 [起跳-4.8, 起跳+40] 之间、离起跳高度最近的平台
+        self._land(b["x"], dy_min=-4.8, dy_max=40.0, ref_y=from_y)
 
     def jump(self, ms=0.0):
         self.actions.append(("jump", None, round(self.body["x"], 1)))
@@ -156,3 +160,69 @@ if __name__ == "__main__":
     print("\n=== 沙盘 2: 上层 -> 底部（走下跳）===")
     ok2 = run(goal_xy=(70.0, 72.0), start_xy=(90.0, 39.0))
     print(f"\n结果: 沙盘1={'OK' if ok1 else 'FAIL'}  沙盘2={'OK' if ok2 else 'FAIL'}")
+
+def run_patrol(map_id="101040000", max_s_per_leg=40.0, verbose=True):
+    """把 world.patrol 生成的闭环整条跑一遍（沙盘），返回 (ok, 每段时间)."""
+    import json as _json
+    from world.patrol import build_patrol
+
+    DATA = os.path.join(ROOT, "data", "world")
+    graph = _json.load(open(os.path.join(DATA, "graph", f"{map_id}.graph.json"),
+                            encoding="utf-8"))
+    edges = _json.load(open(os.path.join(DATA, "graph", f"{map_id}.edges.json"),
+                            encoding="utf-8"))
+    prepare_canvas(graph, 250.0, 99.0)
+    tour = build_patrol(graph, edges, count=8)["pids"]
+    if len(tour) < 2:
+        print("  [sim] 巡航点不足")
+        return False, []
+
+    def plat_at(x, y):
+        best = None
+        for p in graph["platforms"]:
+            if not (float(p["cx_min"]) - 1.0 <= x <= float(p["cx_max"]) + 1.0):
+                continue
+            dy = abs(float(p["cy"]) - y)
+            if dy > 2.2:
+                continue
+            if best is None or dy < best[0]:
+                best = (dy, int(p["id"]))
+        return best[1] if best else None
+
+    # 起点 = tour[0] 平台中心
+    p0 = next(p for p in graph["platforms"] if int(p["id"]) == tour[0])
+    body = {"x": (float(p0["cx_min"]) + float(p0["cx_max"])) / 2.0,
+            "y": float(p0["cy"]), "dirn": None, "climb": None}
+    prim = FakePrim(body, graph)
+    nav = OfficialNav(graph, edges, prim, log=(lambda *a: None))
+
+    times = []
+    t = 0.0
+    ok_all = True
+    for k in list(range(1, len(tour))) + [0]:    # 最后回到起点（闭环）
+        goal = tour[k] if k < len(tour) else tour[0]
+        nav.set_goal_pid(goal)
+        leg_start = t
+        done = False
+        while t - leg_start < max_s_per_leg:
+            if body["dirn"]:
+                body["x"] += (WALK_CPS if body["dirn"] == "right" else -WALK_CPS) * DT
+                body["x"] = max(0.0, min(249.0, body["x"]))
+            pid = plat_at(body["x"], body["y"])
+            st = nav.tick(t, body["x"], body["y"], pid)
+            if st.startswith("DONE"):
+                done = True
+                break
+            if st.startswith("NOPATH"):
+                break
+            t += DT
+        times.append(round(t - leg_start, 2))
+        if verbose:
+            print(f"  leg -> p{goal}: {'OK' if done else 'TIMEOUT'}  "
+                  f"{t - leg_start:.2f}s  pos=({body['x']:.1f},{body['y']:.1f})")
+        if not done:
+            ok_all = False
+            break
+    print(f"  [sim] 巡航 {len(tour)} 点：{'全部完成' if ok_all else '有段超时'}；"
+          f"每段时间 {times}  合计 {sum(times):.2f}s")
+    return ok_all, times

@@ -189,7 +189,7 @@ def build_edges(graph: dict) -> dict:
                         "action": "JUMP_LEFT" if direction == "left" else "JUMP_RIGHT",
                         "takeoff_x": round(best[0], 1), "landing_x": round(best[1], 1),
                         "dy": round(float(dst["y"]) - float(src["y"]), 1),
-                        "air_time": round(best[3], 3),
+                        "air_time": round(min(AIRTIME_CAP, best[3]), 3),
                         "cost": round(COST["JUMP"](float(dst["y"]) - float(src["y"])), 3),
                         "canvas_takeoff_x": round(w2c(graph, best[0], src["y"])[0], 1),
                         "canvas_landing_x": round(w2c(graph, best[1], dst["y"])[0], 1),
