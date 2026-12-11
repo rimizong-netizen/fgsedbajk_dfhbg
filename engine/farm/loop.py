@@ -101,6 +101,9 @@ class FarmLoop:
         self._world_view = None
         self._world_log_t = 0.0
         self._world_n = 0
+        self._world_gate = bool(_wcfg.get("gate", True))
+        self._world_gate_tol = float(_wcfg.get("gate_tol", 60.0) or 60.0)
+        self._world_gate_logged = False
         self._world_pad = None      # 裁剪相对 minimap_rect 的 pad（px）
         self._world_scale = None    # 裁剪内容 -> 官方 canvas 的缩放
         # 保命阈值: 0 = 关闭该级
@@ -812,6 +815,20 @@ class FarmLoop:
                   f"dy={0 if r['dy_snap'] is None else round(r['dy_snap'])} "
                   f"fh={_f} n={self._world_n} pad={self._world_pad}")
 
+    def _world_gate_ok(self) -> bool:
+        """W3: 世界坐标是否落在官方台沿上（离线门禁的第二证据，不依赖 route 底图对齐）。"""
+        if not getattr(self, "_world_on", False) or not getattr(self, "_world_gate", True):
+            return False
+        try:
+            ws = self.st.get("wsnap")
+            wy = self.st.get("wy")
+            fh = self.st.get("wfh")
+            if ws is None or wy is None or fh is None:
+                return False
+            return abs(float(ws[1]) - float(wy)) <= float(self._world_gate_tol)
+        except Exception:                              # noqa: BLE001
+            return False
+
     def _world_update(self, rx, ry) -> None:
         """路线坐标 -> 世界坐标（只写状态/日志，不参与判定）。"""
         if not getattr(self, "_world_on", False):
@@ -1463,7 +1480,19 @@ class FarmLoop:
                                 pass
                             self._sec["dbg"] += time.monotonic() - _t_sec
                         if plat is None:
-                            if not transit:
+                            if self._world_gate_ok():
+                                # ★ W3: 世界坐标在官方台沿上 -> 不判离线（route 底图对不上也不停）
+                                self._off_route = 0
+                                if not self._world_gate_logged:
+                                    self._world_gate_logged = True
+                                    _ws = self.st.get("wsnap") or (0, 0)
+                                    _wy = self.st.get("wy") or 0
+                                    print(f"[world] 门禁放行: 世界坐标在台沿上 "
+                                          f"snap_y={_ws[1]:.0f} raw_y={_wy:.0f} "
+                                          f"dy={abs(_ws[1] - _wy):.0f} "
+                                          f"(asc/route 坐标不可用的兜底)")
+                            elif not transit:
+                                self._world_gate_logged = False
                                 self._off_route += 1
                                 if self._off_route >= 12:   # 3 太敏感(0.3s): 黄点抖一下就走一半停; 12 帧≈1.2s
                                     # st 每 tick 重建 -> gate=False 每帧都要重申
