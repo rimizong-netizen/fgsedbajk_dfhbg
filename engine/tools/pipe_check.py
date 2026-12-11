@@ -35,6 +35,8 @@ def main() -> int:
     ap.add_argument("--expect-atk-min", type=int, default=200,
                     help="这段日志里 atk 至少增长多少（默认 200）")
     ap.add_argument("--min-minutes", type=float, default=3.0)
+    ap.add_argument("--minutes", type=float, default=10.0,
+                    help="本次实测时长(分钟)；X4 的刀数阈值按它缩放")
     ap.add_argument("--min-fps", type=float, default=15.0)
     a = ap.parse_args()
 
@@ -110,6 +112,10 @@ def main() -> int:
         if m2:
             mobs_n.append(int(m2.group(1)))
     mob_avg = (sum(mobs_n) / len(mobs_n)) if mobs_n else 0.0
+    # 刀数阈值按实测时长缩放（3 分钟实测 = 10 分钟基准的 30%）
+    _scale = max(0.2, float(a.minutes) / 10.0)
+    _floor = max(5, int(round(30 * _scale)))
+    _expect = max(_floor, int(round(a.expect_atk_min * _scale)))
     if atks:
         grow = atks[-1] - atks[0]
         if mob_avg < 1.0:
@@ -120,10 +126,10 @@ def main() -> int:
             else:
                 warns.append(f"X4 该图怪极稀(mob均={mob_avg:.1f})，atk 增长 {grow}，"
                              f"链路已出刀，刀数不作判据")
-        elif grow < 30:
-            fails.append(f"X4 战斗无效 atk 增长仅 {grow} (< 硬底线 30, mob均={mob_avg:.1f})")
-        elif grow < a.expect_atk_min:
-            warns.append(f"X4 atk 增长 {grow} 低于期望 {a.expect_atk_min}"
+        elif grow < _floor:
+            fails.append(f"X4 战斗无效 atk 增长仅 {grow} (< 硬底线 {_floor}, mob均={mob_avg:.1f})")
+        elif grow < _expect:
+            warns.append(f"X4 atk 增长 {grow} 低于期望 {_expect}"
                          f"(mob均={mob_avg:.1f})，不判失败")
     else:
         fails.append("X4 日志里没有 atk 计数")

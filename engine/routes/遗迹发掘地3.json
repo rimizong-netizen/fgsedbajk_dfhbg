@@ -108,7 +108,7 @@
  "attack_range_pixels": 250,
  "attack_range_height_pixels": 70,
  "minimap_rect_source": "manual",
- "detect_conf": 0.8,
+ "detect_conf": 0.6,
  "color_dist": 40.0,
  "edge_min": 0.5,
  "confirm_frames": 2,
@@ -426,5 +426,5 @@
    }
   }
  },
- "saved_at": "2026-12-01 04:19:21"
+ "saved_at": "2026-12-11 15:56:48"
 }

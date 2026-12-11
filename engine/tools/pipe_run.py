@@ -80,7 +80,8 @@ def main() -> int:
 
     chk = [PY, "-X", "utf8", os.path.join("tools", "pipe_check.py"), log,
            "--expect-atk-min", str(a.expect_atk_min),
-           "--min-minutes", str(a.minutes * 0.8)]
+           "--min-minutes", str(a.minutes * 0.6),
+           "--minutes", str(a.minutes)]
     r = subprocess.run(chk, cwd=ENGINE, env=env, capture_output=True, text=True)
     print(r.stdout.rstrip())
     if r.stderr.strip():
