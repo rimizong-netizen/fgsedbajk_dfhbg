@@ -154,3 +154,14 @@ p10 y=52 比脚下高 18px，但起跳到 y≈60 时 `|52-60| = 8 <= 14(对称�
   | 异常 / `[prim]` / `[nav] 异常` | **0 / 0 / 0** |
 
 教训（已写进流程）：**搬方法必须用 AST 定位行范围**，字符串切片会切断 class 边界。
+
+### Step 8a / 8b / 8c（V407 / V408 / V409）—— 全部 PASS
+
+| 版本 | 搬走内容 | 10 分钟实测 |
+|---|---|---|
+| V407 (8a) | `_conn_btn_here` / `_find_connect_btn` -> `farm/reconnect.py`（只读辅助） | atk **546**、到达 117、站错 68、换路 41、卡死 19、hp 0.87~0.98、异常 0 |
+| V408 (8b) | `_tick_disconnect`（掉线三层检测状态机，76 行）-> `reconnect.tick(host,frame,now)` | atk **513**、到达 130、站错 80、换路 46、卡死 25、hp 0.84~0.92、异常 0 |
+| V409 (8c) | `_click_precise`/`_click_verified`/`_login_advance`/`_click_confirm`（登录流程 297 行）-> `farm/login_flow.py`；`_changed` 帧差助手一并搬入 | atk **515**、到达 125、停步打 101、站错 66、换路 39、卡死 20、hp 0.48~0.98、异常 0 |
+
+搬迁方法：**AST 定位行范围 -> 反缩进 -> `self.`/裸 `self` -> `host` -> 追加为模块函数 -> loop 留薄委托**；
+每步都做「作用域感知未定义名扫描」（8c 首次扫描抓到 `time` / `cursor_at` / `_changed` 三个缺失，补完后为 0）。
