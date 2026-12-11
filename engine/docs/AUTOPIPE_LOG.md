@@ -221,3 +221,47 @@ nav/executor.py  817 行（原 2174）
         combat/{intent,attacker,gates,face,hold_policy}.py
         farm/{dot_track,reconnect,login_flow}.py · farm/frame_diff.py
 ```
+
+### 官方几何 / 世界坐标改造（W1 → W5，每步 3 分钟实测）
+
+数据：客户端 `…\Maplestory_Classic_Data\StreamingAssets\aa\w` 解包到 `D:\mxd-map-full`
+（`geom\` 16,366 个世界坐标几何 JSON、`maps\` 16,366 JSON + 14,674 小地图 PNG，共 978 MB）。
+当前测试图：**`101040000`（官方名「勇士部落东入口」）**，canvas 250×99，
+`miniMap{centerX 1414, centerY -949, width 4000, height 1593}`，台沿 231 / 绳梯 28 / 传送门 14。
+
+| 版本 | 内容 | 3 分钟实测 |
+|---|---|---|
+| W1 (V421) | 新增 `world/{mapdata,minimap,locator}.py`；`loop._world_update` 只在有 route 坐标时算世界坐标（**零接线**） | INVALID/FAIL：当时 `route.file` 被改成「遗迹发掘地3」，与实际地图不符 → asc 0.00~0.05 → OFF_ROUTE 门禁 → IDLE 100% |
+| W2 (V422) | 世界坐标改由**小地图黄点(裁剪坐标)**换算，不再依赖底图对齐；`_world_geom` 推 pad(6,6) 与缩放(1.008/0.99) | 3 分钟 **PASS**：atk 91 / 停步打 31 / 到达 40 / 站错 26 / 换路 12 / 卡死 12 / 异常 0；`[world]` 37 行，视口定位 `box=(6,72,250,99) score=0.759`，世界坐标与官方台沿偏差仅 **3~14 px** |
+| W3 (V423) | **离线门禁加世界坐标兜底**：黄点吸不到 route 平台时，若世界坐标落在官方台沿(±60px) 则不算离线 | 3 分钟 **PASS**：atk 88 / 到达 49 / 卡死 **7** / 异常 0 |
+| W4 (V424) | **用官方 foothold 校准 route 平台 y**（启动一次，只改内存）：实测中位偏移 **+2.87 px**（配对 8 条：+1.6…+3.7），把系统性偏差一次性消掉 | 3 分钟 **PASS**：atk 87 / 到达 47 / 站错 **24** / 卡死 **6** / 异常 0 |
+| W5 (V425) | **一维位置校验**（量化区间观测简化版）：同格(≤0.5 格)保持上次 x、越界只推到格边界、突变 >3.75 路线px 重锚 | 3 分钟 **PASS**：atk **91** / 站错 **22** / 换路 **10** / 卡死 **3** / 异常 0 |
+
+**W2c → W5 指标趋势（各 3 分钟，同图同配置）**
+
+| | atk | 站错平台 | 换路 | 卡死 |
+|---|---|---|---|---|
+| W2c | 91 | 26 | 12 | 12 |
+| W3 | 88 | 26 | 13 | 7 |
+| W4 | 87 | 24 | 12 | 6 |
+| W5 | 91 | **22** | **10** | **3** |
+
+结论：世界坐标 + 官方台沿吸附这条链跑通后，**卡死降 75%、站错平台降 15%、换路降 17%**，
+且不再受"手绘底图能不能对上（asc）"制约；atk 维持 87~91。
+
+配置（`config/farm.yaml`）：
+```yaml
+world:
+  enabled: true
+  data_dir: D:/mxd-map-full
+  map_id: "101040000"
+  foot_offset: 45.0
+  log_s: 5.0
+  gate: true          # W3 门禁兜底
+  gate_tol: 60.0
+  calibrate: true     # W4 平台 y 校准
+  calibrate_max_px: 12.0
+  stabilize: true     # W5 一维位置校验
+  cell_px: 1.0
+  reanchor_px: 3.75
+```
