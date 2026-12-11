@@ -389,3 +389,34 @@ world:
 **仍未做（诚实记录）**：跳跃/下跳的**实测标定**没做——目前用的是文档物理值（v_y0=−555、g=2000、vx=125）
 换算到 canvas（平跳 ≈3.9 canvas px、最大上跳 ≈4.8 canvas px）。要标定需要更细的位移序列
 （现在 `[world]` 每 5s 一行太粗），建议在 G3-3 里顺手加一条"每 100ms 记录 dot canvas 坐标"的调试日志再拟合。
+
+### G3-3（官方图执行器 + 离线沙盘 + A/B 开关）
+
+**新增**
+- `world/official_nav.py`：`OfficialNav` 按动作边执行——
+  · 计划 = `Router.find_path(当前平台, 目标平台)`
+  · 每条边自带触发条件：下跳 `canvas_trigger_x_range`、跳跃 `canvas_takeoff_x`、爬梯梯子 x、自然下落边缘 x
+  · 动作后校验平台是否变成 `to`；同一 `(from,to,action)` 失败 3 次 → 加罚 8.0 并重规划
+  · 站到计划外平台 → 直接用当前位置重规划
+  · `tick(now, x, y, pid, allow_move=True)`；`allow_move=False` 时松方向键但不丢计划
+- `world/navsim.py`：**离线沙盘**（假 Primitives + 文档物理），验证状态机能否真跑完计划
+- `farm/loop.py`：`nav.official` 开关（默认 false）；开启时主循环改调 `_onav_tick()`
+
+**离线沙盘结果（双向都通过）**
+```
+沙盘1 底部(p2,70,72) -> 上层(p12,90,39): 2 次 CLIMB_UP，t=2.20s DONE
+沙盘2 上层(p12,90,39) -> 底部(p2,70,72): 2 次 DOWN_JUMP(窗口[76,84]canvas)，t=1.30s DONE
+```
+
+**实机 A/B（`nav.official: true`）现状：未通过，已回退 false**
+| 轮次 | 版本 | 结果 |
+|---|---|---|
+| A/B-1 | V431 | `[onav] 初始化失败: NameError: name 'os' is not defined`（loop 没 import os）→ 自动保持旧导航，PASS（atk 91，无效对照） |
+| A/B-2 | V432 | 执行器起来了（38 平台/220 边/11 目标），能出计划并走出一段，但**走不动**：`WALK 2/4 JUMP_LEFT p5->p8 起跳x=128.7` 停在同一位置；且 `nav=IDLE`（状态没回填）→ FAIL atk 9 |
+| A/B-3 | V433 | 加了 `allow_move` 仲裁 + `st["nav"]` 回填，仍原地不动（`dot=171,72` 不变）、`nav=IDLE` → FAIL atk 3 |
+
+**两个已定位的剩余 bug（下一轮修）**
+1. **仲裁死锁**：`_nav_can_move()` 用的是**旧 Navigator 的 intent**（此时它不 tick，state=IDLE）→ `decide()` 判定"战斗持有移动权" → `allow_move=False` → 官方执行器永远不走路。需要把"官方执行器想移动"的 intent 喂给 `decide()`（或在 official 模式下用简化口径：`not stand_hold and not turn_guard and route_first_attack`）。
+2. **状态回填没生效**：状态行的 `nav=` 取自旧 Navigator 字段，不读 `st["nav_state"]`，所以监控/`pipe_check` 只看到 `IDLE`。需要在状态行组装处优先用 `st.get("nav_state")`。
+
+> 配置已回退 `nav.official: false`，当前版本（V433）挂机能力与 V429 等价。

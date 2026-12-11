@@ -90,7 +90,7 @@ class OfficialNav:
                 f"{e.get('action')} p{e['from']}->p{e['to']}")
 
     # ---------------- 主循环 ----------------
-    def tick(self, now: float, x: float, y: float, pid) -> str:
+    def tick(self, now: float, x: float, y: float, pid, allow_move: bool = True) -> str:
         if self.goal_pid is None:
             return "IDLE"
         if self.state == "IDLE":
@@ -128,6 +128,11 @@ class OfficialNav:
                         and now - self.t_state < CLIMB_WAIT:
                     return self.status()
                 self._after_action(e, ok)
+            return self.status()
+
+        # 不能走（停步打/转身锁/门禁）：松方向键，保持计划
+        if not allow_move:
+            self._stop_walk()
             return self.status()
 
         # WALK：朝这条边的触发点走

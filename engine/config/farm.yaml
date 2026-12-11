@@ -602,4 +602,4 @@ world:
   attr_strict: false      # true=只用官方(未归属台沿直接判 None)
 
 nav:
-  official: false         # G3-3: true = 用官方图动作边执行（A/B）；false = 旧 Navigator
+  official: false         # G3-3: A/B 未通过(仲裁/状态回填未接好)，先保持旧导航可用

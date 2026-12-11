@@ -5,6 +5,7 @@
 
 优先级: 喝药 > 休息 > 走 > 跳 > 攻击; 门禁/采集异常 -> 暂停注入
 """
+import os
 import random
 import threading
 import time
@@ -905,10 +906,8 @@ class FarmLoop:
             import json as _json
             from world.official_nav import OfficialNav
             from world.navcore import nearest_platform, prepare_canvas
-            d = str((self.st or {}).get("world_dir") or "data/world")
-            base = self._world_dir if getattr(self, "_world_dir", "") else d
-            root = base if os.path.isabs(base) else os.path.join(
-                os.path.dirname(os.path.dirname(os.path.abspath(__file__))), base)
+            from world.mapdata import resolve_data_dir
+            root = resolve_data_dir(getattr(self, "_world_dir", "") or "data/world")
             gpath = os.path.join(root, "graph", f"{self._world_map_id}.graph.json")
             epath = os.path.join(root, "graph", f"{self._world_map_id}.edges.json")
             if not (os.path.exists(gpath) and os.path.exists(epath)):
@@ -974,7 +973,28 @@ class FarmLoop:
             self._onav_ti = (self._onav_ti + 1) % len(self._onav_targets)
             nav.set_goal_pid(self._onav_targets[self._onav_ti])
             self._onav_wait_t = now
-        st = nav.tick(now, pos[0], pos[1], pid)
+        try:
+            allow = bool(self._nav_can_move(now))
+        except Exception:                                   # noqa: BLE001
+            allow = True
+        if not allow:
+            nav._stop_walk()
+        st = nav.tick(now, pos[0], pos[1], pid, allow_move=allow)
+        # 让监控/pipe_check 看到官方执行器在动（映射到既有状态词）
+        _word = "IDLE"
+        if st.startswith("DONE"):
+            _word = "ARRIVE"
+        elif st.startswith("ACT"):
+            _word = "ACT"
+        elif st.startswith("WALK"):
+            _word = "WALK"
+        elif st.startswith("NOPATH"):
+            _word = "NOPATH"
+        elif st.startswith("REPLAN"):
+            _word = "REPLAN"
+        self.st["nav"] = _word
+        self.st["nav_step"] = st
+        self.st["nav_state"] = _word
         if now - self._onav_logged >= 5.0:
             self._onav_logged = now
             print(f"[onav] {st}  pos=({pos[0]:.1f},{pos[1]:.1f}) pid={pid} "
