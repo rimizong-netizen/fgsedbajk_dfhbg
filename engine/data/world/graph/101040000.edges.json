@@ -2838,137 +2838,12 @@
   ],
   "climb": [
    {
-    "from": 28,
-    "to": 12,
-    "action": "CLIMB_UP",
-    "trigger_x": -560.0,
-    "ladder_id": 1,
-    "canvas_trigger_x": 53.4,
-    "cost": 2.837
-   },
-   {
-    "from": 12,
-    "to": 28,
-    "action": "CLIMB_DOWN",
-    "trigger_x": -560.0,
-    "ladder_id": 1,
-    "canvas_trigger_x": 53.4,
-    "cost": 2.17
-   },
-   {
-    "from": 3,
-    "to": 12,
-    "action": "CLIMB_UP",
-    "trigger_x": -492.0,
-    "ladder_id": 2,
-    "canvas_trigger_x": 57.6,
-    "cost": 5.95
-   },
-   {
-    "from": 12,
-    "to": 3,
-    "action": "CLIMB_DOWN",
-    "trigger_x": -492.0,
-    "ladder_id": 2,
-    "canvas_trigger_x": 57.6,
-    "cost": 4.66
-   },
-   {
-    "from": 2,
-    "to": 12,
-    "action": "CLIMB_UP",
-    "trigger_x": -422.0,
-    "ladder_id": 3,
-    "canvas_trigger_x": 62.0,
-    "cost": 3.962
-   },
-   {
-    "from": 12,
-    "to": 2,
-    "action": "CLIMB_DOWN",
-    "trigger_x": -422.0,
-    "ladder_id": 3,
-    "canvas_trigger_x": 62.0,
-    "cost": 3.07
-   },
-   {
-    "from": 2,
-    "to": 12,
-    "action": "CLIMB_UP",
-    "trigger_x": -275.0,
-    "ladder_id": 4,
-    "canvas_trigger_x": 71.2,
-    "cost": 4.675
-   },
-   {
-    "from": 12,
-    "to": 2,
-    "action": "CLIMB_DOWN",
-    "trigger_x": -275.0,
-    "ladder_id": 4,
-    "canvas_trigger_x": 71.2,
-    "cost": 3.64
-   },
-   {
-    "from": 2,
-    "to": 12,
-    "action": "CLIMB_UP",
-    "trigger_x": -355.0,
-    "ladder_id": 5,
-    "canvas_trigger_x": 66.2,
-    "cost": 5.45
-   },
-   {
-    "from": 12,
-    "to": 2,
-    "action": "CLIMB_DOWN",
-    "trigger_x": -355.0,
-    "ladder_id": 5,
-    "canvas_trigger_x": 66.2,
-    "cost": 4.26
-   },
-   {
-    "from": 2,
-    "to": 27,
-    "action": "CLIMB_UP",
-    "trigger_x": -124.0,
-    "ladder_id": 6,
-    "canvas_trigger_x": 80.6,
-    "cost": 5.162
-   },
-   {
-    "from": 27,
-    "to": 2,
-    "action": "CLIMB_DOWN",
-    "trigger_x": -124.0,
-    "ladder_id": 6,
-    "canvas_trigger_x": 80.6,
-    "cost": 4.03
-   },
-   {
-    "from": 2,
-    "to": 12,
-    "action": "CLIMB_UP",
-    "trigger_x": -25.0,
-    "ladder_id": 7,
-    "canvas_trigger_x": 86.8,
-    "cost": 5.938
-   },
-   {
-    "from": 12,
-    "to": 2,
-    "action": "CLIMB_DOWN",
-    "trigger_x": -25.0,
-    "ladder_id": 7,
-    "canvas_trigger_x": 86.8,
-    "cost": 4.65
-   },
-   {
     "from": 2,
     "to": 12,
     "action": "CLIMB_UP",
     "trigger_x": 54.0,
     "ladder_id": 8,
+    "ladder_bottom_gap": -305.0,
     "canvas_trigger_x": 91.8,
     "cost": 4.3
    },
@@ -2978,6 +2853,7 @@
     "action": "CLIMB_DOWN",
     "trigger_x": 54.0,
     "ladder_id": 8,
+    "ladder_bottom_gap": -305.0,
     "canvas_trigger_x": 91.8,
     "cost": 3.34
    },
@@ -2987,6 +2863,7 @@
     "action": "CLIMB_UP",
     "trigger_x": 151.0,
     "ladder_id": 9,
+    "ladder_bottom_gap": -217.0,
     "canvas_trigger_x": 97.8,
     "cost": 5.45
    },
@@ -2996,6 +2873,7 @@
     "action": "CLIMB_DOWN",
     "trigger_x": 151.0,
     "ladder_id": 9,
+    "ladder_bottom_gap": -217.0,
     "canvas_trigger_x": 97.8,
     "cost": 4.26
    },
@@ -3005,6 +2883,7 @@
     "action": "CLIMB_UP",
     "trigger_x": 252.0,
     "ladder_id": 10,
+    "ladder_bottom_gap": -239.0,
     "canvas_trigger_x": 104.1,
     "cost": 4.338
    },
@@ -3014,6 +2893,7 @@
     "action": "CLIMB_DOWN",
     "trigger_x": 252.0,
     "ladder_id": 10,
+    "ladder_bottom_gap": -239.0,
     "canvas_trigger_x": 104.1,
     "cost": 3.37
    },
@@ -3023,6 +2903,7 @@
     "action": "CLIMB_UP",
     "trigger_x": 362.0,
     "ladder_id": 11,
+    "ladder_bottom_gap": -111.0,
     "canvas_trigger_x": 111.0,
     "cost": 5.463
    },
@@ -3032,6 +2913,7 @@
     "action": "CLIMB_DOWN",
     "trigger_x": 362.0,
     "ladder_id": 11,
+    "ladder_bottom_gap": -111.0,
     "canvas_trigger_x": 111.0,
     "cost": 4.27
    },
@@ -3041,6 +2923,7 @@
     "action": "CLIMB_UP",
     "trigger_x": 470.0,
     "ladder_id": 12,
+    "ladder_bottom_gap": -88.0,
     "canvas_trigger_x": 117.8,
     "cost": 5.438
    },
@@ -3050,6 +2933,7 @@
     "action": "CLIMB_DOWN",
     "trigger_x": 470.0,
     "ladder_id": 12,
+    "ladder_bottom_gap": -88.0,
     "canvas_trigger_x": 117.8,
     "cost": 4.25
    },
@@ -3059,6 +2943,7 @@
     "action": "CLIMB_UP",
     "trigger_x": 668.0,
     "ladder_id": 13,
+    "ladder_bottom_gap": -45.0,
     "canvas_trigger_x": 130.1,
     "cost": 5.162
    },
@@ -3068,6 +2953,7 @@
     "action": "CLIMB_DOWN",
     "trigger_x": 668.0,
     "ladder_id": 13,
+    "ladder_bottom_gap": -45.0,
     "canvas_trigger_x": 130.1,
     "cost": 4.03
    },
@@ -3077,6 +2963,7 @@
     "action": "CLIMB_UP",
     "trigger_x": 764.0,
     "ladder_id": 14,
+    "ladder_bottom_gap": -193.0,
     "canvas_trigger_x": 136.1,
     "cost": 5.938
    },
@@ -3086,6 +2973,7 @@
     "action": "CLIMB_DOWN",
     "trigger_x": 764.0,
     "ladder_id": 14,
+    "ladder_bottom_gap": -193.0,
     "canvas_trigger_x": 136.1,
     "cost": 4.65
    },
@@ -3095,6 +2983,7 @@
     "action": "CLIMB_UP",
     "trigger_x": 920.0,
     "ladder_id": 15,
+    "ladder_bottom_gap": -30.0,
     "canvas_trigger_x": 145.9,
     "cost": 2.837
    },
@@ -3104,6 +2993,7 @@
     "action": "CLIMB_DOWN",
     "trigger_x": 920.0,
     "ladder_id": 15,
+    "ladder_bottom_gap": -30.0,
     "canvas_trigger_x": 145.9,
     "cost": 2.17
    },
@@ -3113,6 +3003,7 @@
     "action": "CLIMB_UP",
     "trigger_x": 1017.0,
     "ladder_id": 16,
+    "ladder_bottom_gap": -145.0,
     "canvas_trigger_x": 151.9,
     "cost": 5.463
    },
@@ -3122,6 +3013,7 @@
     "action": "CLIMB_DOWN",
     "trigger_x": 1017.0,
     "ladder_id": 16,
+    "ladder_bottom_gap": -145.0,
     "canvas_trigger_x": 151.9,
     "cost": 4.27
    },
@@ -3131,6 +3023,7 @@
     "action": "CLIMB_UP",
     "trigger_x": 1114.0,
     "ladder_id": 17,
+    "ladder_bottom_gap": -133.0,
     "canvas_trigger_x": 158.0,
     "cost": 5.463
    },
@@ -3140,6 +3033,7 @@
     "action": "CLIMB_DOWN",
     "trigger_x": 1114.0,
     "ladder_id": 17,
+    "ladder_bottom_gap": -133.0,
     "canvas_trigger_x": 158.0,
     "cost": 4.27
    },
@@ -3149,6 +3043,7 @@
     "action": "CLIMB_UP",
     "trigger_x": 1203.0,
     "ladder_id": 18,
+    "ladder_bottom_gap": -172.0,
     "canvas_trigger_x": 163.6,
     "cost": 5.45
    },
@@ -3158,6 +3053,7 @@
     "action": "CLIMB_DOWN",
     "trigger_x": 1203.0,
     "ladder_id": 18,
+    "ladder_bottom_gap": -172.0,
     "canvas_trigger_x": 163.6,
     "cost": 4.26
    },
@@ -3167,6 +3063,7 @@
     "action": "CLIMB_UP",
     "trigger_x": 1309.0,
     "ladder_id": 19,
+    "ladder_bottom_gap": -169.0,
     "canvas_trigger_x": 170.2,
     "cost": 5.438
    },
@@ -3176,6 +3073,7 @@
     "action": "CLIMB_DOWN",
     "trigger_x": 1309.0,
     "ladder_id": 19,
+    "ladder_bottom_gap": -169.0,
     "canvas_trigger_x": 170.2,
     "cost": 4.25
    },
@@ -3185,6 +3083,7 @@
     "action": "CLIMB_UP",
     "trigger_x": 1407.0,
     "ladder_id": 20,
+    "ladder_bottom_gap": -264.0,
     "canvas_trigger_x": 176.3,
     "cost": 4.325
    },
@@ -3194,6 +3093,7 @@
     "action": "CLIMB_DOWN",
     "trigger_x": 1407.0,
     "ladder_id": 20,
+    "ladder_bottom_gap": -264.0,
     "canvas_trigger_x": 176.3,
     "cost": 3.36
    },
@@ -3203,6 +3103,7 @@
     "action": "CLIMB_UP",
     "trigger_x": 1516.0,
     "ladder_id": 21,
+    "ladder_bottom_gap": -126.0,
     "canvas_trigger_x": 183.1,
     "cost": 4.688
    },
@@ -3212,6 +3113,7 @@
     "action": "CLIMB_DOWN",
     "trigger_x": 1516.0,
     "ladder_id": 21,
+    "ladder_bottom_gap": -126.0,
     "canvas_trigger_x": 183.1,
     "cost": 3.65
    },
@@ -3221,6 +3123,7 @@
     "action": "CLIMB_UP",
     "trigger_x": 1606.0,
     "ladder_id": 22,
+    "ladder_bottom_gap": -150.0,
     "canvas_trigger_x": 188.8,
     "cost": 5.938
    },
@@ -3230,6 +3133,7 @@
     "action": "CLIMB_DOWN",
     "trigger_x": 1606.0,
     "ladder_id": 22,
+    "ladder_bottom_gap": -150.0,
     "canvas_trigger_x": 188.8,
     "cost": 4.65
    },
@@ -3239,6 +3143,7 @@
     "action": "CLIMB_UP",
     "trigger_x": 1732.0,
     "ladder_id": 23,
+    "ladder_bottom_gap": -20.0,
     "canvas_trigger_x": 196.6,
     "cost": 3.062
    },
@@ -3248,98 +3153,9 @@
     "action": "CLIMB_DOWN",
     "trigger_x": 1732.0,
     "ladder_id": 23,
+    "ladder_bottom_gap": -20.0,
     "canvas_trigger_x": 196.6,
     "cost": 2.35
-   },
-   {
-    "from": 7,
-    "to": 14,
-    "action": "CLIMB_UP",
-    "trigger_x": 2166.0,
-    "ladder_id": 24,
-    "canvas_trigger_x": 223.8,
-    "cost": 4.45
-   },
-   {
-    "from": 14,
-    "to": 7,
-    "action": "CLIMB_DOWN",
-    "trigger_x": 2166.0,
-    "ladder_id": 24,
-    "canvas_trigger_x": 223.8,
-    "cost": 3.46
-   },
-   {
-    "from": 7,
-    "to": 35,
-    "action": "CLIMB_UP",
-    "trigger_x": 1808.0,
-    "ladder_id": 25,
-    "canvas_trigger_x": 201.4,
-    "cost": 4.463
-   },
-   {
-    "from": 35,
-    "to": 7,
-    "action": "CLIMB_DOWN",
-    "trigger_x": 1808.0,
-    "ladder_id": 25,
-    "canvas_trigger_x": 201.4,
-    "cost": 3.47
-   },
-   {
-    "from": 34,
-    "to": 25,
-    "action": "CLIMB_UP",
-    "trigger_x": -813.0,
-    "ladder_id": 26,
-    "canvas_trigger_x": 37.6,
-    "cost": 3.288
-   },
-   {
-    "from": 25,
-    "to": 34,
-    "action": "CLIMB_DOWN",
-    "trigger_x": -813.0,
-    "ladder_id": 26,
-    "canvas_trigger_x": 37.6,
-    "cost": 2.53
-   },
-   {
-    "from": 1,
-    "to": 26,
-    "action": "CLIMB_UP",
-    "trigger_x": -980.0,
-    "ladder_id": 27,
-    "canvas_trigger_x": 27.1,
-    "cost": 5.938
-   },
-   {
-    "from": 26,
-    "to": 1,
-    "action": "CLIMB_DOWN",
-    "trigger_x": -980.0,
-    "ladder_id": 27,
-    "canvas_trigger_x": 27.1,
-    "cost": 4.65
-   },
-   {
-    "from": 7,
-    "to": 38,
-    "action": "CLIMB_UP",
-    "trigger_x": 2421.0,
-    "ladder_id": 28,
-    "canvas_trigger_x": 239.7,
-    "cost": 5.938
-   },
-   {
-    "from": 38,
-    "to": 7,
-    "action": "CLIMB_DOWN",
-    "trigger_x": 2421.0,
-    "ladder_id": 28,
-    "canvas_trigger_x": 239.7,
-    "cost": 4.65
    }
   ],
   "walk_drop": [
@@ -3447,8 +3263,8 @@
  "counts": {
   "down_jump": 33,
   "jump": 172,
-  "climb": 56,
+  "climb": 32,
   "walk_drop": 9,
-  "total": 270
+  "total": 246
  }
 }

@@ -602,4 +602,4 @@ world:
   attr_strict: false      # true=只用官方(未归属台沿直接判 None)
 
 nav:
-  official: false         # 04 拓扑/路径层离线收口期，先保持旧导航可用
+  official: false         # 官方执行器实机表现不合格(乱跳/卡绳/传送门换图) -> 先关，回到旧导航

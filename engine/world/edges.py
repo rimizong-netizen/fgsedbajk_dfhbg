@@ -38,12 +38,28 @@ def cx_range(graph, p):
     return (min(c1[0], c2[0]), max(c1[0], c2[0]))
 
 
+def portal_zones(graph):
+    """-> [(cx, cy)] 传送门在 canvas 空间的中心。"""
+    out = []
+    for p in graph.get("portals") or []:
+        try:
+            c = w2c(graph, float(p["x"]), float(p["y"]))
+            out.append((c[0], c[1]))
+        except Exception:                              # noqa: BLE001
+            continue
+    return out
+
+
 GRAVITY = 2000.0
 VY0 = -555.0
 # vx 用**实测标定值**：62 条已跑通 jump_links 最大水平跨度 7.0 canvas px ≈ 112 世界 px，
 # 按空中 0.555s 反推 ≈ 202 世界 px/s（文档的 125 明显偏小，只是它那台客户端）。
 VX = 202.0
 AIRTIME_CAP = 0.60
+
+# 传送门禁区（canvas px）：附近禁止跳跃/下跳/爬梯，避免按上键被传走
+PORTAL_DX = 26.0
+PORTAL_DY = 18.0
 
 # 下跳：119 条已跑通 drop_links 实测高差 3~54 canvas px ≈ 48~864 世界 px
 DOWN_MIN = 48.0
@@ -204,6 +220,13 @@ def build_edges(graph: dict) -> dict:
         ln = float(ld["y2"]) - float(ld["y1"])
         if bottom and top and bottom != top:
             _bp = next((p for p in graph["platforms"] if int(p["id"]) == int(bottom)), None)
+            # 绳底与下平台表面的竖直距离（>20 世界 px 说明要跳起抓梯）
+            _gap = None
+            if _bp is not None:
+                try:
+                    _gap = round(float(ld["y2"]) - float(_bp["y"]), 1)
+                except Exception:                      # noqa: BLE001
+                    _gap = None
             _tp = next((p for p in graph["platforms"] if int(p["id"]) == int(top)), None)
             _lx = w2c(graph, float(ld["x"]), float(ld.get("y1") or 0))[0]
             _ok = False
@@ -216,6 +239,7 @@ def build_edges(graph: dict) -> dict:
             climb_edges.append({
                 "from": bottom, "to": top, "action": "CLIMB_UP",
                 "trigger_x": ld["x"], "ladder_id": ld["id"],
+                "ladder_bottom_gap": _gap,
                 "canvas_trigger_x": round(w2c(graph, float(ld["x"]),
                                               float(graph["platforms"][0]["y"]))[0], 1),
                 "cost": round(COST["CLIMB_UP"](ln), 3),
@@ -223,6 +247,7 @@ def build_edges(graph: dict) -> dict:
             climb_edges.append({
                 "from": top, "to": bottom, "action": "CLIMB_DOWN",
                 "trigger_x": ld["x"], "ladder_id": ld["id"],
+                "ladder_bottom_gap": _gap,
                 "canvas_trigger_x": round(w2c(graph, float(ld["x"]),
                                               float(graph["platforms"][0]["y"]))[0], 1),
                 "cost": round(COST["CLIMB_DOWN"](ln), 3),
@@ -261,6 +286,44 @@ def build_edges(graph: dict) -> dict:
                     "canvas_trigger_x": round(w2c(graph, exit_x, src["y"])[0], 1),
                     "canvas_landing_x": round(w2c(graph, land, dst["y"])[0], 1),
                 })
+
+    # ---- 传送门禁区过滤 ----
+    zones = portal_zones(graph)
+
+    def _in_portal(cx, cy):
+        for zx, zy in zones:
+            if abs(float(cx) - zx) <= PORTAL_DX and abs(float(cy) - zy) <= PORTAL_DY:
+                return True
+        return False
+
+    def _keep(edges_, cx_key, cy_key):
+        out = []
+        for e in edges_:
+            cxv = e.get(cx_key)
+            if cxv is None:
+                out.append(e)
+                continue
+            try:
+                # 用"该边所属平台"的 y 近似判断竖直距离
+                pid = int(e.get("from"))
+                py = None
+                for p in graph["platforms"]:
+                    if int(p["id"]) == pid:
+                        py = w2c(graph, float(p["x_min"]), float(p["y"]))[1]
+                        break
+                if py is not None and _in_portal(float(cxv), py):
+                    continue
+            except Exception:                          # noqa: BLE001
+                pass
+            out.append(e)
+        return out
+
+    # 只有"按上键"的爬梯会和传送门冲突；跳跃/下跳/自然下落不按上键，保持不动
+
+    # 爬梯：梯子 canvas x 落在传送门 x 附近就整条去掉（按上键会被传走）
+    climb_edges = [e for e in climb_edges
+                   if not any(abs(float(e.get("canvas_trigger_x") or 999) - zx) <= PORTAL_DX
+                              for zx, _zy in zones)]
 
     return {
         "action_edges": {

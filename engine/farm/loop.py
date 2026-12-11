@@ -925,13 +925,24 @@ class FarmLoop:
                 self._onav_on = False
                 return False
             self._onav = OfficialNav(graph, edges, prim, log=print)
-            # 目标 = 路线平台中心映射到官方平台 id（轮询）
+            # 目标优先用 world.patrol 自动生成的闭环巡航序列（04 第 5.3 节）
             seen = []
-            for p in (self.route_map.platforms if self.route_map is not None else []):
-                mid = (float(p.x0) + float(p.x1)) / 2.0
-                r = nearest_platform(graph, mid, float(p.y))
-                if r and r[0] not in seen:
-                    seen.append(r[0])
+            try:
+                from world.patrol import build_patrol
+                _pr = build_patrol(graph, edges, count=8)
+                seen = [int(x) for x in (_pr.get("pids") or [])]
+                if seen:
+                    print(f"[onav] 巡航点来自图(闭环={_pr.get('closed')} "
+                          f"总代价={_pr.get('total')}): {seen}")
+            except Exception as _e:                        # noqa: BLE001
+                print(f"[onav] 巡航生成失败({type(_e).__name__})，回退路线平台: {_e}")
+            if not seen:
+                for p in (self.route_map.platforms if self.route_map is not None else []):
+                    mid = (float(p.x0) + float(p.x1)) / 2.0
+                    r = nearest_platform(graph, mid, float(p.y))
+                    if r and r[0] not in seen:
+                        seen.append(r[0])
+                self._onav_targets_route = True
             self._onav_targets = seen
             print(f"[onav] 官方图执行器已就绪: 平台 {len(graph['platforms'])} "
                   f"边 {sum(len(v) for v in (edges.get('action_edges') or {}).values())} "
@@ -995,6 +1006,7 @@ class FarmLoop:
         self.st["nav"] = _word
         self.st["nav_step"] = st
         self.st["nav_state"] = _word
+        self._onav_word = _word          # 状态行读这个（st 每 tick 重建）
         if now - self._onav_logged >= 5.0:
             self._onav_logged = now
             print(f"[onav] {st}  pos=({pos[0]:.1f},{pos[1]:.1f}) pid={pid} "
@@ -1406,7 +1418,8 @@ class FarmLoop:
         if self.nav is not None:
             _nstate = None
             if getattr(self, "_onav_on", False):
-                _nstate = (self.st or {}).get("nav_state")
+                _nstate = getattr(self, "_onav_word", None) or \
+                    (self.st or {}).get("nav_state")
             if _nstate:
                 dsuf += f" nav={_nstate}/-"
             else:
