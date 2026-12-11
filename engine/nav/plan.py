@@ -17,6 +17,8 @@ from nav.executor import TO_X, _step_edge, _step_text
 
 from nav.executor import SimpleNamespace, _BAD_GOAL_RETRY_S, route_text
 
+from nav.executor import _STUCK_BURSTS, _STUCK_FAIL, _STUCK_FAIL_S, _STUCK_PX, _STUCK_REPRESS_S, _STUCK_UNSTUCK_S, re
+
 def begin_step(nav, now: float):
     s = nav.steps[nav.si]
     # 只有爬梯步先松方向 (段式微调对位); 其余步保持按住 ->
@@ -296,3 +298,165 @@ def replan_edge(nav, now, dot, plat) -> bool:
               f"{route_text({**res, 'steps': nav.steps})}")
     nav._begin_step(now)
     return True
+
+
+def fail_step(nav, now, dot, plat, reason: str, count=True, hard=False):
+    nav._release_walk()
+    """步失败 -> 记边失败+惩罚 -> 重寻路/换站 (逻辑失败, 不算 ACK)
+
+    记账规则 (2026-10-13 "寻路又变蠢" 回归):
+      - count=False (软失败) 不记账;
+      - **人不在本步的起跳/出发平台上也不记账** —— 那是定位/计划对不上(被怪打退到
+        邻台、台阶重叠处 1px 之差判成别的平台), 不是"这条边跳不过去"。以前这种
+        误判会把好边罚到寻路绕开, 最后"无可达目标 -> 本平台来回蹭"。
+      - 人在原平台上仍没跳过去 (落回原平台) 才是这条边的锅 -> 照常记账/惩罚。
+    """
+    nav.stats["step_fail"] += 1
+    print(f"[nav] 步 {nav.si + 1}/{len(nav.steps)} 失败: {reason}")
+    nav._air = False
+    s = nav.steps[nav.si] if nav.si < len(nav.steps) else {}
+    key = _step_edge(s) if s else None
+    _misplaced = (plat is not None and s.get("platform") is not None
+                  and plat.id != s["platform"])
+    # 软失败活锁保护: 同一位置/同一步连续 3 次"站错平台"类软失败 = 计划与定位对不上
+    # (台阶重叠/画偏) -> 无限重规划 = 用户看到的"在一个平台来回走"。升级成真失败,
+    # 让边失败计数/惩罚生效, 寻路换一条路 (或目标拉黑换点)。
+    if not count:
+        _sk = (int((dot[0] if dot else 0) // 4), int((dot[1] if dot else 0) // 4),
+               nav.si, s.get("op"))
+        if _sk == nav._soft_key:
+            nav._soft_n += 1
+        else:
+            nav._soft_key, nav._soft_n = _sk, 1
+        if nav._soft_n >= 3:
+            print(f"[nav] 同一位置连续软失败 {nav._soft_n} 次 -> 升级为边失败换路")
+            count, _misplaced = True, False
+            nav._soft_key, nav._soft_n = None, 0
+    else:
+        nav._soft_key, nav._soft_n = None, 0
+    # ★ 同一失败原因高频重复 = 计划/定位死循环 (实测 2026-12-10: "下跳前站错平台
+    #   p1≠p2" 连续几十次, 每次换路都生成不同的步序 -> 上面"同一位置连续 3 次软失败"
+    #   永远凑不齐, 角色被钉在台阶交界处十几分钟打不到怪)。
+    #   这里按"原因签名(数字归一)"计数: 6 次升级硬失败, 10 次拉黑当前目标 + 简易巡逻。
+    # ★ N2: "站错平台 pA≠pB" 的一对平台 id 排序归一, 让 p10≠p1 / p1≠p10 变成同一签名
+    #   (否则两句交替 -> 签名每次变 -> 下面的"连续 6 次/10 次"活锁保护永远不触发 ->
+    #    该图实测 10 分钟 站错平台 500+ 次 / 换路 260+ 次, 角色原地打转)
+    _r = str(reason)
+    _m = re.search(r"站错平台\s*p(\d+)\s*≠\s*p(\d+)", _r)
+    if _m:
+        _a, _b = sorted((int(_m.group(1)), int(_m.group(2))))
+        _r = f"站错平台 p{_a}≠p{_b}" + _r[_m.end():]
+    _sig = "".join(ch if not ch.isdigit() else "#" for ch in _r)[:60]
+    _tn = now if isinstance(now, (int, float)) else time.monotonic()
+    if _sig == getattr(nav, "_rep_sig", None) and _tn - getattr(nav, "_rep_t", 0.0) <= 20.0:
+        nav._rep_n = int(getattr(nav, "_rep_n", 0)) + 1
+    else:
+        nav._rep_sig, nav._rep_n, nav._rep_t = _sig, 1, _tn
+    if nav._rep_n >= 6 and not count:
+        print(f"[nav] 同一失败原因连续 {nav._rep_n} 次 -> 升级为硬失败 (换路/惩罚)")
+        count, _misplaced = True, False
+    if nav._rep_n >= 10:
+        _gi = int(getattr(nav, "goal_i", -1) or -1)
+        _goals = getattr(nav, "_goals", None) or []
+        if 0 <= _gi < len(_goals):
+            nav._bad_until[_gi] = _tn + _BAD_GOAL_RETRY_S
+            nav._bad_goals.add(_gi)
+            print(f"[nav] 目标#{_gi} 反复失败({nav._rep_n} 次) -> 拉黑 "
+                  f"{_BAD_GOAL_RETRY_S:.0f}s 换点")
+        nav.degraded_until = max(float(getattr(nav, "degraded_until", 0.0) or 0.0),
+                                  _tn + 30.0)
+        nav._rep_sig, nav._rep_n = None, 0
+    if key is not None and count and (hard or not _misplaced):
+        nav._edge_fails[key] = nav._edge_fails.get(key, 0) + 1
+        n = nav._edge_fails[key]
+        if n >= nav.max_edge_fails:
+            nav.penalties[key] = n * nav.penalty_cost
+            print(f"[nav] 边{key} 失败{n}次 -> 惩罚+{nav.penalties[key]:.0f} "
+                  f"换路 (麦嘟嘟边失败计数)")
+        else:
+            print(f"[nav] 边{key} 失败{n}/{nav.max_edge_fails} 次 -> 重寻路重试")
+        # 2026-10-25 修"经常卡在跳爬、在梯下发呆": 梯子连续失败 = 画偏了/这个角色
+        # 抓不上。只加 +1200 的话寻路还可能绕回来再试 (每次 10~20s 站在梯下)。
+        # 达到上限就把它压到极高成本, 本次会话优先绕开 (惩罚每 60s 减半, 会自愈)。
+        if n == nav.max_edge_fails and key[0] == "ladder":
+            # key[1] 是 Ladder.id, 不是列表下标 (删过梯子后 id 会稀疏)
+            _lx = next((l.x for l in nav.map.ladders
+                        if getattr(l, "id", None) == key[1]), None)
+            nav.penalties[key] = 1e6
+            nav._dead_ladders.add(key[1])
+            print(f"[nav] 梯子 x={_lx} 连续失败{n}次 -> 本次会话优先绕开 "
+                  f"(抓不上/画偏了, 到路线页用微调工具核对)")
+        if n >= nav.max_edge_fails + 1:
+            # 同一条边反复失败 (多半是画错了/这条跳根本过不去): 别再死循环,
+            # 降级为"简易巡逻"兜底 (至少还在打怪), 并提示去检查/重画这条连接
+            nav.degraded_until = now + 30.0
+            print(f"[nav] 边{key} 累计失败{n}次 -> 改用简易巡逻兜底 30s "
+                  f"(这条连接多半跳不过去/画错了, 请到路线页检查)")
+    nav._replan(now, dot, plat, reason)
+    return None
+
+
+def stuck(nav, now, dot, plat, x, tx, aligning) -> bool:
+    """卡死判定: 一段时间内没能更接近目标 -> 重按方向 / 解卡跳 / 步失败。
+
+    抖动免疫: 原版按 |x-_bx|>=4 刷新窗口, 但角色顶着台阶/墙原地抖 ±2px
+    达不到 4px -> 窗口永不刷新也就永不判卡(实机"一直撞墙不跳")。改看
+    "离目标的距离有没有实质变小"(best_d 记窗口内最近距离): 抖动来回不算
+    进展, 只有真在靠近(>=3px)或大跳(>=14px, 传送/落地)才重开窗口。
+    """
+    # 2026-10-25: 战斗正停步打怪/占着移动权时不算卡死 —— 否则每 0.7s 就刷一条
+    # "卡死 -> 重按方向"(实机日志满屏), 还会把好步判成失败 (麦嘟嘟走位时不会被
+    # 战斗抢方向, 我们边走边打必然走走停停)。
+    if now < getattr(nav, "combat_hold_until", 0.0):
+        nav._best_d = abs(x - tx)
+        nav._bx = x
+        nav._bn, nav._unstuck, nav._repressed = 0, False, False
+        nav._t_stuck = now
+        return False
+    d = abs(x - tx)
+    # 进展阈值 2px (不是 3px): 边打边走时角色前进本来就慢, 3px 会误判"没进展"
+    if (nav._best_d is None or d <= nav._best_d - 2
+            or (nav._bx is not None and abs(x - nav._bx) >= 14)):
+        nav._best_d = d
+        nav._bx = x
+        nav._bn, nav._unstuck, nav._repressed = 0, False, False
+        nav._t_stuck = now
+    else:
+        nav._best_d = min(nav._best_d, d)
+        nav._bn += 1
+        if not nav._t_stuck:
+            nav._t_stuck = now
+    el = now - nav._t_stuck
+    # 攻击动作把角色定住的那段时间不算卡死 (边走边打本来就会走走停停)
+    _atk = (nav._last_atk_t > 0.0
+            and now - nav._last_atk_t < nav.atk_settle_s)
+    # 阶梯1: 先重按方向 (按键可能丢失), 再谈跳 (麦嘟嘟 WALK_STUCK_REPRESS)
+    if (el >= _STUCK_REPRESS_S and not nav._repressed and not aligning
+            and nav._bn >= 2):
+        nav._repressed = True
+        dirn = "right" if tx > x else "left"
+        print(f"[nav] 卡死: x={x:.0f} 目标{tx} {el:.1f}s没动 -> 重按方向{dirn}")
+        try:
+            nav._walk_repress(dirn, force=True)   # 解卡重按: 必须能盖过战斗保护窗
+        except Exception:
+            pass
+        nav._t_next = now + 0.05
+        return True
+    if _atk:
+        return False        # 刚攻击过: 再等等, 别解卡跳/别判失败
+    if el >= _STUCK_FAIL_S and nav._bn >= _STUCK_FAIL:
+        nav._fail_step(now, dot, plat,
+                        f"卡死 x={x:.0f}→{tx} {el:.1f}s 位移<{_STUCK_PX}px"
+                        + ("" if not nav._unstuck else " (解卡跳无效)"))
+        return True
+    if (el >= _STUCK_UNSTUCK_S and nav._bn >= _STUCK_BURSTS
+            and not nav._unstuck and not aligning and nav.stuck_jump):
+        nav._unstuck = True
+        nav.stats["unstuck"] += 1
+        # 朝目标方向跳 (原地跳不位移 -> 上台阶无效)
+        dirn = "right" if tx > x else "left"
+        print(f"[nav] 卡死: x={x:.0f} 目标{tx} {el:.1f}s没动 -> 解卡跳{dirn}")
+        nav.prim.jump_move(dirn, nav.air_ms)
+        nav._t_next = now + 0.4
+        return True
+    return False
