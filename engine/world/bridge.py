@@ -37,8 +37,34 @@ def build_pid_map(graph, route_map) -> dict:
     return out
 
 
-def bridge_path(path, g2r: dict) -> list:
-    """官方路径 -> 旧执行器 steps（无法映射的边丢掉）"""
+def _route_links(route_map) -> dict:
+    """{(from_p, to_p): [link, ...]} —— 手绘连接（实机验证过，优先用）"""
+    out = {}
+    for lk in getattr(route_map, "links", []) or []:
+        try:
+            out.setdefault((int(lk.from_p), int(lk.to_p)), []).append(lk)
+        except Exception:                              # noqa: BLE001
+            continue
+    return out
+
+
+def _route_drops(route_map) -> dict:
+    out = {}
+    for lk in getattr(route_map, "drops", []) or []:
+        try:
+            out.setdefault((int(lk.from_p), int(lk.to_p)), []).append(lk)
+        except Exception:                              # noqa: BLE001
+            continue
+    return out
+
+
+def bridge_path(path, g2r: dict, route_map=None) -> list:
+    """官方路径 -> 旧执行器 steps
+
+    优先级：手绘 link/drop（验证过） > 同高/小高差走 link > 其余按图边 jump/ladder
+    """
+    links = _route_links(route_map) if route_map is not None else {}
+    drops = _route_drops(route_map) if route_map is not None else {}
     steps = []
     _seq = [0]
 
@@ -66,6 +92,12 @@ def bridge_path(path, g2r: dict) -> list:
                 continue
             if rt == rf:
                 steps.append({"op": "walk", "platform": rf, "to_x": tx})
+            elif (rf, rt) in drops:
+                lk = drops[(rf, rt)][0]
+                steps[-1] = {"op": "walk", "platform": rf, "to_x": float(lk.from_x)}
+                steps.append({"op": "drop", "platform": rf, "from_x": float(lk.from_x),
+                              "to": rt, "to_x": float(lk.to_x),
+                              "edge": _eid("drop")})
             else:
                 steps.append({"op": "drop", "platform": rf, "from_x": tx,
                               "to": rt, "to_x": tx, "edge": _eid("drop")})
@@ -77,7 +109,13 @@ def bridge_path(path, g2r: dict) -> list:
                 continue
             if rt == rf:                       # 图把同一路线平台切段 -> 平台内挪动即可
                 steps.append({"op": "walk", "platform": rf, "to_x": land})
-            elif abs(float(e.get("canvas_dy") or 0.0)) <= 2.0:
+            elif (rf, rt) in links:            # ★ 手绘平接优先（实机验证过的边）
+                lk = links[(rf, rt)][0]
+                steps[-1] = {"op": "walk", "platform": rf, "to_x": float(lk.from_x)}
+                steps.append({"op": "link", "platform": rf, "from_x": float(lk.from_x),
+                              "to": rt, "to_x": float(lk.to_x),
+                              "edge": _eid("link")})
+            elif abs(float(e.get("canvas_dy") or 0.0)) <= 4.0:
                 # 高度几乎一样 -> 其实是"平接"，用 link（旧执行器宽容得多）
                 steps.append({"op": "link", "platform": rf, "from_x": take,
                               "to": rt, "to_x": land, "edge": _eid("link")})
@@ -98,11 +136,42 @@ def bridge_path(path, g2r: dict) -> list:
                 continue
             steps.append({"op": "drop", "platform": rf, "from_x": tx,
                           "to": rt, "to_x": tx, "edge": _eid("drop")})
-    # 去掉连续重复的 walk（同平台同 x）
+    # ★ 后处理：连续 walk 跨平台时补 link（否则执行器判"站错平台"反复换路）
+    fixed = []
+    for st in steps:
+        if (st["op"] == "walk" and fixed
+                and fixed[-1].get("platform") != st.get("platform")
+                and fixed[-1].get("op") in ("walk", "link")):
+            prev = fixed[-1]
+            cur_p = int(prev.get("platform"))
+            tgt_p = int(st.get("platform"))
+            frm = float(prev.get("to_x") or 0.0)
+            lk_list = links.get((cur_p, tgt_p)) if route_map is not None else None
+            if lk_list:
+                lk = lk_list[0]
+                fixed.append({"op": "link", "platform": cur_p,
+                              "from_x": float(lk.from_x), "to": tgt_p,
+                              "to_x": float(lk.to_x), "edge": _eid("link")})
+            else:
+                fixed.append({"op": "link", "platform": cur_p, "from_x": frm,
+                              "to": tgt_p, "to_x": float(st.get("to_x") or frm),
+                              "edge": _eid("link")})
+        fixed.append(st)
+    steps = fixed
+
+    # 去掉连续重复的 link（同平台同 x）与 walk
     dedup = []
     for s in steps:
-        if (dedup and s["op"] == "walk" and dedup[-1].get("op") == "walk"
+        # link 之后紧跟同平台同落点的 walk -> 冗余，丢掉
+        if (s["op"] == "walk" and dedup and dedup[-1].get("op") == "link"
+                and dedup[-1].get("to") == s.get("platform")
+                and abs(float(dedup[-1].get("to_x", 0))
+                        - float(s.get("to_x", 0))) < 0.5):
+            continue
+        if (dedup and s["op"] == dedup[-1].get("op")
+                and s["op"] in ("walk", "link")
                 and dedup[-1].get("platform") == s.get("platform")
+                and dedup[-1].get("to") == s.get("to")
                 and abs(float(dedup[-1].get("to_x", 0)) - float(s.get("to_x", 0))) < 0.5):
             continue
         dedup.append(s)
@@ -132,7 +201,7 @@ class GraphRoutePlanner:
         if not path:
             self.stats["fallback"] += 1
             return self.fallback(sp, sx, gp, gx, penalties) if self.fallback else None
-        steps = bridge_path(path, self.g2r)
+        steps = bridge_path(path, self.g2r, self.route_map)
         if not steps:
             self.stats["fallback"] += 1
             return self.fallback(sp, sx, gp, gx, penalties) if self.fallback else None

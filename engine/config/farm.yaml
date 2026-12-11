@@ -415,6 +415,10 @@ nav:
   mode: graph
   search_range: 10
   rescue_range: 40
+  official: false         # 官方执行器实机表现不合格(乱跳/卡绳/传送门换图) -> 先关，回到旧导航
+  patrol_source: graph    # G8-1: 巡逻顺序用官方图闭环(执行仍走旧导航)
+  path_source: graph      # G8-2: 规划用官方图 A*（执行仍走旧技能；失败回落旧规划）
+
 input:
   backend: kmbox
   note: 双机+KMBox 用 kmbox; 游戏在本机可改 auto(优先 Interception, <1ms)
@@ -600,8 +604,3 @@ world:
   attr: true              # W6: 平台归属用官方台沿判定（经验容差兜底）
   attr_tol: 6.0           # 台沿<->平台 y 差 <= 该值才归属
   attr_strict: false      # true=只用官方(未归属台沿直接判 None)
-
-nav:
-  official: false         # 官方执行器实机表现不合格(乱跳/卡绳/传送门换图) -> 先关，回到旧导航
-  patrol_source: graph    # G8-1: 巡逻顺序用官方图闭环(执行仍走旧导航)
-  path_source: graph      # G8-2: 规划用官方图 A*（执行仍走旧技能；失败回落旧规划）
