@@ -284,6 +284,13 @@ def update_dot_locked(host, frame, hit):
         _air2 = bool(_nav2 is not None and (getattr(_nav2, "mid_air", False)
                                             or getattr(_nav2, "airborne", False)))
         host._dot_plat = (getattr(host, "_dot_plat", None) or plat) if _air2 else plat
+    # ★ W1: 官方几何世界坐标（可选钩子；无该属性/未启用则完全跳过 -> 行为等价）
+    try:
+        _wu = getattr(host, "_world_update", None)
+        if callable(_wu) and host._dot_rx is not None:
+            _wu(host._dot_rx, host._dot_ry)
+    except Exception:                                  # noqa: BLE001
+        pass
     return host._dot_route, host._dot_plat
 
 

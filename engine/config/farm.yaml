@@ -173,10 +173,10 @@ features:
   pickup: true
   travel: false
   stand_farm: false
-  pet: false
+  pet: true
   buff: false
 pet:
-  enabled: false
+  enabled: true
   key: '0'
   hold_ms: 120
   interval_s: 500.0
@@ -312,7 +312,7 @@ route_point:
   tol_px: 16
 route:
   enabled: true
-  file: 勇士部落东部入口
+  file: 遗迹发掘地3
   snap_dist: 10
   portal_key: up
   teleport_key: teleport
@@ -582,3 +582,11 @@ lie:
   stuck_span_px: 10
   end_grace_hard_ms: 9000
   min_conf_track: 0.1
+
+# ---- 官方几何 / 世界坐标（离线解包产物；enabled=false 时完全不参与）----
+world:
+  enabled: true           # W1 只写状态/日志(零接线)，实测确认后用状态替换经验容差
+  data_dir: D:/mxd-map-full
+  map_id: "101040000"     # 勇士部落东入口（官方名；路线里叫"勇士部落东部入口"）
+  foot_offset: 45.0       # 台沿表面 -> 角色身体中心的竖直偏移（文档第 6.1 节）
+  log_s: 5.0              # 日志节流

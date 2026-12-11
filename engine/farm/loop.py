@@ -89,6 +89,18 @@ class FarmLoop:
         self.min_fps = float(s.get("min_fps", 10))
         self.stale_s = float(s.get("stale_s", 0.6))
         self.max_ack_fail = int(s.get("max_ack_fail", 5))
+        # ---- 官方几何世界坐标（Step W1，零接线：只写状态/日志，不参与判定）----
+        _wcfg = cfg.get("world") or {}
+        self._world_on = bool(_wcfg.get("enabled", False))
+        self._world_dir = str(_wcfg.get("data_dir") or "D:/mxd-map-full")
+        self._world_map_id = str(_wcfg.get("map_id") or "")
+        self._world_foot_off = float(_wcfg.get("foot_offset", 45.0) or 0.0)
+        self._world_log_s = float(_wcfg.get("log_s", 5.0) or 0.0)
+        self._world_omap = None
+        self._world_loc = None
+        self._world_view = None
+        self._world_log_t = 0.0
+        self._world_n = 0
         # 保命阈值: 0 = 关闭该级
         try:
             self.hp_low = float(s.get("low_hp", 0.32) or 0.0)
@@ -689,6 +701,84 @@ class FarmLoop:
     def _pick_dot(self, hit):
         from farm.dot_track import pick_dot as _impl
         return _impl(self, hit)
+
+
+    # ------------------------------------------------------------ 官方几何/世界坐标(W1)
+    def _world_init(self) -> bool:
+        """懒加载官方地图 + 视口定位（用官方 canvas 做模板匹配，1:1 定位）。"""
+        if getattr(self, "_world_loc", None) is not None:
+            return True
+        if not getattr(self, "_world_on", False) or not self._world_map_id:
+            return False
+        try:
+            from world.mapdata import load_map
+            omap = load_map(self._world_dir, self._world_map_id)
+            if omap is None or not omap.calibratable:
+                print(f"[world] 官方数据缺失/不可换算: {self._world_map_id} @ {self._world_dir}")
+                self._world_on = False
+                return False
+            self._world_omap = omap
+            # 视口定位（用当前帧 + 官方底图）
+            from world.minimap import locate_view_by_canvas
+            fr = getattr(self, "_frame", None)
+            view = locate_view_by_canvas(fr, omap.canvas) if fr is not None else {}
+            self._world_view = view
+            base = getattr(self, "route_base", None)
+            rs = ((base.shape[1], base.shape[0]) if base is not None
+                  else (248.0, 100.0))
+            scale = (omap.canvas_w / float(rs[0]), omap.canvas_h / float(rs[1]))
+            from world.locator import WorldLocator
+            self._world_loc = WorldLocator(omap, foot_offset=self._world_foot_off,
+                                           canvas_scale=scale)
+            _box = (view or {}).get("box")
+            print(f"[world] 官方几何已接入 map={self._world_map_id} "
+                  f"canvas={omap.canvas_w}x{omap.canvas_h} "
+                  f"world={omap.world_w:.0f}x{omap.world_h:.0f} "
+                  f"center=({omap.center_x:.0f},{omap.center_y:.0f}) "
+                  f"台沿{len(omap.footholds)}/绳梯{len(omap.ladders)}/门{len(omap.portals)} "
+                  f"| 视口定位 box={_box} scale={(view or {}).get('scale')} "
+                  f"score={(view or {}).get('score', -1):.3f} "
+                  f"matched={(view or {}).get('matched')}")
+            return True
+        except Exception as e:                        # noqa: BLE001
+            print(f"[world] 初始化失败（已降级为无官方数据）: {type(e).__name__}: {e}")
+            self._world_on = False
+            return False
+
+    def _world_update(self, rx, ry) -> None:
+        """路线坐标 -> 世界坐标（只写状态/日志，不参与判定）。"""
+        if not getattr(self, "_world_on", False):
+            return
+        if not self._world_init():
+            return
+        loc = self._world_loc
+        if loc is None:
+            return
+        r = loc.update(rx, ry)
+        if not r:
+            return
+        st = self.st
+        st["wx"], st["wy"] = r["world"]
+        st["wsnap"] = r["snapped"]
+        st["wfh"] = r["foothold"]
+        self._world_n += 1
+        now = None
+        try:
+            import time as _t
+            now = _t.monotonic()
+        except Exception:                             # noqa: BLE001
+            pass
+        if now is not None and (now - self._world_log_t) >= max(1.0, self._world_log_s):
+            self._world_log_t = now
+            cx, cy = r["canvas"]
+            wx, wy = r["world"]
+            sx, sy = r["snapped"]
+            fh = r["foothold"]
+            _fhs = ("-" if fh is None
+                    else f"{fh.get('prev')}->{fh.get('next')}")
+            print(f"[world] canvas=({cx:.0f},{cy:.0f}) world=({wx:.0f},{wy:.0f}) "
+                  f"snap=({sx:.0f},{sy:.0f}) dy={0 if r['dy_snap'] is None else round(r['dy_snap'])} "
+                  f"fh={_fhs} n={self._world_n}")
 
     def _dot_plat_of(self, rx, ry):
         """黄点 -> 平台归属（Step 7: 几何规则已搬到 farm/dot_track.assign_platform）。
