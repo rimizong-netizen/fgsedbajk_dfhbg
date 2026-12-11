@@ -129,6 +129,58 @@ class OfficialMap:
         return wx, y - foot_offset, f
 
 
+    # ------------------------------------------------------------------ 归属
+    def build_attribution(self, route_map, tol_px: float = 6.0) -> int:
+        """把官方台沿归属到路线平台：给每条 foothold 打 `_pid`（平台 id）。
+
+        规则（整段重叠，纯几何，一次构建）：
+          · 把每条 foothold 的两端换算到 canvas 坐标；
+          · 若它的 x 区间与某平台 x 区间有重叠，且两者 y 差 <= tol_px -> 候选；
+          · 一条台沿只归属给 y 差最小的平台。
+        返回成功归属的台沿条数。
+        """
+        if route_map is None or not self.calibratable:
+            return 0
+        plats = list(getattr(route_map, "platforms", []) or [])
+        if not plats:
+            return 0
+        # 平台 -> canvas 区间
+        pinfo = []
+        for p in plats:
+            try:
+                pinfo.append((float(p.x0), float(p.x1), float(p.y),
+                              int(getattr(p, "id", -1))))
+            except Exception:                          # noqa: BLE001
+                continue
+        n = 0
+        for f in self.footholds:
+            try:
+                c1 = self.world_to_canvas(float(f["x1"]), float(f["y1"]))
+                c2 = self.world_to_canvas(float(f["x2"]), float(f["y2"]))
+            except Exception:                          # noqa: BLE001
+                continue
+            if c1 is None or c2 is None:
+                continue
+            fx0, fx1 = (c1[0], c2[0]) if c1[0] <= c2[0] else (c2[0], c1[0])
+            fy = (c1[1] + c2[1]) / 2.0
+            best = None
+            for px0, px1, py, pid in pinfo:
+                if fx1 < px0 - 1.0 or fx0 > px1 + 1.0:
+                    continue                        # x 不重叠
+                d = abs(fy - py)
+                if d > tol_px:
+                    continue
+                if best is None or d < best[0]:
+                    best = (d, pid)
+            if best is None:
+                f.pop("_pid", None)
+                f.pop("_pd", None)
+            else:
+                f["_pid"] = best[1]
+                f["_pd"] = round(best[0], 2)
+                n += 1
+        return n
+
 def resolve_data_dir(data_dir: str) -> str:
     """相对路径按 engine 根解析（也允许 D:/... 这样的绝对路径）。"""
     d = str(data_dir or "")

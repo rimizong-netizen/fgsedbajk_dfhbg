@@ -115,6 +115,14 @@ class FarmLoop:
         self._fx_prev = None
         self._fx_hold_n = 0
         self._fx_rea_n = 0
+        # W6: 平台归属改用官方台沿
+        self._world_attr = bool(_wcfg.get("attr", True))
+        self._world_attr_tol = float(_wcfg.get("attr_tol", 6.0) or 6.0)
+        self._world_attr_strict = bool(_wcfg.get("attr_strict", False))
+        self._world_attr_n = None
+        self._world_attr_hit = 0
+        self._world_attr_miss = 0
+
         self._world_pad = None      # 裁剪相对 minimap_rect 的 pad（px）
         self._world_scale = None    # 裁剪内容 -> 官方 canvas 的缩放
         # 保命阈值: 0 = 关闭该级
@@ -756,6 +764,8 @@ class FarmLoop:
                   f"score={(view or {}).get('score', -1):.3f} "
                   f"matched={(view or {}).get('matched')}")
             self._world_calibrate_platforms()
+            if self._world_attr:
+                self._world_attr_build()
             return True
         except Exception as e:                        # noqa: BLE001
             print(f"[world] 初始化失败（已降级为无官方数据）: {type(e).__name__}: {e}")
@@ -927,11 +937,72 @@ class FarmLoop:
                   f"snap=({sx:.0f},{sy:.0f}) dy={0 if r['dy_snap'] is None else round(r['dy_snap'])} "
                   f"fh={_fhs} n={self._world_n}")
 
+    def _world_attr_build(self) -> None:
+        """W6: 构建"官方台沿 -> 路线平台"归属表（一次）。"""
+        if getattr(self, "_world_attr_n", None) is not None:
+            return
+        try:
+            n = self._world_omap.build_attribution(self.route_map,
+                                                   tol_px=self._world_attr_tol)
+            self._world_attr_n = int(n)
+            print(f"[world] 台沿归属已构建: {n}/{len(self._world_omap.footholds)} 条台沿"
+                  f" -> 路线平台（tol={self._world_attr_tol:.1f}px, "
+                  f"strict={self._world_attr_strict}）")
+        except Exception as e:                              # noqa: BLE001
+            self._world_attr_n = 0
+            print(f"[world] 台沿归属构建失败（回退经验容差）: {type(e).__name__}: {e}")
+
+    def _world_plat_of(self, rx, ry):
+        """W6: 用官方台沿判定平台归属 -> 路线平台对象 | None。"""
+        if not (getattr(self, "_world_on", False) and getattr(self, "_world_attr", True)):
+            return None
+        if not self._world_init() or not self._world_geom():
+            return None
+        if not getattr(self, "_world_attr_n", 0):
+            return None
+        # N4: 空中/爬梯段不重判（沿用上次平台）
+        _nav = getattr(self, "nav", None)
+        if _nav is not None and (getattr(_nav, "mid_air", False)
+                                 or getattr(_nav, "airborne", False)):
+            return getattr(self, "_dot_plat", None)
+        try:
+            sx, sy = self._world_scale
+            omap = self._world_omap
+            w = omap.canvas_to_world(float(rx) * sx, float(ry) * sy)
+            if w is None:
+                return None
+            surf, fh = omap.nearest_surface(w[0], w[1])
+            if fh is None or surf is None:
+                self._world_attr_miss += 1
+                return None
+            pid = fh.get("_pid")
+            if pid is None:
+                self._world_attr_miss += 1
+                return None
+            p = self.route_map.platform(int(pid)) if self.route_map is not None else None
+            if p is None:
+                self._world_attr_miss += 1
+                return None
+            self._world_attr_hit += 1
+            return p
+        except Exception:                                   # noqa: BLE001
+            return None
+
     def _dot_plat_of(self, rx, ry):
         """黄点 -> 平台归属（Step 7: 几何规则已搬到 farm/dot_track.assign_platform）。
 
         这里只维护 `_dot_plat`/`_dot_tier` 状态并转交计算；阈值与顺序完全未改。
         """
+        # ★ W6: 先按官方台沿判定（经验容差只作兜底）
+        if (rx is not None and ry is not None
+                and getattr(self, "_world_on", False) and getattr(self, "_world_attr", True)):
+            _p = self._world_plat_of(rx, ry)
+            if _p is not None:
+                self._dot_tier = "world"
+                self._dot_plat = _p
+                return _p
+            if getattr(self, "_world_attr_strict", False):
+                return None
         from farm.dot_track import assign_platform
         _nav = getattr(self, "nav", None)
         plat, tier = assign_platform(

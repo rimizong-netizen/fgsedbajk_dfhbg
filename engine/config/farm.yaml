@@ -597,3 +597,6 @@ world:
   stabilize: true         # W5: 一维位置校验(同格保持/越界推边界/突变重锚)
   cell_px: 1.0            # 一个量化格 = 多少路线 px(1 canvas px ~ 16 世界 px)
   reanchor_px: 3.75       # 超过该位移视为传送/坠落 -> 重锚
+  attr: true              # W6: 平台归属用官方台沿判定（经验容差兜底）
+  attr_tol: 6.0           # 台沿<->平台 y 差 <= 该值才归属
+  attr_strict: false      # true=只用官方(未归属台沿直接判 None)
