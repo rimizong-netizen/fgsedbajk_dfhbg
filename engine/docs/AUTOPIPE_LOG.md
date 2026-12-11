@@ -184,3 +184,40 @@ p10 y=52 比脚下高 18px，但起跳到 y≈60 时 `|52-60| = 8 <= 14(对称�
 - 9c 自动补回 `_STUCK_BURSTS/_STUCK_FAIL/_STUCK_FAIL_S/_STUCK_PX/_STUCK_REPRESS_S/_STUCK_UNSTUCK_S` 与 `re`
 
 `nav/executor.py`：2174 → **1793** 行；`nav/plan.py`：0 → **460** 行（新增）。
+
+### Step 10a / 10b / 10c / 11a（V413 / V414 / V415 / V416）—— 全部 PASS
+
+| 版本 | 搬走内容 | 目标模块 | 10 分钟实测 |
+|---|---|---|---|
+| V413 (10a) | 方向键注入原语 7 个方法 | `nav/input.py` | atk **418**、停步打 86、异常 0 |
+| V414 (10b) | `exec_walk` / `exec_jump` | `nav/actions/walk.py`、`jump.py` | atk **361**、停步打 77、异常 0 |
+| V415 (10c) | `exec_drop` / `exec_ladder` / `climb_*` | `nav/actions/drop.py`、`climb.py` | atk **474**、停步打 95、异常 0 |
+| V416 (11a) | `do_attack` / `attack_target` / `combat_hold` / `aoe_due` / `attack_decide` | `combat/attacker.py` | atk **189**、停步打 34、hp 0.98~1.00、异常 0 |
+
+排错记录：
+- 10c：`_CLIMB_*`/`_LADDER_*`/`_STUCK_*` 共 23 个常量 + `os`/`time` 由扫描自动补 import（climb.py 已改成直接 `import os/time`）
+- 11a：三处**多行签名**被截断（`_combat_hold`、`_attack_target`）
+  - `_combat_hold` 原签名是 `(now, seconds, allow_stop: bool = True) -> None`（不是 `reason`）
+  - `_attack_target` 原签名是 `(now, frame, allow_reverse: bool, target=None) -> bool`
+  - 两个都按搬迁前版本恢复，并用 `inspect.signature` 核对
+- 行数：`nav/executor.py` 1748→**817**；`farm/loop.py` 3007→**2699**
+
+### Step 11b（V417 → 修 → V418）—— 待验证（采集无信号，INVALID）
+
+- 搬走 `nav_no_attack` / `nav_combat_suppressed` → `combat/gates.py`；`face_gate` → `combat/face.py`
+- **V417 首测 FAIL**：`[atk] 攻击线程异常 x3: NameError("name 'time' is not defined")`、atk 仅 48
+  - 根因：`combat/face.py` 缺 `import time`（我在 11b 重跑脚本里漏掉了未定义名扫描）
+  - 修：补 `import time` + 复检未定义名为 0 → **V418**
+- **V418 复测 INVALID**：预检亮度 3.2 通过（预检阈值太松），实测中采集转黑 → X9 INVALID
+  - 追加修：`pipe_run` 预检改为 **亮度 < 30 即判无信号**
+- 当前采集探测：`dshow 10 帧/11.1s 亮度 0.0 标准差 0.0` → 游戏机侧无信号，需人工恢复后重跑
+
+## 迁移总览（截至 V418）
+```
+farm/loop.py    2699 行（原 3228）
+nav/executor.py  817 行（原 2174）
+新模块：core/action.py · nav/intent.py · nav/plan.py · nav/input.py
+        nav/actions/{walk,jump,drop,climb}.py · nav/penalties.py
+        combat/{intent,attacker,gates,face,hold_policy}.py
+        farm/{dot_track,reconnect,login_flow}.py · farm/frame_diff.py
+```

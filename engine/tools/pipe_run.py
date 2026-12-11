@@ -16,6 +16,7 @@ from __future__ import annotations
 import argparse
 import datetime as _dt
 import os
+import re
 import subprocess
 import sys
 import time
@@ -50,7 +51,8 @@ def main() -> int:
     for l in pout.splitlines():
         if ("READ" in l) or ("结论" in l):
             print("      ", l.strip())
-    _black = ("亮度 0.0" in pout) or ("一帧都没读到" in pout)
+    _lum = re.search(r"亮度 ([\d.]+)", pout)
+    _black = ("一帧都没读到" in pout) or (_lum is not None and float(_lum.group(1)) < 30.0)
     if _black:
         print("[pipe] INVALID: 采集无画面(纯黑/读不到帧) -> 先修 HDMI/拔插采集卡, 本次不启动实测")
         return 2
