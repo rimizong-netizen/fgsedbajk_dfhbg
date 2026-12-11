@@ -211,6 +211,33 @@ def update_dot(host, frame, hit):
         return host._update_dot_locked(frame, hit)
 
 
+
+def stabilize_x(host, rx: float) -> float:
+    """W5: 一维位置校验（同格保持 / 越界推到边界 / 突变重锚）。未启用则原样返回。"""
+    if rx is None or not getattr(host, "_fx_on", False):
+        return rx
+    try:
+        prev = getattr(host, "_fx_prev", None)
+        cell = float(getattr(host, "_fx_cell", 1.0) or 1.0)
+        rea = float(getattr(host, "_fx_rea", 3.75) or 3.75)
+        if prev is None:
+            host._fx_prev = rx
+            return rx
+        dlt = float(rx) - float(prev)
+        if abs(dlt) <= cell * 0.5:
+            host._fx_hold_n = int(getattr(host, "_fx_hold_n", 0)) + 1
+            return prev                       # 同格: 不拉回格心
+        if abs(dlt) > rea:
+            host._fx_rea_n = int(getattr(host, "_fx_rea_n", 0)) + 1
+            host._fx_prev = rx                # 突变(传送/坠落): 重锚
+            return rx
+        newx = float(prev) + (cell * 0.5 if dlt > 0 else -cell * 0.5)
+        host._fx_prev = newx
+        return newx
+    except Exception:                         # noqa: BLE001
+        return rx
+
+
 def update_dot_locked(host, frame, hit):
     """黄点 -> 路线坐标/平台 (M6c 核心)。主循环与导航的走步紧循环共用。
 
@@ -277,6 +304,8 @@ def update_dot_locked(host, frame, hit):
         host._dot_asc = hit.get("asc", -1.0) if hit else -1.0
     if rr is not None and host._dot_asc >= 0.6:
         rx, ry, plat = rr
+        # ★ W5: 一维位置校验（同格保持 / 越界推边界 / 突变重锚），只动 x
+        rx = stabilize_x(host, rx)
         host._dot_rx, host._dot_ry = rx, ry
         # 原样位置: 离平台不清空 (nav 落地等待要用)
         host._dot_route = (rx, ry)

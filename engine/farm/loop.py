@@ -108,6 +108,13 @@ class FarmLoop:
         self._world_cal_max = float(_wcfg.get("calibrate_max_px", 12.0) or 12.0)
         self._world_cal_done = False
         self._world_cal_dy = 0.0
+        # W5: 一维位置校验（量化区间观测）
+        self._fx_on = bool(_wcfg.get("stabilize", True))
+        self._fx_cell = float(_wcfg.get("cell_px", 1.0) or 1.0)
+        self._fx_rea = float(_wcfg.get("reanchor_px", 3.75) or 3.75)
+        self._fx_prev = None
+        self._fx_hold_n = 0
+        self._fx_rea_n = 0
         self._world_pad = None      # 裁剪相对 minimap_rect 的 pad（px）
         self._world_scale = None    # 裁剪内容 -> 官方 canvas 的缩放
         # 保命阈值: 0 = 关闭该级
