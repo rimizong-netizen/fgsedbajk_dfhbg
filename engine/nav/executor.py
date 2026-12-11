@@ -771,61 +771,20 @@ class Navigator:
         self._begin_step(now)
 
     # ---------- 当前步 ----------
-    def _begin_step(self, now: float):
-        s = self.steps[self.si]
-        # 只有爬梯步先松方向 (段式微调对位); 其余步保持按住 ->
-        # 走路方向不变时不松开, 消除步与步之间的停顿
-        if s["op"] == "ladder":
-            self._release_walk()
-        self.state = {"walk": "WALK", "link": "WALK", "ladder": "LADDER",
-                      "jump": "JUMP", "drop": "DROP", "portal": "PORTAL",
-                      "teleport": "TELEPORT"}.get(s["op"], "WALK")
-        self.phase = TO_X
-        self._t_act = now
-        self._t_next = now                      # 新步立即开始
-        self._attempts = 0
-        self._climb_hits = 0          # 同一步内"挂梯被打断"次数 (>=2 绕开该梯)
-        self._bx, self._bn, self._unstuck = None, 0, False
-        self._best_d = None
-        self._t_stuck = 0.0
-        self._t_off = 0.0
-        # 软失败判定必须**以步为界**: 跨步累积会把一条好边误升级成真失败
-        self._soft_key, self._soft_n = None, 0
-        self._mis_t = 0.0
-        self._ladder_tries = 0
-        self._jx_best, self._jx_t = None, 0.0
-        self._air = False
-        # 下跳: ↓+跳 (麦嘟嘟 _execute_down_jump)。先下跳, 不落地再退回"走出边缘"
-        self._drop_jumped = False
-        self._drop_walk_fb = False
-        print(f"[nav] 步 {self.si + 1}/{len(self.steps)} {_step_text(s)}")
+    def _begin_step(self, now):
+        from nav.plan import begin_step as _impl
+        return _impl(self, now)
+
 
     def _next_step(self, now, dot, plat):
-        # 成功走完一步 -> 这条边是好的: 清掉它的失败计数与惩罚
-        # (以前只加不减 -> 时间久了梯子/跳跃边被罚死 = "久了不再攀爬")
-        if self.si < len(self.steps):
-            key = _step_edge(self.steps[self.si])
-            if key is not None:
-                self._edge_fails.pop(key, None)
-                self.penalties.pop(key, None)
-        self.si += 1
-        if self.si >= len(self.steps):
-            self._finish_goal(now)
-            return
-        # 每条边做完就重新规划 (对齐 Mdd: plan_path -> 只执行首条边 -> 重新观察):
-        # 计划永远从"人现在实际在哪"出发, 不会拿着过期清单继续走。
-        if self._replan_edge(now, dot, plat):
-            return                              # 已切到新计划并 _begin_step
-        self._begin_step(now)
+        from nav.plan import next_step as _impl
+        return _impl(self, now, dot, plat)
+
 
     def _finish_goal(self, now):
-        # 到站: 不再松方向键 (松了 = 停一下; 巡逻要连贯, 下一步的 walk_start 会接管)
-        st = self.goal
-        self.stats["arrive"] += 1
-        print(f"[nav] 到达目标#{self.goal_i} p{st.platform}@{st.x} — 下一站")
-        self.goal, self.steps, self.si, self.state = None, [], 0, "IDLE"
-        self.phase = None
-        self._t_next = now + 0.02               # 立刻选下一站 (不站桩)
+        from nav.plan import finish_goal as _impl
+        return _impl(self, now)
+
 
     def _step_arrived(self, s, x, y, plat) -> bool:
         """本步是否已到位 —— **与 _exec_walk 的到达判定同源** (活锁根治)。
@@ -1126,31 +1085,9 @@ class Navigator:
                 return True                # 预算用完: 交回主循环 (给战斗/喝药让路)
 
     def _on_step_plat(self, plat, s, x, y) -> bool:
-        """黄点归属是否可算作"在本步的平台上" (带**台阶交界容差**)。
+        from nav.plan import on_step_plat as _impl
+        return _impl(self, plat, s, x, y)
 
-        相邻台阶交界处黄点归属会 ±1px 抖动 (p4 159..164,y64 与 p5 165..184,y68 交界
-        x=164: 黄点 y 抖 3px 就从 p4 翻到 p5), 直接比 id 会判"站错平台" -> 软失败 ->
-        重规划又推回原路 -> 在两级台阶之间来回乱走 (实测"站错平台"332 次)。
-        容差: x 落在本步平台 x 范围(±1px) **且** 归属平台与本步平台同层 (|dy|<=9,
-        排除"上下叠放"的平台: 如 p9 y=26 与 p8 y=57 差 31px 仍严格分开)。
-        9px 是为了 7~8px 的真实台阶 (地铁图 p1/p2 只差 7px, 6px 容差下永远判"站错平台"
-        -> 同一位置无限重规划 -> 用户看到的"在一个平台来回走")。
-        """
-        pid = s.get("platform") if s else None
-        if plat is None or pid is None:
-            return True
-        if plat.id == pid:
-            return True
-        # 刚爬完梯子: 小地图平台归属会滞后, 先信 ladder 的 to 平台 (1.0s)
-        if (self._trust_plat_id is not None and pid == self._trust_plat_id
-                and time.monotonic() < self._trust_plat_until):
-            return True
-        p = self.map.platform(pid)
-        if p is None:
-            return False
-        if not (p.x0 - 1 <= x <= p.x1 + 1):
-            return False
-        return abs(float(y) - float(p.y)) <= 9
 
     def _stuck(self, now, dot, plat, x, tx, aligning) -> bool:
         """卡死判定: 一段时间内没能更接近目标 -> 重按方向 / 解卡跳 / 步失败。
