@@ -24,6 +24,7 @@ MERGE_DY_PX = 1.5 * 16.0    # 世界 px 等价：24
 MERGE_GAP_PX = 2.0 * 16.0   # 世界 px 等价：32
 LADDER_BOTTOM_TOL = 60.0
 LADDER_X_SLACK = 64.0     # 世界 px：允许梯子落在平台缝隙附近
+LADDER_REACH = 400.0      # 世界 px：绳端到平台面的最大竖直距离（端点是悬空的）
 LADDER_TOP_UP = 40.0
 LADDER_TOP_DOWN = 120.0
 
@@ -153,16 +154,31 @@ def build_graph(geom: dict, map_id: str) -> dict:
             continue
         if y1 > y2:
             y1, y2 = y2, y1
+        # 方向性最近绑定：绳索端点常见悬空，按"下方最近的底面 / 上方最近的顶面"绑
         bottom = top = None
-        for p in platforms:
-            if not (p["x_min"] - LADDER_X_SLACK <= x <= p["x_max"] + LADDER_X_SLACK):
+        for slack in (16.0, LADDER_X_SLACK):
+            cand = [p for p in platforms
+                    if p["x_min"] - slack <= x <= p["x_max"] + slack]
+            if not cand:
                 continue
-            sy = surface_y(p, x)
-            if bottom is None and abs(sy - y2) <= LADDER_BOTTOM_TOL:
-                bottom = p["id"]
-            # 顶端：平台表面允许在绳索上端上方 120px 到下方 40px 之间
-            if top is None and (-LADDER_TOP_DOWN) <= (sy - y1) <= LADDER_TOP_UP:
-                top = p["id"]
+            if bottom is None:
+                best = None
+                for p in cand:
+                    d = surface_y(p, x) - y2          # >0 表示平台在绳底下方
+                    if -10.0 <= d <= LADDER_REACH and (best is None or d < best[0]):
+                        best = (d, p["id"])
+                if best is not None:
+                    bottom = best[1]
+            if top is None:
+                best = None
+                for p in cand:
+                    d = y1 - surface_y(p, x)          # >0 表示平台在绳顶上方
+                    if -10.0 <= d <= LADDER_REACH and (best is None or d < best[0]):
+                        best = (d, p["id"])
+                if best is not None:
+                    top = best[1]
+            if bottom is not None and top is not None:
+                break
         ladders.append({"id": k, "x": round(x, 1), "y1": round(y1, 1), "y2": round(y2, 1),
                         "is_ladder": int(lr.get("l") or 0) != 0,
                         "bottom_platform_id": bottom, "top_platform_id": top})

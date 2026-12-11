@@ -1404,7 +1404,13 @@ class FarmLoop:
                     if _d is not None else
                     (" dot=-" if self._dot_hit is None else " dot?"))
         if self.nav is not None:
-            dsuf += f" nav={self.nav.state}/{self.nav.phase or '-'}"
+            _nstate = None
+            if getattr(self, "_onav_on", False):
+                _nstate = (self.st or {}).get("nav_state")
+            if _nstate:
+                dsuf += f" nav={_nstate}/-"
+            else:
+                dsuf += f" nav={self.nav.state}/{self.nav.phase or '-'}"
         _mob_n = len(self.combat.mobs_snapshot()[1])
         # [perf] CPU/内存/实际扫描频率 (卡顿排查: 用户只要看这一行)
         _cpu = ""
@@ -2122,6 +2128,39 @@ class FarmLoop:
         except Exception:                              # noqa: BLE001
             return True
 
+    def _onav_intent(self):
+        """G3-4: 官方执行器 -> NavIntent（用于 decide 仲裁；口径与旧 Navigator 对齐）。"""
+        from nav.intent import NavIntent
+        nav = getattr(self, "_onav", None)
+        if nav is None:
+            return NavIntent()
+        st = str(nav.state or "IDLE")
+        e = nav.current_edge
+        act = str((e or {}).get("action") or "")
+        in_trans = st == "ACT"
+        climb = in_trans and act.startswith("CLIMB")
+        air = in_trans and (act.startswith("JUMP") or act == "DOWN_JUMP"
+                            or act.endswith("_DROP"))
+        dirn = None
+        if st == "WALK" and getattr(nav, "hold_dirn", None):
+            dirn = nav.hold_dirn
+        return NavIntent(
+            state=("LADDER" if climb else ("JUMP" if air else
+                                          ("WALK" if st == "WALK" else "IDLE"))),
+            phase=st,
+            in_transition=bool(in_trans),
+            mid_air=bool(air),
+            airborne=bool(air and act.startswith("JUMP")),
+            on_ladder=bool(climb),
+            ground_edge=False,
+            edge_critical=False,
+            desired_move=dirn,
+            desired_climb=("up" if act.endswith("CLIMB_UP") else
+                           ("down" if act.endswith("CLIMB_DOWN") else None)),
+            last_dir=nav.hold_dirn,
+            attack_forbidden=bool(climb),
+        )
+
     def _nav_can_move(self, now: float = None):
         """路线优先: 战斗目标状态不冻结导航；跨平台动作仍由导航接管。
 
@@ -2136,7 +2175,7 @@ class FarmLoop:
         nav = getattr(self, "nav", None)
         if nav is None:
             return True
-        nav_i = nav.intent()
+        nav_i = self._onav_intent() if getattr(self, "_onav_on", False) else nav.intent()
         combat_i = CombatIntent(
             wants_hold=bool(now < float(getattr(self, "_stand_until", 0.0) or 0.0)),
             hold_reason="stand_and_attack",

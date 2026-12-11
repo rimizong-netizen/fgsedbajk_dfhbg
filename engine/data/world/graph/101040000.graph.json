@@ -1505,7 +1505,7 @@
    "y2": 1813.0,
    "is_ladder": false,
    "bottom_platform_id": 28,
-   "top_platform_id": null
+   "top_platform_id": 12
   },
   {
    "id": 2,
@@ -1513,7 +1513,7 @@
    "y1": 1597.0,
    "y2": 1913.0,
    "is_ladder": false,
-   "bottom_platform_id": null,
+   "bottom_platform_id": 3,
    "top_platform_id": 12
   },
   {
@@ -1522,8 +1522,8 @@
    "y1": 1759.0,
    "y2": 1916.0,
    "is_ladder": false,
-   "bottom_platform_id": null,
-   "top_platform_id": null
+   "bottom_platform_id": 2,
+   "top_platform_id": 12
   },
   {
    "id": 4,
@@ -1531,8 +1531,8 @@
    "y1": 1757.0,
    "y2": 1971.0,
    "is_ladder": false,
-   "bottom_platform_id": null,
-   "top_platform_id": null
+   "bottom_platform_id": 2,
+   "top_platform_id": 12
   },
   {
    "id": 5,
@@ -1541,7 +1541,7 @@
    "y2": 2108.0,
    "is_ladder": false,
    "bottom_platform_id": 2,
-   "top_platform_id": null
+   "top_platform_id": 12
   },
   {
    "id": 6,
@@ -1558,7 +1558,7 @@
    "y1": 1575.0,
    "y2": 1890.0,
    "is_ladder": false,
-   "bottom_platform_id": 27,
+   "bottom_platform_id": 2,
    "top_platform_id": 12
   },
   {
@@ -1567,7 +1567,7 @@
    "y1": 1656.0,
    "y2": 1840.0,
    "is_ladder": false,
-   "bottom_platform_id": null,
+   "bottom_platform_id": 2,
    "top_platform_id": 12
   },
   {
@@ -1576,7 +1576,7 @@
    "y1": 1652.0,
    "y2": 1928.0,
    "is_ladder": false,
-   "bottom_platform_id": null,
+   "bottom_platform_id": 2,
    "top_platform_id": 12
   },
   {
@@ -1585,8 +1585,8 @@
    "y1": 1719.0,
    "y2": 1906.0,
    "is_ladder": false,
-   "bottom_platform_id": null,
-   "top_platform_id": null
+   "bottom_platform_id": 2,
+   "top_platform_id": 12
   },
   {
    "id": 11,
@@ -1594,8 +1594,8 @@
    "y1": 1757.0,
    "y2": 2034.0,
    "is_ladder": false,
-   "bottom_platform_id": null,
-   "top_platform_id": null
+   "bottom_platform_id": 2,
+   "top_platform_id": 12
   },
   {
    "id": 12,
@@ -1603,8 +1603,8 @@
    "y1": 1752.0,
    "y2": 2027.0,
    "is_ladder": false,
-   "bottom_platform_id": null,
-   "top_platform_id": 30
+   "bottom_platform_id": 9,
+   "top_platform_id": 12
   },
   {
    "id": 13,
@@ -1621,7 +1621,7 @@
    "y1": 1517.0,
    "y2": 1832.0,
    "is_ladder": false,
-   "bottom_platform_id": null,
+   "bottom_platform_id": 5,
    "top_platform_id": 13
   },
   {
@@ -1631,7 +1631,7 @@
    "y2": 1695.0,
    "is_ladder": false,
    "bottom_platform_id": 31,
-   "top_platform_id": null
+   "top_platform_id": 13
   },
   {
    "id": 16,
@@ -1639,7 +1639,7 @@
    "y1": 1603.0,
    "y2": 1880.0,
    "is_ladder": false,
-   "bottom_platform_id": null,
+   "bottom_platform_id": 5,
    "top_platform_id": 13
   },
   {
@@ -1648,8 +1648,8 @@
    "y1": 1615.0,
    "y2": 1892.0,
    "is_ladder": false,
-   "bottom_platform_id": null,
-   "top_platform_id": null
+   "bottom_platform_id": 5,
+   "top_platform_id": 13
   },
   {
    "id": 18,
@@ -1657,7 +1657,7 @@
    "y1": 1577.0,
    "y2": 1853.0,
    "is_ladder": false,
-   "bottom_platform_id": null,
+   "bottom_platform_id": 5,
    "top_platform_id": 13
   },
   {
@@ -1666,7 +1666,7 @@
    "y1": 1581.0,
    "y2": 1856.0,
    "is_ladder": false,
-   "bottom_platform_id": null,
+   "bottom_platform_id": 5,
    "top_platform_id": 13
   },
   {
@@ -1675,7 +1675,7 @@
    "y1": 1575.0,
    "y2": 1761.0,
    "is_ladder": false,
-   "bottom_platform_id": null,
+   "bottom_platform_id": 5,
    "top_platform_id": 13
   },
   {
@@ -1684,8 +1684,8 @@
    "y1": 1624.0,
    "y2": 1839.0,
    "is_ladder": false,
-   "bottom_platform_id": null,
-   "top_platform_id": null
+   "bottom_platform_id": 10,
+   "top_platform_id": 13
   },
   {
    "id": 22,
@@ -1693,7 +1693,7 @@
    "y1": 1500.0,
    "y2": 1815.0,
    "is_ladder": false,
-   "bottom_platform_id": null,
+   "bottom_platform_id": 10,
    "top_platform_id": 13
   },
   {
@@ -1729,8 +1729,8 @@
    "y1": 1590.0,
    "y2": 1693.0,
    "is_ladder": false,
-   "bottom_platform_id": 26,
-   "top_platform_id": 22
+   "bottom_platform_id": 34,
+   "top_platform_id": 25
   },
   {
    "id": 27,
@@ -1748,7 +1748,7 @@
    "y2": 1862.0,
    "is_ladder": false,
    "bottom_platform_id": 7,
-   "top_platform_id": 16
+   "top_platform_id": 38
   }
  ],
  "portals": [

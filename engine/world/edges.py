@@ -30,13 +30,24 @@ def w2c(graph, wx, wy):
     return ((wx + cx) * CANVAS_W / ww, (wy + cy) * CANVAS_H / wh)
 
 
+
+def cx_range(graph, p):
+    """平台在 canvas 空间的 x_range。"""
+    c1 = w2c(graph, float(p["x_min"]), float(p["y"]))
+    c2 = w2c(graph, float(p["x_max"]), float(p["y"]))
+    return (min(c1[0], c2[0]), max(c1[0], c2[0]))
+
+
 GRAVITY = 2000.0
 VY0 = -555.0
-VX = 125.0
-AIRTIME_CAP = 0.5
+# vx 用**实测标定值**：62 条已跑通 jump_links 最大水平跨度 7.0 canvas px ≈ 112 世界 px，
+# 按空中 0.555s 反推 ≈ 202 世界 px/s（文档的 125 明显偏小，只是它那台客户端）。
+VX = 202.0
+AIRTIME_CAP = 0.60
 
-DOWN_MIN = 35.0
-DOWN_MAX = 320.0
+# 下跳：119 条已跑通 drop_links 实测高差 3~54 canvas px ≈ 48~864 世界 px
+DOWN_MIN = 48.0
+DOWN_MAX = 864.0
 DOWN_OVERLAP_MIN = 50.0
 DOWN_SHRINK = 10.0
 
@@ -128,7 +139,11 @@ def build_edges(graph: dict) -> dict:
                 continue
             if not (float(up["y"]) < float(p["y"]) < float(lo["y"])):
                 continue
-            if float(p["x_min"]) - 1 <= e["trigger_x"] <= float(p["x_max"]) + 1:
+            _p0, _p1 = cx_range(graph, p)
+            _tx_c = e.get("canvas_trigger_x")
+            _tx = float(_tx_c) if _tx_c is not None else \
+                w2c(graph, float(e["trigger_x"]), float(up["y"]))[0]
+            if _p0 - 1.0 <= _tx <= _p1 + 1.0:
                 blocked = True
                 break
         if not blocked:
@@ -146,7 +161,7 @@ def build_edges(graph: dict) -> dict:
                     and float(dst["x_max"]) + 260.0 >= float(src["x_min"])):
                 continue
             if (float(dst["y"]) - float(src["y"])) < -77.0:
-                continue                    # 跳跃最高只能上 77px
+                continue                    # 上跳上限 = vy0^2/(2g) ≈ 77 世界 px（≈4.8 canvas px）
             for direction in ("left", "right"):
                 # 起跳安全区（源平台两端各留 15px）
                 lo = float(src["x_min"]) + TAKEOFF_MARGIN
@@ -188,14 +203,28 @@ def build_edges(graph: dict) -> dict:
         bottom, top = ld.get("bottom_platform_id"), ld.get("top_platform_id")
         ln = float(ld["y2"]) - float(ld["y1"])
         if bottom and top and bottom != top:
+            _bp = next((p for p in graph["platforms"] if int(p["id"]) == int(bottom)), None)
+            _tp = next((p for p in graph["platforms"] if int(p["id"]) == int(top)), None)
+            _lx = w2c(graph, float(ld["x"]), float(ld.get("y1") or 0))[0]
+            _ok = False
+            if _bp is not None and _tp is not None:
+                b0, b1 = cx_range(graph, _bp)
+                t0, t1 = cx_range(graph, _tp)
+                _ok = ((b0 - 1.5 <= _lx <= b1 + 1.5) and (t0 - 1.5 <= _lx <= t1 + 1.5))
+            if not _ok:
+                continue
             climb_edges.append({
                 "from": bottom, "to": top, "action": "CLIMB_UP",
                 "trigger_x": ld["x"], "ladder_id": ld["id"],
+                "canvas_trigger_x": round(w2c(graph, float(ld["x"]),
+                                              float(graph["platforms"][0]["y"]))[0], 1),
                 "cost": round(COST["CLIMB_UP"](ln), 3),
             })
             climb_edges.append({
                 "from": top, "to": bottom, "action": "CLIMB_DOWN",
                 "trigger_x": ld["x"], "ladder_id": ld["id"],
+                "canvas_trigger_x": round(w2c(graph, float(ld["x"]),
+                                              float(graph["platforms"][0]["y"]))[0], 1),
                 "cost": round(COST["CLIMB_DOWN"](ln), 3),
             })
 

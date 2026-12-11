@@ -16,6 +16,9 @@ import heapq
 import math
 
 
+WALK_RATE = 1.0 / 7.8      # s / canvas px（125 世界 px/s / 16）
+
+
 class Router:
     def __init__(self, graph: dict, edges: dict, penalty_fn=None):
         self.graph = graph
@@ -50,37 +53,87 @@ class Router:
     def _add(m, d):
         return (m[0] + d[0], m[1] + d[1], m[2] + d[2])
 
-    def _h(self, pid: int, goal_pid: int) -> float:
-        """启发：平台中心水平距离 / 标准移速 1.0（cost 单位≈秒当量，水平 1px≈1/260 秒）"""
-        a, b = self.platform(pid), self.platform(goal_pid)
-        if a is None or b is None:
+    def _h(self, x: float, goal_pid: int) -> float:
+        """启发：当前 canvas x 到目标平台中心的水平距离 x 走路速率（可采纳）。"""
+        b = self.platform(goal_pid)
+        if b is None:
             return 0.0
-        ax = (float(a["x_min"]) + float(a["x_max"])) / 2.0
-        bx = (float(b["x_min"]) + float(b["x_max"])) / 2.0
-        return abs(ax - bx) / 260.0
+        bx = (float(b.get("cx_min", b["x_min"])) + float(b.get("cx_max", b["x_max"]))) / 2.0
+        return abs(bx - x) * WALK_RATE
+
+    def _entry_x(self, edge: dict) -> float:
+        """这条边的触发点 canvas x（要走到这里才出手）。"""
+        act = str(edge.get("action"))
+        if act == "DOWN_JUMP":
+            rr = edge.get("canvas_trigger_x_range")
+            if rr:
+                return (float(rr[0]) + float(rr[1])) / 2.0
+            return float(edge.get("canvas_trigger_x") or edge.get("trigger_x") or 0.0)
+        if act in ("JUMP_LEFT", "JUMP_RIGHT"):
+            v = edge.get("canvas_takeoff_x")
+            return float(v) if v is not None else float(edge.get("takeoff_x") or 0.0)
+        if act in ("CLIMB_UP", "CLIMB_DOWN"):
+            return float(edge.get("canvas_trigger_x") or 0.0)
+        return float(edge.get("canvas_trigger_x") or 0.0)
+
+    def _exit_x(self, edge: dict, entry_x: float) -> float:
+        """这条边结束后落点 canvas x。"""
+        act = str(edge.get("action"))
+        if act in ("JUMP_LEFT", "JUMP_RIGHT", "WALK_LEFT_DROP", "WALK_RIGHT_DROP"):
+            v = edge.get("canvas_landing_x")
+            if v is not None:
+                return float(v)
+        if act.startswith("CLIMB"):
+            v = edge.get("canvas_trigger_x")
+            if v is not None:
+                return float(v)
+        return entry_x
 
     # ---------------- 寻路 ----------------
-    def find_path(self, start_pid: int, goal_pid: int):
-        """-> [(edge, metric_after), ...] | None"""
+    def find_path(self, start_pid: int, goal_pid: int, start_x=None, goal_x=None):
+        """-> [(edge, metric_after), ...] | None
+
+        给出 start_x/goal_x 时，把平台上"走到触发点"的距离计入代价（贴近真实耗时）。
+        """
         start_pid, goal_pid = int(start_pid), int(goal_pid)
+        sp = self.platform(start_pid)
+        gplat = self.platform(goal_pid)
+        if sp is None or gplat is None:
+            return None
+        if start_x is None:
+            start_x = (float(sp.get("cx_min", sp["x_min"]))
+                       + float(sp.get("cx_max", sp["x_max"]))) / 2.0
+        if goal_x is None:
+            goal_x = (float(gplat.get("cx_min", gplat["x_min"]))
+                      + float(gplat.get("cx_max", gplat["x_max"]))) / 2.0
         if start_pid == goal_pid:
             return []
         o = (0.0, 0, 0)
-        heap = [(self._h(start_pid, goal_pid), o, start_pid, ())]
+        heap = [(abs(goal_x - start_x) * WALK_RATE, o, start_pid, (), float(start_x))]
         best = {start_pid: o}
         while heap:
-            _f, met, pid, path = heapq.heappop(heap)
+            _f, met, pid, path, cur_x = heapq.heappop(heap)
             if met != best.get(pid):
                 continue
             if pid == goal_pid:
-                return list(path)
+                tail = abs(goal_x - cur_x) * WALK_RATE
+                out = list(path)
+                if tail > 0.01:
+                    out.append(({"action": "WALK", "from": pid, "to": pid,
+                                 "cost": round(tail, 3)},
+                                (met[0] + tail, met[1], met[2])))
+                return out
             for e in self._adj.get(pid, []):
                 nxt = int(e["to"])
-                nm = self._add(met, self._metric(e))
+                entry = self._entry_x(e)
+                walk = abs(entry - cur_x) * WALK_RATE
+                m = self._metric(e)
+                nm = (met[0] + walk + m[0], met[1] + m[1], met[2] + m[2])
                 if nxt not in best or nm < best[nxt]:
                     best[nxt] = nm
-                    heapq.heappush(heap, (nm[0] + self._h(nxt, goal_pid),
-                                          nm, nxt, path + ((e, nm),)))
+                    heapq.heappush(heap, (nm[0] + abs(goal_x - entry) * WALK_RATE,
+                                          nm, nxt, path + ((e, nm),),
+                                          self._exit_x(e, entry)))
         return None
 
     # ---------------- 描述 ----------------
@@ -93,6 +146,9 @@ class Router:
         out = []
         for e, met in path:
             act = e.get("action")
+            if act == "WALK":
+                out.append(f"WALK p{e['from']} 平台内移动 {abs(float(e.get('cost') or 0)):.2f}c")
+                continue
             if act == "DOWN_JUMP":
                 rr = e.get("canvas_trigger_x_range")
                 if rr:
