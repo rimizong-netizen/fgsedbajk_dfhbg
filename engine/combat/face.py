@@ -3,6 +3,9 @@
 
 约定: host = FarmLoop 实例；判定阈值/顺序原样保留。
 """
+import time
+
+
 
 
 def face_gate(host, now: float, facing: str, dx: float, direction: str) -> bool:
