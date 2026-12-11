@@ -2528,9 +2528,10 @@ class FarmLoop:
         return _impl(self, now, frame)
 
 
-    def _combat_hold(self, now: float, seconds: float, reason: str = ""):
+    def _combat_hold(self, now: float, seconds: float,
+                     allow_stop: bool = True) -> None:
         from combat.attacker import combat_hold as _impl
-        return _impl(self, now, seconds, reason)
+        return _impl(self, now, seconds, allow_stop)
 
 
     def _aoe_due(self, now: float, n_in_range) -> bool:
