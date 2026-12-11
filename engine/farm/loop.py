@@ -952,6 +952,39 @@ class FarmLoop:
             self._world_attr_n = 0
             print(f"[world] 台沿归属构建失败（回退经验容差）: {type(e).__name__}: {e}")
 
+    def _world_attr_near(self, rx, ry, slack_px: float = 8.0):
+        """W6b: 在 x±slack 内找**已归属**的台沿，取 canvas y 最接近该点者 -> pid。"""
+        omap = self._world_omap
+        if omap is None:
+            return None
+        try:
+            sx, sy = self._world_scale
+            cx, cy = float(rx) * sx, float(ry) * sy
+            best = None
+            for f in omap.footholds:
+                pid = f.get("_pid")
+                if pid is None:
+                    continue
+                c1 = omap.world_to_canvas(float(f["x1"]), float(f["y1"]))
+                c2 = omap.world_to_canvas(float(f["x2"]), float(f["y2"]))
+                if c1 is None or c2 is None:
+                    continue
+                fx0, fx1 = (c1[0], c2[0]) if c1[0] <= c2[0] else (c2[0], c1[0])
+                if cx < fx0 - slack_px or cx > fx1 + slack_px:
+                    continue
+                fy = (c1[1] + c2[1]) / 2.0
+                d = abs(fy - cy)
+                if d > self._world_attr_tol * 2:
+                    continue
+                if best is None or d < best[0]:
+                    best = (d, pid)
+            if best is not None:
+                self._world_attr_near_n = int(getattr(self, "_world_attr_near_n", 0)) + 1
+                return int(best[1])
+            return None
+        except Exception:                                   # noqa: BLE001
+            return None
+
     def _world_plat_of(self, rx, ry):
         """W6: 用官方台沿判定平台归属 -> 路线平台对象 | None。"""
         if not (getattr(self, "_world_on", False) and getattr(self, "_world_attr", True)):
@@ -977,8 +1010,11 @@ class FarmLoop:
                 return None
             pid = fh.get("_pid")
             if pid is None:
-                self._world_attr_miss += 1
-                return None
+                # W6b: 就近借"已归属"台沿（同一几何来源，避免与经验容差交替）
+                pid = self._world_attr_near(rx, ry)
+                if pid is None:
+                    self._world_attr_miss += 1
+                    return None
             p = self.route_map.platform(int(pid)) if self.route_map is not None else None
             if p is None:
                 self._world_attr_miss += 1
