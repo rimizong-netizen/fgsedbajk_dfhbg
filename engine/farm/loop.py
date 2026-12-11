@@ -104,6 +104,10 @@ class FarmLoop:
         self._world_gate = bool(_wcfg.get("gate", True))
         self._world_gate_tol = float(_wcfg.get("gate_tol", 60.0) or 60.0)
         self._world_gate_logged = False
+        self._world_calibrate = bool(_wcfg.get("calibrate", True))
+        self._world_cal_max = float(_wcfg.get("calibrate_max_px", 12.0) or 12.0)
+        self._world_cal_done = False
+        self._world_cal_dy = 0.0
         self._world_pad = None      # 裁剪相对 minimap_rect 的 pad（px）
         self._world_scale = None    # 裁剪内容 -> 官方 canvas 的缩放
         # 保命阈值: 0 = 关闭该级
@@ -744,6 +748,7 @@ class FarmLoop:
                   f"| 视口定位 box={_box} scale={(view or {}).get('scale')} "
                   f"score={(view or {}).get('score', -1):.3f} "
                   f"matched={(view or {}).get('matched')}")
+            self._world_calibrate_platforms()
             return True
         except Exception as e:                        # noqa: BLE001
             print(f"[world] 初始化失败（已降级为无官方数据）: {type(e).__name__}: {e}")
@@ -814,6 +819,57 @@ class FarmLoop:
                   f"snap=({swx:.0f},{swy:.0f}) "
                   f"dy={0 if r['dy_snap'] is None else round(r['dy_snap'])} "
                   f"fh={_f} n={self._world_n} pad={self._world_pad}")
+
+    def _world_calibrate_platforms(self) -> None:
+        """W4: 用官方 foothold 校准 route 平台 y（一次性，只改内存里的 route_map）。"""
+        if (not getattr(self, "_world_calibrate", True)
+                or getattr(self, "_world_cal_done", False)):
+            return
+        try:
+            omap = self._world_omap
+            rm = self.route_map
+            if omap is None or rm is None or not omap.calibratable:
+                return
+            self._world_cal_done = True
+            offs = []
+            for p in list(getattr(rm, "platforms", []) or []):
+                try:
+                    px = (float(p.x0) + float(p.x1)) / 2.0
+                    py = float(p.y)
+                except Exception:                      # noqa: BLE001
+                    continue
+                w = omap.canvas_to_world(px, py)
+                if w is None:
+                    continue
+                surf, fh = omap.nearest_surface(w[0], w[1])
+                if surf is None or fh is None:
+                    continue
+                if abs(surf - w[1]) > 60.0:            # 明显不是这条平台 -> 跳过
+                    continue
+                back = omap.world_to_canvas(w[0], surf)
+                if back is None:
+                    continue
+                offs.append(float(back[1]) - py)       # 官方 - 我们
+            if not offs:
+                print("[world] 平台 y 校准: 无可配对台沿，跳过")
+                return
+            offs.sort()
+            med = offs[len(offs) // 2]
+            if abs(med) > float(self._world_cal_max):
+                print(f"[world] 平台 y 校准: 中位偏移 {med:+.1f}px 超过阈值 "
+                      f"{self._world_cal_max:.0f}px -> 不校准（请检查 minimap_rect/底图）")
+                return
+            for p in list(getattr(rm, "platforms", []) or []):
+                try:
+                    p.y = float(p.y) + med
+                except Exception:                      # noqa: BLE001
+                    pass
+            self._world_cal_dy = float(med)
+            _pairs = ", ".join(f"{v:+.1f}" for v in offs[:8])
+            print(f"[world] 平台 y 校准已应用: 全局 {med:+.2f}px (配对 {len(offs)} 条: {_pairs}"
+                  f"{'...' if len(offs) > 8 else ''})")
+        except Exception as e:                         # noqa: BLE001
+            print(f"[world] 平台 y 校准失败（跳过）: {type(e).__name__}: {e}")
 
     def _world_gate_ok(self) -> bool:
         """W3: 世界坐标是否落在官方台沿上（离线门禁的第二证据，不依赖 route 底图对齐）。"""

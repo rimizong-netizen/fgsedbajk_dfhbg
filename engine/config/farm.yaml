@@ -592,3 +592,5 @@ world:
   log_s: 5.0              # 日志节流
   gate: true              # W3: 黄点吸不到平台时, 用世界坐标在台沿上兜底放行
   gate_tol: 60.0          # 世界 y 与台沿表面的允许差(px)
+  calibrate: true         # W4: 启动时用官方 foothold 校准 route 平台 y(只改内存)
+  calibrate_max_px: 12.0  # 中位偏移超过它就放弃校准(说明底图/矩形不对)
