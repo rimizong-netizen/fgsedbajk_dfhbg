@@ -14,6 +14,22 @@
 """
 from __future__ import annotations
 
+# ---- 世界坐标 -> canvas（小地图像素）换算：边里同时保留两套坐标 ----
+CANVAS_W = 250.0
+CANVAS_H = 99.0
+
+
+def _mini(graph):
+    mm = graph.get("miniMap") or {}
+    return (float(mm.get("centerX") or 0.0), float(mm.get("centerY") or 0.0),
+            float(mm.get("width") or 1.0), float(mm.get("height") or 1.0))
+
+
+def w2c(graph, wx, wy):
+    cx, cy, ww, wh = _mini(graph)
+    return ((wx + cx) * CANVAS_W / ww, (wy + cy) * CANVAS_H / wh)
+
+
 GRAVITY = 2000.0
 VY0 = -555.0
 VX = 125.0
@@ -96,6 +112,9 @@ def build_edges(graph: dict) -> dict:
                 "trigger_x_range": (round(s_lo, 1), round(s_hi, 1)),
                 "trigger_x": round(tx, 1), "landing_x": round(tx, 1),
                 "dy": round(drop, 1), "cost": round(COST["DOWN_JUMP"](drop), 3),
+                "canvas_trigger_x_range": (round(w2c(graph, s_lo, up["y"])[0], 1),
+                                           round(w2c(graph, s_hi, up["y"])[0], 1)),
+                "canvas_trigger_x": round(w2c(graph, tx, up["y"])[0], 1),
             })
 
     # ---------- 下跳遮挡过滤（深层下跳被中间平台挡住则丢弃）----------
@@ -157,6 +176,10 @@ def build_edges(graph: dict) -> dict:
                         "dy": round(float(dst["y"]) - float(src["y"]), 1),
                         "air_time": round(best[3], 3),
                         "cost": round(COST["JUMP"](float(dst["y"]) - float(src["y"])), 3),
+                        "canvas_takeoff_x": round(w2c(graph, best[0], src["y"])[0], 1),
+                        "canvas_landing_x": round(w2c(graph, best[1], dst["y"])[0], 1),
+                        "canvas_dy": round(w2c(graph, 0, dst["y"])[1]
+                                           - w2c(graph, 0, src["y"])[1], 1),
                     })
 
     # ---------- CLIMB ----------
@@ -206,6 +229,8 @@ def build_edges(graph: dict) -> dict:
                     "action": "WALK_RIGHT_DROP" if direction == "right" else "WALK_LEFT_DROP",
                     "trigger_x": round(exit_x, 1), "landing_x": round(land, 1),
                     "dy": round(drop, 1), "cost": round(COST["WALK_DROP"](drop), 3),
+                    "canvas_trigger_x": round(w2c(graph, exit_x, src["y"])[0], 1),
+                    "canvas_landing_x": round(w2c(graph, land, dst["y"])[0], 1),
                 })
 
     return {

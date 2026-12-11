@@ -335,3 +335,27 @@ world:
 
 > 结论：G1/G2 产出的图与边**先当校验器用**（不接线、不改运行行为）；G3 再定是否用它自动生成
 > `routes/*.json` 并把执行器改成"窗口化起跳"。
+
+### G3-1（平台级 A* 路由器，V 未变/离线）
+
+- 新增 `world/navcore.py`：`Router(graph, edges, penalty_fn).find_path(start_pid, goal_pid)`
+  · 边来自 `edges.json`（下跳/跳跃/爬梯/自然下落）
+  · 字典序 metric `(cost, rope_count, hop_count)`（等价于文档 `cost*100, rope, hop`）
+  · 支持 `edge_penalty_fn` 做运行期绕开
+  · `prepare_canvas()` / `nearest_platform()` 把平台与位置统一到 canvas 像素
+- 新增 `world/navprobe.py`（CLI）：`python -m world.navprobe <map_id>` 打印起终点动作链
+- `world/edges.py`：每条边补 **canvas 坐标**字段（`canvas_takeoff_x/canvas_landing_x/canvas_dy/
+  canvas_trigger_x[_range]`），避免世界/小地图坐标混用
+
+**实测（本图）**：`p46(70,72) -> p56(90,39)` 规划出 33 段动作链（2 次爬梯 + 31 跳），
+`p56 -> p46` 走 `WALK_RIGHT_DROP`；`p6(25,66) -> p98(200,61)` 27 段跳跃。规划器本身可用。
+
+**G3 的阻塞点（必须先解决）**
+1. 物理参数与客户端不符：按文档 `vx=125 world px/s, air≤0.5s`，一次跳跃只横移 **≈62 世界 px
+   ≈ 3.9 canvas px**（`edges.json` 里 `canvas_takeoff_x 8.5 -> canvas_landing_x 12.4` 就是例证）。
+   而我们手绘图里那些"平接/跳"实际跨越 **10~16 canvas px（160~256 世界 px）**，两者差 4 倍。
+   → 必须先做一次**跳跃距离标定**（用实机日志里的起跳/落地 dot 位移，或一次 2 分钟定向测量），
+   再用标定值重生成跳跃边，否则自动生成的跳跃边全是"3.9px 小碎跳"。
+2. 平台粒度：自动图 154 平台（官方 foothold 级）。文档的"长平台内部短段跳跃"依赖这个粒度，
+   但我们的执行器是"走一步=到一个平台"，需要先做"宏观平台合并"（把 Δy≤2 canvas px、缝隙≤6 canvas px
+   的相邻段并成可走的平台），否则会变成"每 10px 跳一次"。
