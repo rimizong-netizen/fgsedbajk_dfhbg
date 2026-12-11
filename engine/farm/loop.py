@@ -2425,25 +2425,9 @@ class FarmLoop:
         self._mobs_clear_n = h.mobs_clear_n
         return ok
     def _nav_no_attack(self) -> bool:
-        """导航正处在"一攻击就会崩"的动作里 (爬梯/传送/瞬移)。
+        from combat.gates import nav_no_attack as _impl
+        return _impl(self)
 
-        实机: 爬梯途中锁到怪会按攻击键 -> 游戏里攻击=松手 -> 从绳上掉下来 ->
-        再跳抓 -> 再锁怪 -> 无限循环 (用户说的"在爬梯上也会锁怪攻击导致卡死")。
-        除了看 nav.state, 还看**物理事实**: 只要爬梯键还按着 (held_climb),
-        就绝不攻击 —— 防止状态标签短暂不同步时又去攻击。
-        """
-        if getattr(self.prim, "held_climb", None) is not None:
-            return True
-        if self.nav is None:
-            return False
-        st = str(getattr(self.nav, "state", "")).upper()
-        if st in ("PORTAL", "TELEPORT"):
-            return True
-        if st == "LADDER":
-            # 2026-10-27 有怪优先战斗: 只有**真的挂在梯子上**才禁打;
-            # 在地面上找跳爬位置 (TO_X/对位) 时照打, 否则一有怪就白挨打。
-            return bool(getattr(self.nav, "_climb_mounted", False))
-        return False
 
     def _nav_climbing(self) -> bool:
         """正在爬梯 (phase=CLIMB 或爬梯键按着) —— 此时不许任何"战斗压制导航"生效"""
@@ -2483,39 +2467,9 @@ class FarmLoop:
             print("[capture] 色彩空间自检: BGR 正常 (血条为红色)")
 
     def _nav_combat_suppressed(self, now, has_mobs: bool = False) -> bool:
-        """导航要求"这段时间别打" — 对齐麦嘟嘟 nav_combat_suppress_until。
+        from combat.gates import nav_combat_suppressed as _impl
+        return _impl(self, now, has_mobs)
 
-        两个来源:
-          1) 受击重试后的抑制窗 (nav.set_combat_suppress, 跳/爬各 0.9s);
-          2) 过渡动作点附近 (TRANSITION_ACTION_POINT_ATTACK_SUPPRESS_RANGE):
-             快走到起跳/爬梯/传送的出发点时停步挥空, 永远对不上位。
-        """
-        nav = self.nav
-        if nav is None:
-            return False
-        st = str(getattr(nav, "state", "")).upper()
-        _on_ladder = (getattr(self.prim, "held_climb", None) is not None
-                      or bool(getattr(nav, "_climb_mounted", False)))
-        _air = bool(getattr(nav, "mid_air", False)) or st in ("JUMP", "DROP")
-        _cs = getattr(nav, "combat_suppressed", None)
-        if callable(_cs):
-            try:
-                # 受击抑制窗只在"真在梯子上/空中"生效: 地面找位置时被打也照打
-                # (有怪优先战斗; 否则一直被打断什么也干不成)
-                if _cs(now) and (_on_ladder or _air):
-                    return True
-            except Exception:  # noqa: BLE001
-                pass
-        # 动作点附近不攻击 (防止停步挥空对不上位): 但**有怪时让位给战斗**
-        ax = getattr(nav, "action_point_x", None)
-        if (ax is not None and self.transition_suppress_px > 0
-                and self._dot is not None and not has_mobs):
-            try:
-                if abs(float(self._dot[0]) - float(ax)) <= self.transition_suppress_px:
-                    return True
-            except (TypeError, ValueError):
-                return False
-        return False
 
     # ------------------------------------------------------------ 出刀许可(Step 5)
     def _attack_decide(self, now: float, nav_block: bool = False, suppressed: bool = False):
@@ -2541,56 +2495,9 @@ class FarmLoop:
 
     def _face_gate(self, now: float, facing: str, dx: float,
                    direction: str) -> bool:
-        """打之前先转身判定；返回 True 表示"本帧不要开打"。
+        from combat.face import face_gate as _impl
+        return _impl(self, now, facing, dx, direction)
 
-        face_first_attack=false 时保持原行为（|dx|>dead_zone 才转，且转身后立刻打）。
-        =true 时：怪在身后一律先转身、转身键按长一点、这一帧不出手等朝向生效。
-        """
-        if direction is None or direction == facing:
-            if self.face_first and now < self._face_settle_until:
-                return True                  # 还在等上一帧的转身生效
-            return False
-        # face_first 也保留一个小死区(默认 10px): 贴脸怪 dx=±19 这种,
-        # 视觉扫描 9~12Hz 的错位会把方向判反 -> 来回翻面
-        dead = (float(getattr(self, "face_first_dead_zone", 10.0))
-                if self.face_first else self.combat.target_facing_dead_zone)
-        if abs(dx) <= dead:
-            return False
-        tap = self.face_turn_ms if self.face_first else self.combat.target_turn_tap_ms
-        # 防吞键: 0.6s 内重复要转同一方向 -> 上一次大概率被客户端吞了(攻击后摇/
-        # 落地/导航切瞬间), 这次按 1.6 倍时长补转, 并清掉"已转身"的乐观假设
-        _last_dir = getattr(self, "_face_try_dir", None)
-        _last_t = float(getattr(self, "_face_try_t", 0.0))
-        if (self.face_first and _last_dir == direction
-                and 0.0 <= now - _last_t <= 0.6):
-            tap = min(260.0, tap * 1.6)
-            if now - getattr(self, "_face_retry_log_t", 0.0) > 1.0:
-                self._face_retry_log_t = now
-                print(f"[atk] 转身疑似被吞 -> 加长重转 {direction} (tap={tap:.0f}ms)")
-        self._face_try_dir = direction
-        self._face_try_t = now
-        # ★ force=True: 战斗自己的转身必须能过方向锁 (否则被导航锁挡住 -> 反向空挥)
-        _tap_t0 = time.monotonic()
-        try:
-            _sent = self.prim.walk_tap(direction, tap, force=True)
-        except TypeError:                  # 测试桩没有 force 形参
-            _sent = self.prim.walk_tap(direction, tap)
-        _tap_dt = max(0.0, time.monotonic() - _tap_t0)
-        if not _sent:
-            return True                      # 按键没发出去 -> 本帧别打
-        self._set_facing(direction)
-        self._guard_turn(max(self.combat.target_turn_guard_s,
-                             0.35 if self.face_first else 0.0))
-        if not self.face_first:
-            return False                     # 老行为: 转身后同一帧就出手
-        # ★ 停稳等待必须从"按键真的发出去之后"算起:
-        #   用 进函数前的 now + 发包实际耗时(_tap_dt) —— 保持注入时钟域
-        #   (生产 now==monotonic; 离线测试用假时钟也不会永远等不到窗口结束)
-        self._face_settle_until = now + float(_tap_dt) + self.face_settle_s
-        if now - self._face_log_t > 1.0:
-            self._face_log_t = now
-            print(f"[atk] 先转身 -> {direction} (dx={dx:+.0f})")
-        return True
 
     def _attack_target(self, now: float, frame, allow_reverse: bool,
                        target=None) -> bool:
