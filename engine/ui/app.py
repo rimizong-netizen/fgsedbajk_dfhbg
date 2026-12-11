@@ -9,7 +9,6 @@ from ui.pages_mini import MiniGamePageMixin
 from ui.pages_lie import LiePageMixin
 from ui.params import ParamsMixin
 from ui.route_editor import RouteEditorMixin
-from ui.mapview import MapViewMixin
 from ui.preview import PreviewMixin
 from ui.pages import PagesMixin
 
@@ -27,7 +26,7 @@ from ui.pages_settings import SettingsPageMixin
 from ui.pages_stats import StatsPageMixin
 
 
-class KingsmanUI(ParamsMixin, RouteEditorMixin, PreviewMixin, MapViewMixin,
+class KingsmanUI(ParamsMixin, RouteEditorMixin, PreviewMixin,
                  PagesMixin, CenterPageMixin, MonitorPageMixin, MobPageMixin,
                  CombatPageMixin, LogPageMixin, AdvPageMixin,
                  SettingsPageMixin, MapDiagPageMixin, StatsPageMixin, MiniGamePageMixin,

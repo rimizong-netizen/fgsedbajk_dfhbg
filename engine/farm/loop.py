@@ -962,6 +962,30 @@ class FarmLoop:
         graph, edges = _load(gpath), _load(epath)
         from world.navcore import prepare_canvas
         prepare_canvas(graph, 250.0, 99.0)
+        # ★ G10: 优先用"路线平台级闭环"（覆盖全部路线平台，避免只映射上 4 个平台导致原地打转）
+        try:
+            from world.patrol_route import build_route_patrol
+            rp = build_route_patrol(graph, edges, self.route_map)
+            route_order = [int(x) for x in (rp.get("pids") or [])]
+            if len(route_order) >= 3:
+                from route.patrol import platform_patrol_points
+                pts = platform_patrol_points(self.route_map, mode="id")
+                groups = {}
+                for pt in pts:
+                    groups.setdefault(pt.platform, []).append(pt)
+                new_goals = [pt for pid in route_order for pt in groups.get(pid, [])]
+                for pid, lst in groups.items():
+                    if pid not in route_order:
+                        new_goals.extend(lst)
+                if new_goals:
+                    self.nav._goals = new_goals
+                    self._graph_order_log = route_order
+                    print(f"[nav] 巡逻顺序来自官方图(路线平台级闭环 closed={rp.get('closed')} "
+                          f"代价={rp.get('total')}): {route_order} → {len(new_goals)} 个巡逻点")
+                    return
+        except Exception as _e:                        # noqa: BLE001
+            print(f"[nav] 路线级巡逻生成失败(回退图平台级): {type(_e).__name__}: {_e}")
+
         from world.patrol import build_patrol
         pr = build_patrol(graph, edges, count=8)
         gpids = [int(x) for x in (pr.get("pids") or [])]

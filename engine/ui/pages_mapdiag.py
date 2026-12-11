@@ -1,80 +1,385 @@
 # -*- coding: utf-8 -*-
-"""地图诊断页 v2: 直接在**同一页**里创建卡片 + 画布/信息面板
+"""地图诊断（新）—— 显示**官方图**：平台 / 绳索 / 传送门 / 巡逻闭环 / 当前路径 / 黄点
 
-教训: Tk 不允许跨父容器搬控件 —— `grid(in_=...)` / `pack(in_=...)` 只能挂到
-      **当前父控件的子孙**上, 跨页面会报 "can't put ... inside ..."。
-      所以这里不搬控件, 而是在本页新建同名属性 (mv_cv / mv_txt / mv_img_id),
-      让 mapview 的定时器 (_mv_tick -> _mv_draw) 直接画到新画布上。
+替代旧的"小地图+手绘路线"诊断页（旧页已删除）。数据一律来自 `data/world/graph/<map>.graph.json`
+与 `<map>.edges.json`（官方解包产物），运行期只读，不改任何判定。
+
+画布约定：
+  · 坐标空间 = 官方小地图 canvas（250×99 像素；1 canvas px ≈ 16 世界 px）
+  · 等比缩放到控件内并居中
+  · 颜色：平台=绿(line) 斜坡段=细绿 绳索=青 传送门=品红菱 巡逻编号=黄 闭环连线=暗黄
+          当前路径=橙 黄点=亮黄实心圆 当前平台=白框 目标点=白十字
 """
 from __future__ import annotations
 
+import json
+import os
 import tkinter as tk
 
 from ui import theme as T
-from ui.widgets import Card, CheckSquare, PillButton
+
+_REFRESH_MS = 300
 
 
 class MapDiagPageMixin:
+    # ---------------------------------------------------------------- 页面
     def _tab_mapview_cards(self, fr) -> None:
-        """替代旧的 _tab_mapview: 卡片式布局, 属性名保持一致"""
         fr.rowconfigure(0, weight=1)
         fr.columnconfigure(0, weight=1)
 
         wrap = tk.Frame(fr, bg=T.BG_APP)
-        wrap.grid(row=0, column=0, sticky="nsew", padx=14, pady=12)
+        wrap.grid(row=0, column=0, sticky="nsew", padx=12, pady=10)
 
-        # ---- 工具卡 ----
-        bar = Card(wrap, "工具", pad=12)
+        # ---- 工具条 ----
+        bar = tk.Frame(wrap, bg=T.BG_APP)
         bar.pack(fill="x")
-        row = tk.Frame(bar.body, bg=T.BG_CARD)
-        row.pack(fill="x")
-        # 2026-11-23: 这里原来**重新创建**了同名变量, 于是 mapview 工具栏上的
-        # 同名勾选和新变量脱钩 ("点了没反应")。改成复用已存在的那个。
         if not hasattr(self, "v_mv_live"):
             self.v_mv_live = tk.BooleanVar(value=True)
-        CheckSquare(row, "跟随挂机 (实时)", self.v_mv_live).pack(side="left",
-                                                              padx=(0, 20))
+        tk.Checkbutton(bar, text="跟随挂机(实时)", variable=self.v_mv_live,
+                       bg=T.BG_APP, fg=T.TEXT, selectcolor=T.BG_CARD,
+                       activebackground=T.BG_APP, activeforeground=T.TEXT,
+                       highlightthickness=0).pack(side="left")
         if not hasattr(self, "v_mv_labels"):
             self.v_mv_labels = tk.BooleanVar(value=True)
-        CheckSquare(row, "标注 id", self.v_mv_labels).pack(side="left",
-                                                          padx=(0, 20))
-        PillButton(row, "重载路线", command=self._mv_reload, kind="ghost",
-                   width=110, height=28).pack(side="left")
-        self.lbl_mv = tk.Label(row, text="—", bg=T.BG_CARD, fg=T.TEXT_MUTED,
-                               font=T.F_SM)
-        self.lbl_mv.pack(side="left", padx=14)
-        tk.Label(bar.body,
-                 text="绿=平台 青=绳梯 黄=起跳\n橙=下跳 红点=角色 品红=当前步目标",
-                 justify="left",
-                 bg=T.BG_CARD, fg=T.TEXT_MUTED, font=T.F_CAP).pack(
-            anchor="w", pady=(8, 0))
+        tk.Checkbutton(bar, text="标注 id", variable=self.v_mv_labels,
+                       bg=T.BG_APP, fg=T.TEXT, selectcolor=T.BG_CARD,
+                       activebackground=T.BG_APP, activeforeground=T.TEXT,
+                       highlightthickness=0).pack(side="left", padx=(12, 0))
+        tk.Button(bar, text="重载图/巡逻", command=self._md2_reload,
+                  bg=T.BG_CARD, fg=T.TEXT, relief="flat",
+                  activebackground=T.BG_CARD).pack(side="left", padx=(12, 0))
+        self.lbl_mv = tk.Label(bar, text="—", bg=T.BG_APP, fg=T.TEXT_MUTED)
+        self.lbl_mv.pack(side="left", padx=12)
 
-        # ---- 画布 + 信息面板 ----
+        # ---- 画布 + 信息 ----
         body = tk.Frame(wrap, bg=T.BG_APP)
-        body.pack(fill="both", expand=True, pady=(10, 0))
-        lc = Card(body, "小地图 + 路线 + 黄点", pad=12, autosize=False)
-        lc.pack(side="left", fill="both", expand=True, padx=(0, 10))
-        self.mv_cv = tk.Canvas(lc.body, highlightthickness=0, bg=T.BG_APP, bd=0)
-        self.mv_cv.pack(fill="both", expand=True)
-        self.mv_photo = None
-        self.mv_img_id = self.mv_cv.create_image(0, 0, anchor="nw")
+        body.pack(fill="both", expand=True, pady=(8, 0))
+        self.mv_cv = tk.Canvas(body, highlightthickness=0, bg="#0b0e12", bd=0)
+        self.mv_cv.pack(side="left", fill="both", expand=True)
+        self.mv_cv.bind("<Configure>", lambda _e: self._md2_draw())
+        self.mv_txt = tk.Text(body, width=48, height=24, wrap="none",
+                              font=("Consolas", 9), bg="#12161c", fg="#d8dee7",
+                              relief="flat", highlightthickness=0)
+        self.mv_txt.pack(side="left", fill="y", padx=(8, 0))
 
-        rc = Card(body, "元素 / 坐标", pad=12, autosize=False)
-        rc.configure(width=430)
-        rc.pack(side="left", fill="y")
-        self.mv_txt = tk.Text(rc.body, width=46, height=22, wrap="none",
-                              font=("Consolas", 9), bg=T.BG_CARD, fg=T.TEXT,
-                              insertbackground=T.ACCENT, relief="flat",
-                              highlightthickness=0)
-        self.mv_txt.pack(fill="both", expand=True)
-
-        # ---- 状态初始化 + 启动刷新 ----
-        self._mv_key = None
-        self._mv_rm = None
-        self._mv_base = None
-        self._mv_after = None
-        self._mv_err_n = 0
+        self._md2 = {"graph": None, "edges": None, "map_id": None,
+                     "patrol": None, "after": None, "err": 0, "key": None}
         try:
-            self._mv_tick(force=True)
-        except Exception as e:  # noqa: BLE001
-            print(f"[ui] 诊断页启动失败: {e!r}")
+            self._md2_tick(force=True)
+        except Exception as e:                          # noqa: BLE001
+            print(f"[mapdiag] 启动失败: {e!r}")
+
+    # ---------------------------------------------------------------- 数据
+    def _md2_loop(self):
+        sess = getattr(self, "session", None)
+        return getattr(sess, "loop", None) if sess is not None else None
+
+    def _md2_data_dir(self) -> str:
+        try:
+            from world.mapdata import resolve_data_dir
+            return resolve_data_dir("data/world")
+        except Exception:                               # noqa: BLE001
+            return os.path.join(os.path.dirname(os.path.dirname(
+                os.path.abspath(__file__))), "data", "world")
+
+    def _md2_map_id(self) -> str:
+        loop = self._md2_loop()
+        for attr in ("_world_map_id", "_map_id"):
+            v = getattr(loop, attr, None) if loop is not None else None
+            if v:
+                return str(v)
+        return "101040000"
+
+    def _md2_reload(self) -> None:
+        self._md2["graph"] = None
+        self._md2["edges"] = None
+        self._md2["patrol"] = None
+        self._md2_tick(force=True)
+
+    def _md2_load(self):
+        st = self._md2
+        mid = self._md2_map_id()
+        if st["graph"] is not None and st["map_id"] == mid:
+            return st["graph"], st["edges"]
+        d = self._md2_data_dir()
+        gpath = os.path.join(d, "graph", f"{mid}.graph.json")
+        epath = os.path.join(d, "graph", f"{mid}.edges.json")
+        graph = edges = None
+        try:
+            if os.path.exists(gpath):
+                with open(gpath, encoding="utf-8") as f:
+                    graph = json.load(f)
+            if os.path.exists(epath):
+                with open(epath, encoding="utf-8") as f:
+                    edges = json.load(f)
+        except Exception as e:                          # noqa: BLE001
+            print(f"[mapdiag] 读图失败: {e!r}")
+        if graph is not None:
+            try:
+                from world.navcore import prepare_canvas
+                prepare_canvas(graph, 250.0, 99.0)
+            except Exception:                          # noqa: BLE001
+                pass
+        st.update(graph=graph, edges=edges, map_id=mid, patrol=None)
+        return graph, edges
+
+    def _md2_patrol(self, graph, edges):
+        st = self._md2
+        if st.get("patrol") is not None:
+            return st["patrol"]
+        if graph is None or edges is None:
+            return None
+        try:
+            from world.patrol import build_patrol
+            pr = build_patrol(graph, edges, count=8)
+            st["patrol"] = pr
+            return pr
+        except Exception as e:                          # noqa: BLE001
+            print(f"[mapdiag] 巡逻生成失败: {e!r}")
+            return None
+
+    # ---------------------------------------------------------------- 定时
+    def _md2_cancel(self) -> None:
+        a = self._md2.get("after")
+        if a:
+            try:
+                self.root.after_cancel(a)
+            except Exception:                          # noqa: BLE001
+                pass
+            self._md2["after"] = None
+
+    def _md2_tick(self, force=False) -> None:
+        self._md2_cancel()
+        try:
+            live = True
+            v = getattr(self, "v_mv_live", None)
+            if v is not None:
+                live = bool(v.get())
+            if force or (live and self._md2_visible()):
+                self._md2_draw()
+        except Exception as e:                          # noqa: BLE001
+            self._md2["err"] += 1
+            if self._md2["err"] <= 5:
+                print(f"[mapdiag] 绘制失败: {e!r}")
+        try:
+            self._md2["after"] = self.root.after(_REFRESH_MS, self._md2_tick)
+        except Exception:                              # noqa: BLE001
+            pass
+
+    def _md2_visible(self) -> bool:
+        try:
+            return bool(self.mv_cv.winfo_viewable())
+        except Exception:                              # noqa: BLE001
+            return True
+
+    # ---------------------------------------------------------------- 绘制
+    def _md2_draw(self) -> None:
+        cv = self.mv_cv
+        cv.delete("all")
+        graph, edges = self._md2_load()
+        W = max(200, cv.winfo_width())
+        H = max(120, cv.winfo_height())
+        if graph is None:
+            cv.create_text(W // 2, H // 2, fill="#8aa", font=("Consolas", 11),
+                           text=f"未找到官方图（{self._md2_map_id()}）\n"
+                                f"期望目录：{self._md2_data_dir()}\\graph")
+            return
+
+        # 等比缩放 + 居中（canvas 空间 250×99）
+        sx = (W - 24) / 250.0
+        sy = (H - 24) / 99.0
+        s = min(sx, sy)
+        ox = (W - 250.0 * s) / 2.0
+        oy = (H - 99.0 * s) / 2.0
+
+        def P(x, y):
+            return (ox + float(x) * s, oy + float(y) * s)
+
+        # 背景边框
+        a = P(0, 0), P(250, 99)
+        cv.create_rectangle(a[0][0], a[0][1], a[1][0], a[1][1],
+                            outline="#243040", width=1)
+
+        labs = bool(self.v_mv_labels.get()) if hasattr(self, "v_mv_labels") else True
+
+        # ---- 平台（用 raw_lines 画真实线段，斜坡也能看出来）----
+        plats = graph.get("platforms") or []
+        for p in plats:
+            lines = p.get("raw_lines") or []
+            if lines:
+                for ln in lines:
+                    x1, y1 = P(ln["x1"], ln["y1"])
+                    x2, y2 = P(ln["x2"], ln["y2"])
+                    cv.create_line(x1, y1, x2, y2, fill="#3ddc84", width=2)
+            else:
+                x1, y1 = P(p["cx_min"], p["cy"])
+                x2, y2 = P(p["cx_max"], p["cy"])
+                cv.create_line(x1, y1, x2, y2, fill="#3ddc84", width=2)
+            if labs:
+                mx, my = P((p["cx_min"] + p["cx_max"]) / 2.0, p["cy"])
+                cv.create_text(mx, my - 7, text=str(p["id"]), fill="#7fe0a8",
+                               font=("Consolas", 8))
+
+        # ---- 梯绳 ----
+        for ld in graph.get("ladders") or []:
+            try:
+                c1 = P(ld.get("cx"), ld.get("cy1"))
+                c2 = P(ld.get("cx"), ld.get("cy2"))
+            except Exception:                          # noqa: BLE001
+                continue
+            cv.create_line(c1[0], c1[1], c2[0], c2[1], fill="#22d3ee", width=2)
+            if labs:
+                cv.create_text(c1[0] + 6, (c1[1] + c2[1]) / 2, anchor="w",
+                               text=f"R{ld['id']}", fill="#22d3ee",
+                               font=("Consolas", 8))
+
+        # ---- 传送门 ----
+        for pt in graph.get("portals") or []:
+            try:
+                x, y = P(pt.get("cx"), pt.get("cy"))
+            except Exception:                          # noqa: BLE001
+                continue
+            r = 4
+            cv.create_polygon(x, y - r, x + r, y, x, y + r, x - r, y,
+                              fill="#f472b6", outline="")
+
+        # ---- 巡逻闭环 ----
+        pr = self._md2_patrol(graph, edges)
+        if pr and pr.get("pids"):
+            centers = []
+            by_id = {int(p["id"]): p for p in plats}
+            for pid in pr["pids"]:
+                p = by_id.get(int(pid))
+                if not p:
+                    continue
+                centers.append(P((p["cx_min"] + p["cx_max"]) / 2.0, p["cy"]))
+            for k in range(len(centers) - 1):
+                cv.create_line(*centers[k], *centers[k + 1], fill="#6b5a1e",
+                               width=2, dash=(4, 3))
+            if len(centers) > 2:
+                cv.create_line(*centers[-1], *centers[0], fill="#6b5a1e",
+                               width=2, dash=(2, 4))
+            for k, (x, y) in enumerate(centers, start=1):
+                cv.create_oval(x - 7, y - 7, x + 7, y + 7, outline="#facc15")
+                cv.create_text(x, y, text=str(k), fill="#facc15",
+                               font=("Consolas", 8, "bold"))
+
+        # ---- 运行期状态 ----
+        loop = self._md2_loop()
+        dot = getattr(loop, "_dot_route", None) if loop is not None else None
+        plat = getattr(loop, "_dot_plat", None) if loop is not None else None
+        nav = getattr(loop, "nav", None) if loop is not None else None
+        asc = getattr(loop, "_dot_asc", None) if loop is not None else None
+        st = getattr(loop, "st", {}) if loop is not None else {}
+
+        # 当前路径（把 nav.steps 串成折线）
+        path_pts = []
+        steps = getattr(nav, "steps", None) or []
+        cur_plat = getattr(plat, "id", None)
+        if dot is not None:
+            path_pts.append(P(dot[0], dot[1]))
+        walk_x = float(dot[0]) if dot is not None else 0.0
+        for s_ in steps:
+            op = s_.get("op")
+            tx = s_.get("to_x")
+            if tx is None:
+                continue
+            px_plat = s_.get("platform")
+            y = None
+            for p in plats:
+                if int(p["id"]) == int(px_plat or -1):
+                    y = p["cy"]
+                    break
+            if y is None and cur_plat is not None:
+                for p in plats:
+                    if int(p["id"]) == int(cur_plat):
+                        y = p["cy"]
+                        break
+            if y is None:
+                continue
+            path_pts.append(P(float(walk_x), float(y)))
+            path_pts.append(P(float(tx), float(y)))
+            walk_x = float(tx)
+            if op in ("jump", "drop", "link", "ladder"):
+                to = s_.get("to")
+                ty = None
+                for p in plats:
+                    if int(p["id"]) == int(to or -1):
+                        ty = p["cy"]
+                        break
+                if ty is not None:
+                    path_pts.append(P(float(tx), float(ty)))
+        for k in range(0, len(path_pts) - 1, 2):
+            cv.create_line(*path_pts[k], *path_pts[k + 1], fill="#f97316", width=2)
+        if len(path_pts) >= 2:
+            cv.create_line(*path_pts[-2], *path_pts[-1], fill="#f97316", width=2)
+
+        # 黄点
+        if dot is not None:
+            x, y = P(dot[0], dot[1])
+            cv.create_oval(x - 4, y - 4, x + 4, y + 4, fill="#fde047",
+                           outline="#111")
+        # 当前平台高亮
+        if cur_plat is not None:
+            for p in plats:
+                if int(p["id"]) == int(cur_plat):
+                    x1, y1 = P(p["cx_min"], p["cy"])
+                    x2, y2 = P(p["cx_max"], p["cy"])
+                    cv.create_rectangle(x1 - 2, y1 - 6, x2 + 2, y1 + 6,
+                                        outline="#ffffff", width=1)
+                    cv.create_text((x1 + x2) / 2, y1 + 12, text="当前", fill="#fff",
+                                   font=("Consolas", 8))
+
+        # 当前步目标（白十字）
+        if steps and getattr(nav, "si", 0) < len(steps):
+            s_ = steps[nav.si]
+            tx = s_.get("to_x")
+            if tx is not None and cur_plat is not None:
+                for p in plats:
+                    if int(p["id"]) == int(cur_plat):
+                        x, y = P(float(tx), p["cy"])
+                        cv.create_line(x - 6, y, x + 6, y, fill="#fff", width=2)
+                        cv.create_line(x, y - 6, x, y + 6, fill="#fff", width=2)
+                        break
+
+        # ---- 右侧信息 ----
+        lines = []
+        lines.append(f"地图 {self._md2_map_id()}   canvas 250x99")
+        lines.append(f"平台 {len(plats)}   绳索 {len(graph.get('ladders') or [])}"
+                     f"   传送门 {len(graph.get('portals') or [])}")
+        if edges:
+            c = edges.get("counts") or {}
+            lines.append(f"动作边 {c.get('total')}：下跳 {c.get('down_jump')} "
+                         f"跳跃 {c.get('jump')} 爬梯 {c.get('climb')} "
+                         f"下落 {c.get('walk_drop')}")
+        if pr:
+            lines.append(f"巡逻闭环 {pr.get('closed')}  代价 {pr.get('total')}")
+            lines.append("  目标序列 " + ",".join(str(x) for x in pr.get("pids") or []))
+            for (fr_p, to_p, cost, n) in (pr.get("legs") or [])[:12]:
+                lines.append(f"    p{fr_p}->p{to_p}  {cost:.2f}  {n}步")
+        lines.append("")
+        if nav is not None:
+            lines.append(f"nav 状态 {getattr(nav, 'state', '?')}/{getattr(nav, 'phase', '-')}"
+                         f"   步 {getattr(nav, 'si', 0)}/{len(steps)}")
+        lines.append(f"黄点 {dot}   平台 {cur_plat}")
+        if asc is not None:
+            lines.append(f"底图对齐 asc={asc:.2f}")
+        if st:
+            lines.append(f"世界坐标 wx={st.get('wx')} wy={st.get('wy')}")
+            lines.append(f"台沿吸附 {st.get('wsnap')}")
+        if steps:
+            lines.append("")
+            lines.append("当前计划：")
+            for k, s_ in enumerate(steps[:12], start=1):
+                op = s_.get("op")
+                pl = s_.get("platform")
+                tx = s_.get("to_x")
+                to = s_.get("to")
+                extra = f" ->p{to}" if to is not None else ""
+                lines.append(f"  {k:>2}. {op:<6} p{pl}{extra}  x={tx}")
+        self.mv_txt.delete("1.0", "end")
+        self.mv_txt.insert("1.0", "\n".join(lines))
+
+        self.lbl_mv.config(
+            text=f"{self._md2_map_id()}  平台{len(plats)}  "
+                 f"守卫: 巡逻={bool(pr)}  路径={len(steps)}步")
