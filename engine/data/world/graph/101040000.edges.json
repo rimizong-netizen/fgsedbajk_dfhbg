@@ -1,0 +1,6599 @@
+{
+ "schema": "cn-action-edges-v1",
+ "map_id": "101040000",
+ "action_edges": {
+  "down_jump": [
+   {
+    "from": 4,
+    "to": 5,
+    "action": "DOWN_JUMP",
+    "trigger_x_range": [
+     -1140.0,
+     -1080.0
+    ],
+    "trigger_x": -1110.0,
+    "landing_x": -1110.0,
+    "dy": 192.2,
+    "cost": 0.372
+   },
+   {
+    "from": 20,
+    "to": 17,
+    "action": "DOWN_JUMP",
+    "trigger_x_range": [
+     -847.0,
+     -803.0
+    ],
+    "trigger_x": -825.0,
+    "landing_x": -825.0,
+    "dy": 37.0,
+    "cost": 0.217
+   },
+   {
+    "from": 26,
+    "to": 20,
+    "action": "DOWN_JUMP",
+    "trigger_x_range": [
+     -777.0,
+     -741.0
+    ],
+    "trigger_x": -759.0,
+    "landing_x": -759.0,
+    "dy": 36.0,
+    "cost": 0.216
+   },
+   {
+    "from": 34,
+    "to": 32,
+    "action": "DOWN_JUMP",
+    "trigger_x_range": [
+     -687.0,
+     -640.0
+    ],
+    "trigger_x": -663.5,
+    "landing_x": -663.5,
+    "dy": 180.0,
+    "cost": 0.36
+   },
+   {
+    "from": 38,
+    "to": 37,
+    "action": "DOWN_JUMP",
+    "trigger_x_range": [
+     -620.0,
+     -573.0
+    ],
+    "trigger_x": -596.5,
+    "landing_x": -596.5,
+    "dy": 210.0,
+    "cost": 0.39
+   },
+   {
+    "from": 39,
+    "to": 38,
+    "action": "DOWN_JUMP",
+    "trigger_x_range": [
+     -608.0,
+     -573.0
+    ],
+    "trigger_x": -590.5,
+    "landing_x": -590.5,
+    "dy": 242.0,
+    "cost": 0.422
+   },
+   {
+    "from": 47,
+    "to": 50,
+    "action": "DOWN_JUMP",
+    "trigger_x_range": [
+     -170.0,
+     -134.0
+    ],
+    "trigger_x": -152.0,
+    "landing_x": -152.0,
+    "dy": 265.8,
+    "cost": 0.446
+   },
+   {
+    "from": 50,
+    "to": 49,
+    "action": "DOWN_JUMP",
+    "trigger_x_range": [
+     -170.0,
+     -123.0
+    ],
+    "trigger_x": -146.5,
+    "landing_x": -146.5,
+    "dy": 300.0,
+    "cost": 0.48
+   },
+   {
+    "from": 66,
+    "to": 65,
+    "action": "DOWN_JUMP",
+    "trigger_x_range": [
+     550.0,
+     597.0
+    ],
+    "trigger_x": 573.5,
+    "landing_x": 573.5,
+    "dy": 270.0,
+    "cost": 0.45
+   },
+   {
+    "from": 73,
+    "to": 74,
+    "action": "DOWN_JUMP",
+    "trigger_x_range": [
+     663.0,
+     733.0
+    ],
+    "trigger_x": 698.0,
+    "landing_x": 698.0,
+    "dy": 204.0,
+    "cost": 0.384
+   },
+   {
+    "from": 74,
+    "to": 71,
+    "action": "DOWN_JUMP",
+    "trigger_x_range": [
+     663.0,
+     710.0
+    ],
+    "trigger_x": 686.5,
+    "landing_x": 686.5,
+    "dy": 300.0,
+    "cost": 0.48
+   },
+   {
+    "from": 79,
+    "to": 78,
+    "action": "DOWN_JUMP",
+    "trigger_x_range": [
+     820.0,
+     867.0
+    ],
+    "trigger_x": 843.5,
+    "landing_x": 843.5,
+    "dy": 300.0,
+    "cost": 0.48
+   },
+   {
+    "from": 104,
+    "to": 103,
+    "action": "DOWN_JUMP",
+    "trigger_x_range": [
+     1810.0,
+     1857.0
+    ],
+    "trigger_x": 1833.5,
+    "landing_x": 1833.5,
+    "dy": 240.0,
+    "cost": 0.42
+   },
+   {
+    "from": 111,
+    "to": 108,
+    "action": "DOWN_JUMP",
+    "trigger_x_range": [
+     1923.0,
+     1970.0
+    ],
+    "trigger_x": 1946.5,
+    "landing_x": 1946.5,
+    "dy": 180.0,
+    "cost": 0.36
+   },
+   {
+    "from": 112,
+    "to": 113,
+    "action": "DOWN_JUMP",
+    "trigger_x_range": [
+     1990.0,
+     2022.0
+    ],
+    "trigger_x": 2006.0,
+    "landing_x": 2006.0,
+    "dy": 256.0,
+    "cost": 0.436
+   },
+   {
+    "from": 118,
+    "to": 117,
+    "action": "DOWN_JUMP",
+    "trigger_x_range": [
+     2106.0,
+     2150.0
+    ],
+    "trigger_x": 2128.0,
+    "landing_x": 2128.0,
+    "dy": 247.0,
+    "cost": 0.427
+   },
+   {
+    "from": 119,
+    "to": 118,
+    "action": "DOWN_JUMP",
+    "trigger_x_range": [
+     2107.0,
+     2166.0
+    ],
+    "trigger_x": 2136.5,
+    "landing_x": 2136.5,
+    "dy": 137.5,
+    "cost": 0.318
+   },
+   {
+    "from": 122,
+    "to": 120,
+    "action": "DOWN_JUMP",
+    "trigger_x_range": [
+     2186.0,
+     2232.0
+    ],
+    "trigger_x": 2209.0,
+    "landing_x": 2209.0,
+    "dy": 241.0,
+    "cost": 0.421
+   }
+  ],
+  "jump": [
+   {
+    "from": 1,
+    "to": 154,
+    "action": "JUMP_RIGHT",
+    "takeoff_x": -1278.0,
+    "landing_x": -1215.5,
+    "dy": 0.0,
+    "air_time": 0.555,
+    "cost": 0.55
+   },
+   {
+    "from": 2,
+    "to": 4,
+    "action": "JUMP_RIGHT",
+    "takeoff_x": -1174.0,
+    "landing_x": -1111.5,
+    "dy": -8.7,
+    "air_time": 0.539,
+    "cost": 0.561
+   },
+   {
+    "from": 2,
+    "to": 5,
+    "action": "JUMP_RIGHT",
+    "takeoff_x": -1174.0,
+    "landing_x": -1111.5,
+    "dy": 183.5,
+    "air_time": 0.788,
+    "cost": 0.779
+   },
+   {
+    "from": 2,
+    "to": 154,
+    "action": "JUMP_LEFT",
+    "takeoff_x": -1174.0,
+    "landing_x": -1236.5,
+    "dy": 572.3,
+    "air_time": 1.083,
+    "cost": 1.265
+   },
+   {
+    "from": 3,
+    "to": 6,
+    "action": "JUMP_RIGHT",
+    "takeoff_x": -1100.0,
+    "landing_x": -1037.5,
+    "dy": 0.0,
+    "air_time": 0.555,
+    "cost": 0.55
+   },
+   {
+    "from": 3,
+    "to": 154,
+    "action": "JUMP_LEFT",
+    "takeoff_x": -1155.0,
+    "landing_x": -1217.5,
+    "dy": 0.0,
+    "air_time": 0.555,
+    "cost": 0.55
+   },
+   {
+    "from": 4,
+    "to": 2,
+    "action": "JUMP_LEFT",
+    "takeoff_x": -1129.0,
+    "landing_x": -1191.5,
+    "dy": 8.7,
+    "air_time": 0.57,
+    "cost": 0.561
+   },
+   {
+    "from": 4,
+    "to": 3,
+    "action": "JUMP_LEFT",
+    "takeoff_x": -1064.0,
+    "landing_x": -1126.5,
+    "dy": 581.0,
+    "air_time": 1.089,
+    "cost": 1.276
+   },
+   {
+    "from": 4,
+    "to": 5,
+    "action": "JUMP_LEFT",
+    "takeoff_x": -1054.0,
+    "landing_x": -1116.5,
+    "dy": 192.2,
+    "air_time": 0.796,
+    "cost": 0.79
+   },
+   {
+    "from": 4,
+    "to": 5,
+    "action": "JUMP_RIGHT",
+    "takeoff_x": -1144.0,
+    "landing_x": -1081.5,
+    "dy": 192.2,
+    "air_time": 0.796,
+    "cost": 0.79
+   },
+   {
+    "from": 4,
+    "to": 7,
+    "action": "JUMP_RIGHT",
+    "takeoff_x": -1109.0,
+    "landing_x": -1046.5,
+    "dy": 200.0,
+    "air_time": 0.804,
+    "cost": 0.8
+   },
+   {
+    "from": 4,
+    "to": 8,
+    "action": "JUMP_RIGHT",
+    "takeoff_x": -1064.0,
+    "landing_x": -1001.5,
+    "dy": 6.0,
+    "air_time": 0.566,
+    "cost": 0.557
+   },
+   {
+    "from": 5,
+    "to": 3,
+    "action": "JUMP_LEFT",
+    "takeoff_x": -1085.0,
+    "landing_x": -1147.5,
+    "dy": 388.8,
+    "air_time": 0.96,
+    "cost": 1.036
+   },
+   {
+    "from": 5,
+    "to": 7,
+    "action": "JUMP_RIGHT",
+    "takeoff_x": -1095.0,
+    "landing_x": -1032.5,
+    "dy": 7.8,
+    "air_time": 0.569,
+    "cost": 0.56
+   },
+   {
+    "from": 5,
+    "to": 154,
+    "action": "JUMP_LEFT",
+    "takeoff_x": -1135.0,
+    "landing_x": -1197.5,
+    "dy": 388.8,
+    "air_time": 0.96,
+    "cost": 1.036
+   },
+   {
+    "from": 6,
+    "to": 3,
+    "action": "JUMP_LEFT",
+    "takeoff_x": -1065.0,
+    "landing_x": -1127.5,
+    "dy": 0.0,
+    "air_time": 0.555,
+    "cost": 0.55
+   },
+   {
+    "from": 6,
+    "to": 11,
+    "action": "JUMP_RIGHT",
+    "takeoff_x": -1010.0,
+    "landing_x": -947.5,
+    "dy": 0.0,
+    "air_time": 0.555,
+    "cost": 0.55
+   },
+   {
+    "from": 7,
+    "to": 3,
+    "action": "JUMP_LEFT",
+    "takeoff_x": -1055.0,
+    "landing_x": -1117.5,
+    "dy": 381.0,
+    "air_time": 0.954,
+    "cost": 1.026
+   },
+   {
+    "from": 7,
+    "to": 5,
+    "action": "JUMP_LEFT",
+    "takeoff_x": -1050.0,
+    "landing_x": -1112.5,
+    "dy": -7.8,
+    "air_time": 0.541,
+    "cost": 0.56
+   },
+   {
+    "from": 7,
+    "to": 10,
+    "action": "JUMP_RIGHT",
+    "takeoff_x": -1025.0,
+    "landing_x": -962.5,
+    "dy": 3.5,
+    "air_time": 0.561,
+    "cost": 0.554
+   },
+   {
+    "from": 8,
+    "to": 4,
+    "action": "JUMP_LEFT",
+    "takeoff_x": -1022.0,
+    "landing_x": -1084.5,
+    "dy": -6.0,
+    "air_time": 0.544,
+    "cost": 0.557
+   },
+   {
+    "from": 8,
+    "to": 5,
+    "action": "JUMP_LEFT",
+    "takeoff_x": -1022.0,
+    "landing_x": -1084.5,
+    "dy": 186.2,
+    "air_time": 0.791,
+    "cost": 0.783
+   },
+   {
+    "from": 8,
+    "to": 13,
+    "action": "JUMP_RIGHT",
+    "takeoff_x": -982.0,
+    "landing_x": -919.5,
+    "dy": 1.0,
+    "air_time": 0.557,
+    "cost": 0.551
+   },
+   {
+    "from": 9,
+    "to": 6,
+    "action": "JUMP_LEFT",
+    "takeoff_x": -983.0,
+    "landing_x": -1045.5,
+    "dy": 360.0,
+    "air_time": 0.939,
+    "cost": 1.0
+   },
+   {
+    "from": 9,
+    "to": 7,
+    "action": "JUMP_LEFT",
+    "takeoff_x": -983.0,
+    "landing_x": -1045.5,
+    "dy": -21.0,
+    "air_time": 0.514,
+    "cost": 0.576
+   },
+   {
+    "from": 9,
+    "to": 10,
+    "action": "JUMP_RIGHT",
+    "takeoff_x": -998.0,
+    "landing_x": -935.5,
+    "dy": -17.5,
+    "air_time": 0.521,
+    "cost": 0.572
+   },
+   {
+    "from": 9,
+    "to": 12,
+    "action": "JUMP_RIGHT",
+    "takeoff_x": -998.0,
+    "landing_x": -935.5,
+    "dy": 0.0,
+    "air_time": 0.555,
+    "cost": 0.55
+   },
+   {
+    "from": 10,
+    "to": 6,
+    "action": "JUMP_LEFT",
+    "takeoff_x": -972.0,
+    "landing_x": -1034.5,
+    "dy": 377.5,
+    "air_time": 0.952,
+    "cost": 1.022
+   },
+   {
+    "from": 10,
+    "to": 7,
+    "action": "JUMP_LEFT",
+    "takeoff_x": -972.0,
+    "landing_x": -1034.5,
+    "dy": -3.5,
+    "air_time": 0.549,
+    "cost": 0.554
+   },
+   {
+    "from": 10,
+    "to": 9,
+    "action": "JUMP_LEFT",
+    "takeoff_x": -942.0,
+    "landing_x": -1004.5,
+    "dy": 17.5,
+    "air_time": 0.585,
+    "cost": 0.572
+   },
+   {
+    "from": 10,
+    "to": 15,
+    "action": "JUMP_RIGHT",
+    "takeoff_x": -962.0,
+    "landing_x": -899.5,
+    "dy": 17.5,
+    "air_time": 0.585,
+    "cost": 0.572
+   },
+   {
+    "from": 11,
+    "to": 6,
+    "action": "JUMP_LEFT",
+    "takeoff_x": -975.0,
+    "landing_x": -1037.5,
+    "dy": 0.0,
+    "air_time": 0.555,
+    "cost": 0.55
+   },
+   {
+    "from": 11,
+    "to": 16,
+    "action": "JUMP_RIGHT",
+    "takeoff_x": -920.0,
+    "landing_x": -857.5,
+    "dy": 0.0,
+    "air_time": 0.555,
+    "cost": 0.55
+   },
+   {
+    "from": 12,
+    "to": 6,
+    "action": "JUMP_LEFT",
+    "takeoff_x": -952.0,
+    "landing_x": -1014.5,
+    "dy": 360.0,
+    "air_time": 0.939,
+    "cost": 1.0
+   },
+   {
+    "from": 12,
+    "to": 7,
+    "action": "JUMP_LEFT",
+    "takeoff_x": -952.0,
+    "landing_x": -1014.5,
+    "dy": -21.0,
+    "air_time": 0.514,
+    "cost": 0.576
+   },
+   {
+    "from": 12,
+    "to": 9,
+    "action": "JUMP_LEFT",
+    "takeoff_x": -942.0,
+    "landing_x": -1004.5,
+    "dy": 0.0,
+    "air_time": 0.555,
+    "cost": 0.55
+   },
+   {
+    "from": 12,
+    "to": 14,
+    "action": "JUMP_RIGHT",
+    "takeoff_x": -952.0,
+    "landing_x": -889.5,
+    "dy": 60.0,
+    "air_time": 0.648,
+    "cost": 0.625
+   },
+   {
+    "from": 12,
+    "to": 15,
+    "action": "JUMP_RIGHT",
+    "takeoff_x": -952.0,
+    "landing_x": -889.5,
+    "dy": 0.0,
+    "air_time": 0.555,
+    "cost": 0.55
+   },
+   {
+    "from": 13,
+    "to": 7,
+    "action": "JUMP_LEFT",
+    "takeoff_x": -950.0,
+    "landing_x": -1012.5,
+    "dy": 193.0,
+    "air_time": 0.797,
+    "cost": 0.791
+   },
+   {
+    "from": 13,
+    "to": 8,
+    "action": "JUMP_LEFT",
+    "takeoff_x": -940.0,
+    "landing_x": -1002.5,
+    "dy": -1.0,
+    "air_time": 0.553,
+    "cost": 0.551
+   },
+   {
+    "from": 13,
+    "to": 10,
+    "action": "JUMP_LEFT",
+    "takeoff_x": -895.0,
+    "landing_x": -957.5,
+    "dy": 196.5,
+    "air_time": 0.8,
+    "cost": 0.796
+   },
+   {
+    "from": 13,
+    "to": 17,
+    "action": "JUMP_RIGHT",
+    "takeoff_x": -950.0,
+    "landing_x": -887.5,
+    "dy": 136.0,
+    "air_time": 0.739,
+    "cost": 0.72
+   },
+   {
+    "from": 13,
+    "to": 19,
+    "action": "JUMP_RIGHT",
+    "takeoff_x": -890.0,
+    "landing_x": -827.5,
+    "dy": 10.0,
+    "air_time": 0.572,
+    "cost": 0.562
+   },
+   {
+    "from": 14,
+    "to": 11,
+    "action": "JUMP_LEFT",
+    "takeoff_x": -893.0,
+    "landing_x": -955.5,
+    "dy": 300.0,
+    "air_time": 0.892,
+    "cost": 0.925
+   },
+   {
+    "from": 14,
+    "to": 12,
+    "action": "JUMP_LEFT",
+    "takeoff_x": -893.0,
+    "landing_x": -944.0,
+    "dy": -60.0,
+    "air_time": 0.408,
+    "cost": 0.625
+   },
+   {
+    "from": 14,
+    "to": 18,
+    "action": "JUMP_RIGHT",
+    "takeoff_x": -908.0,
+    "landing_x": -845.5,
+    "dy": 0.0,
+    "air_time": 0.555,
+    "cost": 0.55
+   },
+   {
+    "from": 15,
+    "to": 10,
+    "action": "JUMP_LEFT",
+    "takeoff_x": -898.0,
+    "landing_x": -960.5,
+    "dy": -17.5,
+    "air_time": 0.521,
+    "cost": 0.572
+   },
+   {
+    "from": 15,
+    "to": 11,
+    "action": "JUMP_LEFT",
+    "takeoff_x": -893.0,
+    "landing_x": -955.5,
+    "dy": 360.0,
+    "air_time": 0.939,
+    "cost": 1.0
+   },
+   {
+    "from": 15,
+    "to": 12,
+    "action": "JUMP_LEFT",
+    "takeoff_x": -893.0,
+    "landing_x": -955.5,
+    "dy": 0.0,
+    "air_time": 0.555,
+    "cost": 0.55
+   },
+   {
+    "from": 15,
+    "to": 18,
+    "action": "JUMP_RIGHT",
+    "takeoff_x": -908.0,
+    "landing_x": -845.5,
+    "dy": 60.0,
+    "air_time": 0.648,
+    "cost": 0.625
+   },
+   {
+    "from": 16,
+    "to": 11,
+    "action": "JUMP_LEFT",
+    "takeoff_x": -885.0,
+    "landing_x": -947.5,
+    "dy": 0.0,
+    "air_time": 0.555,
+    "cost": 0.55
+   },
+   {
+    "from": 16,
+    "to": 23,
+    "action": "JUMP_RIGHT",
+    "takeoff_x": -830.0,
+    "landing_x": -767.5,
+    "dy": 0.0,
+    "air_time": 0.555,
+    "cost": 0.55
+   },
+   {
+    "from": 17,
+    "to": 10,
+    "action": "JUMP_LEFT",
+    "takeoff_x": -883.0,
+    "landing_x": -945.5,
+    "dy": 60.5,
+    "air_time": 0.648,
+    "cost": 0.626
+   },
+   {
+    "from": 17,
+    "to": 15,
+    "action": "JUMP_LEFT",
+    "takeoff_x": -838.0,
+    "landing_x": -900.5,
+    "dy": 78.0,
+    "air_time": 0.671,
+    "cost": 0.648
+   },
+   {
+    "from": 17,
+    "to": 20,
+    "action": "JUMP_RIGHT",
+    "takeoff_x": -853.0,
+    "landing_x": -793.3,
+    "dy": -37.0,
+    "air_time": 0.478,
+    "cost": 0.596
+   },
+   {
+    "from": 17,
+    "to": 21,
+    "action": "JUMP_RIGHT",
+    "takeoff_x": -873.0,
+    "landing_x": -810.5,
+    "dy": 198.0,
+    "air_time": 0.802,
+    "cost": 0.798
+   },
+   {
+    "from": 17,
+    "to": 22,
+    "action": "JUMP_RIGHT",
+    "takeoff_x": -873.0,
+    "landing_x": -810.5,
+    "dy": 138.0,
+    "air_time": 0.741,
+    "cost": 0.723
+   },
+   {
+    "from": 17,
+    "to": 24,
+    "action": "JUMP_RIGHT",
+    "takeoff_x": -843.0,
+    "landing_x": -799.5,
+    "dy": -72.0,
+    "air_time": 0.348,
+    "cost": 0.64
+   },
+   {
+    "from": 17,
+    "to": 25,
+    "action": "JUMP_RIGHT",
+    "takeoff_x": -838.0,
+    "landing_x": -775.5,
+    "dy": 0.5,
+    "air_time": 0.556,
+    "cost": 0.551
+   },
+   {
+    "from": 17,
+    "to": 26,
+    "action": "JUMP_RIGHT",
+    "takeoff_x": -808.0,
+    "landing_x": -765.4,
+    "dy": -73.0,
+    "air_time": 0.341,
+    "cost": 0.641
+   },
+   {
+    "from": 17,
+    "to": 27,
+    "action": "JUMP_RIGHT",
+    "takeoff_x": -823.0,
+    "landing_x": -760.5,
+    "dy": 198.0,
+    "air_time": 0.802,
+    "cost": 0.798
+   },
+   {
+    "from": 18,
+    "to": 11,
+    "action": "JUMP_LEFT",
+    "takeoff_x": -862.0,
+    "landing_x": -924.5,
+    "dy": 300.0,
+    "air_time": 0.892,
+    "cost": 0.925
+   },
+   {
+    "from": 18,
+    "to": 14,
+    "action": "JUMP_LEFT",
+    "takeoff_x": -852.0,
+    "landing_x": -914.5,
+    "dy": 0.0,
+    "air_time": 0.555,
+    "cost": 0.55
+   },
+   {
+    "from": 18,
+    "to": 15,
+    "action": "JUMP_LEFT",
+    "takeoff_x": -852.0,
+    "landing_x": -903.0,
+    "dy": -60.0,
+    "air_time": 0.408,
+    "cost": 0.625
+   },
+   {
+    "from": 18,
+    "to": 21,
+    "action": "JUMP_RIGHT",
+    "takeoff_x": -862.0,
+    "landing_x": -799.5,
+    "dy": 60.0,
+    "air_time": 0.648,
+    "cost": 0.625
+   },
+   {
+    "from": 18,
+    "to": 22,
+    "action": "JUMP_RIGHT",
+    "takeoff_x": -862.0,
+    "landing_x": -799.5,
+    "dy": 0.0,
+    "air_time": 0.555,
+    "cost": 0.55
+   },
+   {
+    "from": 19,
+    "to": 13,
+    "action": "JUMP_LEFT",
+    "takeoff_x": -858.0,
+    "landing_x": -920.5,
+    "dy": -10.0,
+    "air_time": 0.536,
+    "cost": 0.562
+   },
+   {
+    "from": 19,
+    "to": 15,
+    "action": "JUMP_LEFT",
+    "takeoff_x": -823.0,
+    "landing_x": -885.5,
+    "dy": 204.0,
+    "air_time": 0.808,
+    "cost": 0.805
+   },
+   {
+    "from": 19,
+    "to": 17,
+    "action": "JUMP_LEFT",
+    "takeoff_x": -783.0,
+    "landing_x": -845.5,
+    "dy": 126.0,
+    "air_time": 0.728,
+    "cost": 0.708
+   },
+   {
+    "from": 19,
+    "to": 20,
+    "action": "JUMP_LEFT",
+    "takeoff_x": -753.0,
+    "landing_x": -815.5,
+    "dy": 89.0,
+    "air_time": 0.685,
+    "cost": 0.661
+   },
+   {
+    "from": 19,
+    "to": 28,
+    "action": "JUMP_RIGHT",
+    "takeoff_x": -803.0,
+    "landing_x": -740.5,
+    "dy": 27.5,
+    "air_time": 0.601,
+    "cost": 0.584
+   },
+   {
+    "from": 19,
+    "to": 33,
+    "action": "JUMP_RIGHT",
+    "takeoff_x": -753.0,
+    "landing_x": -690.5,
+    "dy": 27.0,
+    "air_time": 0.6,
+    "cost": 0.584
+   },
+   {
+    "from": 20,
+    "to": 15,
+    "action": "JUMP_LEFT",
+    "takeoff_x": -832.0,
+    "landing_x": -894.5,
+    "dy": 115.0,
+    "air_time": 0.716,
+    "cost": 0.694
+   },
+   {
+    "from": 20,
+    "to": 17,
+    "action": "JUMP_LEFT",
+    "takeoff_x": -782.0,
+    "landing_x": -844.5,
+    "dy": 37.0,
+    "air_time": 0.615,
+    "cost": 0.596
+   },
+   {
+    "from": 20,
+    "to": 25,
+    "action": "JUMP_RIGHT",
+    "takeoff_x": -837.0,
+    "landing_x": -774.5,
+    "dy": 37.5,
+    "air_time": 0.616,
+    "cost": 0.597
+   },
+   {
+    "from": 20,
+    "to": 26,
+    "action": "JUMP_RIGHT",
+    "takeoff_x": -817.0,
+    "landing_x": -757.0,
+    "dy": -36.0,
+    "air_time": 0.48,
+    "cost": 0.595
+   },
+   {
+    "from": 20,
+    "to": 27,
+    "action": "JUMP_RIGHT",
+    "takeoff_x": -827.0,
+    "landing_x": -764.5,
+    "dy": 235.0,
+    "air_time": 0.836,
+    "cost": 0.844
+   },
+   {
+    "from": 20,
+    "to": 28,
+    "action": "JUMP_RIGHT",
+    "takeoff_x": -792.0,
+    "landing_x": -741.7,
+    "dy": -61.5,
+    "air_time": 0.402,
+    "cost": 0.627
+   },
+   {
+    "from": 20,
+    "to": 29,
+    "action": "JUMP_RIGHT",
+    "takeoff_x": -782.0,
+    "landing_x": -719.5,
+    "dy": 295.0,
+    "air_time": 0.887,
+    "cost": 0.919
+   },
+   {
+    "from": 20,
+    "to": 30,
+    "action": "JUMP_RIGHT",
+    "takeoff_x": -782.0,
+    "landing_x": -719.5,
+    "dy": 235.0,
+    "air_time": 0.836,
+    "cost": 0.844
+   },
+   {
+    "from": 20,
+    "to": 33,
+    "action": "JUMP_RIGHT",
+    "takeoff_x": -747.0,
+    "landing_x": -697.0,
+    "dy": -62.0,
+    "air_time": 0.4,
+    "cost": 0.628
+   },
+   {
+    "from": 20,
+    "to": 34,
+    "action": "JUMP_RIGHT",
+    "takeoff_x": -747.0,
+    "landing_x": -684.5,
+    "dy": 295.0,
+    "air_time": 0.887,
+    "cost": 0.919
+   },
+   {
+    "from": 21,
+    "to": 16,
+    "action": "JUMP_LEFT",
+    "takeoff_x": -803.0,
+    "landing_x": -865.5,
+    "dy": 240.0,
+    "air_time": 0.841,
+    "cost": 0.85
+   },
+   {
+    "from": 21,
+    "to": 18,
+    "action": "JUMP_LEFT",
+    "takeoff_x": -803.0,
+    "landing_x": -854.0,
+    "dy": -60.0,
+    "air_time": 0.408,
+    "cost": 0.625
+   },
+   {
+    "from": 21,
+    "to": 27,
+    "action": "JUMP_RIGHT",
+    "takeoff_x": -818.0,
+    "landing_x": -755.5,
+    "dy": 0.0,
+    "air_time": 0.555,
+    "cost": 0.55
+   },
+   {
+    "from": 22,
+    "to": 16,
+    "action": "JUMP_LEFT",
+    "takeoff_x": -803.0,
+    "landing_x": -865.5,
+    "dy": 300.0,
+    "air_time": 0.892,
+    "cost": 0.925
+   },
+   {
+    "from": 22,
+    "to": 18,
+    "action": "JUMP_LEFT",
+    "takeoff_x": -803.0,
+    "landing_x": -865.5,
+    "dy": 0.0,
+    "air_time": 0.555,
+    "cost": 0.55
+   },
+   {
+    "from": 22,
+    "to": 27,
+    "action": "JUMP_RIGHT",
+    "takeoff_x": -818.0,
+    "landing_x": -755.5,
+    "dy": 60.0,
+    "air_time": 0.648,
+    "cost": 0.625
+   },
+   {
+    "from": 23,
+    "to": 16,
+    "action": "JUMP_LEFT",
+    "takeoff_x": -795.0,
+    "landing_x": -857.5,
+    "dy": 0.0,
+    "air_time": 0.555,
+    "cost": 0.55
+   },
+   {
+    "from": 23,
+    "to": 32,
+    "action": "JUMP_RIGHT",
+    "takeoff_x": -740.0,
+    "landing_x": -677.5,
+    "dy": 0.0,
+    "air_time": 0.555,
+    "cost": 0.55
+   },
+   {
+    "from": 25,
+    "to": 17,
+    "action": "JUMP_LEFT",
+    "takeoff_x": -778.0,
+    "landing_x": -840.5,
+    "dy": -0.5,
+    "air_time": 0.554,
+    "cost": 0.551
+   },
+   {
+    "from": 25,
+    "to": 20,
+    "action": "JUMP_LEFT",
+    "takeoff_x": -773.0,
+    "landing_x": -832.5,
+    "dy": -37.5,
+    "air_time": 0.476,
+    "cost": 0.597
+   },
+   {
+    "from": 25,
+    "to": 29,
+    "action": "JUMP_RIGHT",
+    "takeoff_x": -778.0,
+    "landing_x": -715.5,
+    "dy": 257.5,
+    "air_time": 0.856,
+    "cost": 0.872
+   },
+   {
+    "from": 25,
+    "to": 30,
+    "action": "JUMP_RIGHT",
+    "takeoff_x": -778.0,
+    "landing_x": -715.5,
+    "dy": 197.5,
+    "air_time": 0.801,
+    "cost": 0.797
+   },
+   {
+    "from": 26,
+    "to": 19,
+    "action": "JUMP_LEFT",
+    "takeoff_x": -752.0,
+    "landing_x": -806.1,
+    "dy": -53.0,
+    "air_time": 0.432,
+    "cost": 0.616
+   },
+   {
+    "from": 26,
+    "to": 20,
+    "action": "JUMP_LEFT",
+    "takeoff_x": -747.0,
+    "landing_x": -809.5,
+    "dy": 36.0,
+    "air_time": 0.614,
+    "cost": 0.595
+   },
+   {
+    "from": 26,
+    "to": 29,
+    "action": "JUMP_RIGHT",
+    "takeoff_x": -772.0,
+    "landing_x": -709.5,
+    "dy": 331.0,
+    "air_time": 0.916,
+    "cost": 0.964
+   },
+   {
+    "from": 26,
+    "to": 30,
+    "action": "JUMP_RIGHT",
+    "takeoff_x": -772.0,
+    "landing_x": -709.5,
+    "dy": 271.0,
+    "air_time": 0.867,
+    "cost": 0.889
+   },
+   {
+    "from": 26,
+    "to": 33,
+    "action": "JUMP_RIGHT",
+    "takeoff_x": -752.0,
+    "landing_x": -689.5,
+    "dy": -26.0,
+    "air_time": 0.503,
+    "cost": 0.583
+   },
+   {
+    "from": 26,
+    "to": 34,
+    "action": "JUMP_RIGHT",
+    "takeoff_x": -747.0,
+    "landing_x": -684.5,
+    "dy": 331.0,
+    "air_time": 0.916,
+    "cost": 0.964
+   },
+   {
+    "from": 27,
+    "to": 16,
+    "action": "JUMP_LEFT",
+    "takeoff_x": -772.0,
+    "landing_x": -834.5,
+    "dy": 240.0,
+    "air_time": 0.841,
+    "cost": 0.85
+   },
+   {
+    "from": 27,
+    "to": 21,
+    "action": "JUMP_LEFT",
+    "takeoff_x": -762.0,
+    "landing_x": -824.5,
+    "dy": 0.0,
+    "air_time": 0.555,
+    "cost": 0.55
+   },
+   {
+    "from": 27,
+    "to": 22,
+    "action": "JUMP_LEFT",
+    "takeoff_x": -762.0,
+    "landing_x": -813.0,
+    "dy": -60.0,
+    "air_time": 0.408,
+    "cost": 0.625
+   },
+   {
+    "from": 27,
+    "to": 29,
+    "action": "JUMP_RIGHT",
+    "takeoff_x": -772.0,
+    "landing_x": -709.5,
+    "dy": 60.0,
+    "air_time": 0.648,
+    "cost": 0.625
+   },
+   {
+    "from": 27,
+    "to": 30,
+    "action": "JUMP_RIGHT",
+    "takeoff_x": -772.0,
+    "landing_x": -709.5,
+    "dy": 0.0,
+    "air_time": 0.555,
+    "cost": 0.55
+   },
+   {
+    "from": 28,
+    "to": 19,
+    "action": "JUMP_LEFT",
+    "takeoff_x": -743.0,
+    "landing_x": -805.5,
+    "dy": -27.5,
+    "air_time": 0.5,
+    "cost": 0.584
+   },
+   {
+    "from": 28,
+    "to": 20,
+    "action": "JUMP_LEFT",
+    "takeoff_x": -738.0,
+    "landing_x": -800.5,
+    "dy": 61.5,
+    "air_time": 0.65,
+    "cost": 0.627
+   },
+   {
+    "from": 28,
+    "to": 24,
+    "action": "JUMP_LEFT",
+    "takeoff_x": -733.0,
+    "landing_x": -795.5,
+    "dy": 26.5,
+    "air_time": 0.599,
+    "cost": 0.583
+   },
+   {
+    "from": 28,
+    "to": 33,
+    "action": "JUMP_RIGHT",
+    "takeoff_x": -753.0,
+    "landing_x": -690.5,
+    "dy": -0.5,
+    "air_time": 0.554,
+    "cost": 0.551
+   },
+   {
+    "from": 28,
+    "to": 34,
+    "action": "JUMP_RIGHT",
+    "takeoff_x": -748.0,
+    "landing_x": -685.5,
+    "dy": 356.5,
+    "air_time": 0.936,
+    "cost": 0.996
+   },
+   {
+    "from": 29,
+    "to": 23,
+    "action": "JUMP_LEFT",
+    "takeoff_x": -713.0,
+    "landing_x": -775.5,
+    "dy": 180.0,
+    "air_time": 0.784,
+    "cost": 0.775
+   },
+   {
+    "from": 29,
+    "to": 27,
+    "action": "JUMP_LEFT",
+    "takeoff_x": -713.0,
+    "landing_x": -764.0,
+    "dy": -60.0,
+    "air_time": 0.408,
+    "cost": 0.625
+   },
+   {
+    "from": 29,
+    "to": 32,
+    "action": "JUMP_RIGHT",
+    "takeoff_x": -728.0,
+    "landing_x": -665.5,
+    "dy": 180.0,
+    "air_time": 0.784,
+    "cost": 0.775
+   },
+   {
+    "from": 29,
+    "to": 34,
+    "action": "JUMP_RIGHT",
+    "takeoff_x": -728.0,
+    "landing_x": -665.5,
+    "dy": 0.0,
+    "air_time": 0.555,
+    "cost": 0.55
+   },
+   {
+    "from": 30,
+    "to": 23,
+    "action": "JUMP_LEFT",
+    "takeoff_x": -713.0,
+    "landing_x": -775.5,
+    "dy": 240.0,
+    "air_time": 0.841,
+    "cost": 0.85
+   },
+   {
+    "from": 30,
+    "to": 27,
+    "action": "JUMP_LEFT",
+    "takeoff_x": -713.0,
+    "landing_x": -775.5,
+    "dy": 0.0,
+    "air_time": 0.555,
+    "cost": 0.55
+   },
+   {
+    "from": 30,
+    "to": 34,
+    "action": "JUMP_RIGHT",
+    "takeoff_x": -728.0,
+    "landing_x": -665.5,
+    "dy": 60.0,
+    "air_time": 0.648,
+    "cost": 0.625
+   },
+   {
+    "from": 32,
+    "to": 23,
+    "action": "JUMP_LEFT",
+    "takeoff_x": -705.0,
+    "landing_x": -767.5,
+    "dy": 0.0,
+    "air_time": 0.555,
+    "cost": 0.55
+   },
+   {
+    "from": 32,
+    "to": 37,
+    "action": "JUMP_RIGHT",
+    "takeoff_x": -650.0,
+    "landing_x": -587.5,
+    "dy": 30.0,
+    "air_time": 0.605,
+    "cost": 0.588
+   },
+   {
+    "from": 33,
+    "to": 19,
+    "action": "JUMP_LEFT",
+    "takeoff_x": -699.0,
+    "landing_x": -761.5,
+    "dy": -27.0,
+    "air_time": 0.501,
+    "cost": 0.584
+   },
+   {
+    "from": 33,
+    "to": 28,
+    "action": "JUMP_LEFT",
+    "takeoff_x": -679.0,
+    "landing_x": -741.5,
+    "dy": 0.5,
+    "air_time": 0.556,
+    "cost": 0.551
+   },
+   {
+    "from": 34,
+    "to": 23,
+    "action": "JUMP_LEFT",
+    "takeoff_x": -682.0,
+    "landing_x": -744.5,
+    "dy": 180.0,
+    "air_time": 0.784,
+    "cost": 0.775
+   },
+   {
+    "from": 34,
+    "to": 29,
+    "action": "JUMP_LEFT",
+    "takeoff_x": -657.0,
+    "landing_x": -719.5,
+    "dy": 0.0,
+    "air_time": 0.555,
+    "cost": 0.55
+   },
+   {
+    "from": 34,
+    "to": 30,
+    "action": "JUMP_LEFT",
+    "takeoff_x": -667.0,
+    "landing_x": -718.0,
+    "dy": -60.0,
+    "air_time": 0.408,
+    "cost": 0.625
+   },
+   {
+    "from": 34,
+    "to": 32,
+    "action": "JUMP_LEFT",
+    "takeoff_x": -647.0,
+    "landing_x": -709.5,
+    "dy": 180.0,
+    "air_time": 0.784,
+    "cost": 0.775
+   },
+   {
+    "from": 34,
+    "to": 37,
+    "action": "JUMP_RIGHT",
+    "takeoff_x": -647.0,
+    "landing_x": -584.5,
+    "dy": 210.0,
+    "air_time": 0.813,
+    "cost": 0.812
+   },
+   {
+    "from": 34,
+    "to": 38,
+    "action": "JUMP_RIGHT",
+    "takeoff_x": -657.0,
+    "landing_x": -594.5,
+    "dy": 0.0,
+    "air_time": 0.555,
+    "cost": 0.55
+   },
+   {
+    "from": 36,
+    "to": 38,
+    "action": "JUMP_RIGHT",
+    "takeoff_x": -638.0,
+    "landing_x": -575.5,
+    "dy": 222.5,
+    "air_time": 0.825,
+    "cost": 0.828
+   },
+   {
+    "from": 36,
+    "to": 39,
+    "action": "JUMP_RIGHT",
+    "takeoff_x": -633.0,
+    "landing_x": -570.5,
+    "dy": -19.5,
+    "air_time": 0.517,
+    "cost": 0.574
+   },
+   {
+    "from": 37,
+    "to": 32,
+    "action": "JUMP_LEFT",
+    "takeoff_x": -615.0,
+    "landing_x": -676.8,
+    "dy": -30.0,
+    "air_time": 0.494,
+    "cost": 0.588
+   },
+   {
+    "from": 37,
+    "to": 41,
+    "action": "JUMP_RIGHT",
+    "takeoff_x": -560.0,
+    "landing_x": -497.5,
+    "dy": 60.0,
+    "air_time": 0.648,
+    "cost": 0.625
+   },
+   {
+    "from": 38,
+    "to": 32,
+    "action": "JUMP_LEFT",
+    "takeoff_x": -615.0,
+    "landing_x": -677.5,
+    "dy": 180.0,
+    "air_time": 0.784,
+    "cost": 0.775
+   },
+   {
+    "from": 38,
+    "to": 34,
+    "action": "JUMP_LEFT",
+    "takeoff_x": -600.0,
+    "landing_x": -662.5,
+    "dy": 0.0,
+    "air_time": 0.555,
+    "cost": 0.55
+   },
+   {
+    "from": 38,
+    "to": 37,
+    "action": "JUMP_RIGHT",
+    "takeoff_x": -615.0,
+    "landing_x": -552.5,
+    "dy": 210.0,
+    "air_time": 0.813,
+    "cost": 0.812
+   },
+   {
+    "from": 38,
+    "to": 40,
+    "action": "JUMP_RIGHT",
+    "takeoff_x": -615.0,
+    "landing_x": -552.5,
+    "dy": 0.0,
+    "air_time": 0.555,
+    "cost": 0.55
+   },
+   {
+    "from": 38,
+    "to": 41,
+    "action": "JUMP_RIGHT",
+    "takeoff_x": -580.0,
+    "landing_x": -517.5,
+    "dy": 270.0,
+    "air_time": 0.867,
+    "cost": 0.888
+   },
+   {
+    "from": 38,
+    "to": 42,
+    "action": "JUMP_RIGHT",
+    "takeoff_x": -590.0,
+    "landing_x": -527.5,
+    "dy": 0.0,
+    "air_time": 0.555,
+    "cost": 0.55
+   },
+   {
+    "from": 39,
+    "to": 34,
+    "action": "JUMP_LEFT",
+    "takeoff_x": -593.0,
+    "landing_x": -655.5,
+    "dy": 242.0,
+    "air_time": 0.842,
+    "cost": 0.853
+   },
+   {
+    "from": 39,
+    "to": 36,
+    "action": "JUMP_LEFT",
+    "takeoff_x": -573.0,
+    "landing_x": -635.5,
+    "dy": 19.5,
+    "air_time": 0.588,
+    "cost": 0.574
+   },
+   {
+    "from": 39,
+    "to": 38,
+    "action": "JUMP_LEFT",
+    "takeoff_x": -533.0,
+    "landing_x": -595.5,
+    "dy": 242.0,
+    "air_time": 0.842,
+    "cost": 0.853
+   },
+   {
+    "from": 39,
+    "to": 41,
+    "action": "JUMP_RIGHT",
+    "takeoff_x": -558.0,
+    "landing_x": -495.5,
+    "dy": 512.0,
+    "air_time": 1.045,
+    "cost": 1.19
+   },
+   {
+    "from": 39,
+    "to": 42,
+    "action": "JUMP_RIGHT",
+    "takeoff_x": -593.0,
+    "landing_x": -530.5,
+    "dy": 242.0,
+    "air_time": 0.842,
+    "cost": 0.853
+   },
+   {
+    "from": 39,
+    "to": 43,
+    "action": "JUMP_RIGHT",
+    "takeoff_x": -523.0,
+    "landing_x": -460.5,
+    "dy": -10.2,
+    "air_time": 0.536,
+    "cost": 0.563
+   },
+   {
+    "from": 41,
+    "to": 37,
+    "action": "JUMP_LEFT",
+    "takeoff_x": -525.0,
+    "landing_x": -576.0,
+    "dy": -60.0,
+    "air_time": 0.408,
+    "cost": 0.625
+   },
+   {
+    "from": 41,
+    "to": 44,
+    "action": "JUMP_RIGHT",
+    "takeoff_x": -470.0,
+    "landing_x": -407.5,
+    "dy": 30.0,
+    "air_time": 0.605,
+    "cost": 0.588
+   },
+   {
+    "from": 43,
+    "to": 39,
+    "action": "JUMP_LEFT",
+    "takeoff_x": -492.0,
+    "landing_x": -554.5,
+    "dy": 10.2,
+    "air_time": 0.573,
+    "cost": 0.563
+   },
+   {
+    "from": 43,
+    "to": 44,
+    "action": "JUMP_RIGHT",
+    "takeoff_x": -467.0,
+    "landing_x": -404.5,
+    "dy": 552.2,
+    "air_time": 1.071,
+    "cost": 1.24
+   },
+   {
+    "from": 43,
+    "to": 45,
+    "action": "JUMP_RIGHT",
+    "takeoff_x": -432.0,
+    "landing_x": -369.5,
+    "dy": -5.8,
+    "air_time": 0.544,
+    "cost": 0.557
+   },
+   {
+    "from": 44,
+    "to": 41,
+    "action": "JUMP_LEFT",
+    "takeoff_x": -435.0,
+    "landing_x": -496.8,
+    "dy": -30.0,
+    "air_time": 0.494,
+    "cost": 0.588
+   },
+   {
+    "from": 44,
+    "to": 46,
+    "action": "JUMP_RIGHT",
+    "takeoff_x": -375.0,
+    "landing_x": -312.5,
+    "dy": 0.0,
+    "air_time": 0.555,
+    "cost": 0.55
+   },
+   {
+    "from": 45,
+    "to": 43,
+    "action": "JUMP_LEFT",
+    "takeoff_x": -402.0,
+    "landing_x": -464.5,
+    "dy": 5.8,
+    "air_time": 0.565,
+    "cost": 0.557
+   },
+   {
+    "from": 45,
+    "to": 44,
+    "action": "JUMP_LEFT",
+    "takeoff_x": -317.0,
+    "landing_x": -379.5,
+    "dy": 558.0,
+    "air_time": 1.074,
+    "cost": 1.248
+   },
+   {
+    "from": 45,
+    "to": 46,
+    "action": "JUMP_LEFT",
+    "takeoff_x": -252.0,
+    "landing_x": -314.5,
+    "dy": 558.0,
+    "air_time": 1.074,
+    "cost": 1.248
+   },
+   {
+    "from": 45,
+    "to": 46,
+    "action": "JUMP_RIGHT",
+    "takeoff_x": -332.0,
+    "landing_x": -269.5,
+    "dy": 558.0,
+    "air_time": 1.074,
+    "cost": 1.248
+   },
+   {
+    "from": 45,
+    "to": 47,
+    "action": "JUMP_RIGHT",
+    "takeoff_x": -252.0,
+    "landing_x": -189.5,
+    "dy": -7.8,
+    "air_time": 0.541,
+    "cost": 0.56
+   },
+   {
+    "from": 45,
+    "to": 48,
+    "action": "JUMP_RIGHT",
+    "takeoff_x": -252.0,
+    "landing_x": -189.5,
+    "dy": 258.0,
+    "air_time": 0.856,
+    "cost": 0.873
+   },
+   {
+    "from": 46,
+    "to": 44,
+    "action": "JUMP_LEFT",
+    "takeoff_x": -345.0,
+    "landing_x": -407.5,
+    "dy": 0.0,
+    "air_time": 0.555,
+    "cost": 0.55
+   },
+   {
+    "from": 46,
+    "to": 49,
+    "action": "JUMP_RIGHT",
+    "takeoff_x": -200.0,
+    "landing_x": -137.5,
+    "dy": 0.0,
+    "air_time": 0.555,
+    "cost": 0.55
+   },
+   {
+    "from": 47,
+    "to": 45,
+    "action": "JUMP_LEFT",
+    "takeoff_x": -220.0,
+    "landing_x": -282.5,
+    "dy": 7.8,
+    "air_time": 0.569,
+    "cost": 0.56
+   },
+   {
+    "from": 47,
+    "to": 46,
+    "action": "JUMP_LEFT",
+    "takeoff_x": -160.0,
+    "landing_x": -222.5,
+    "dy": 565.8,
+    "air_time": 1.079,
+    "cost": 1.257
+   },
+   {
+    "from": 47,
+    "to": 49,
+    "action": "JUMP_RIGHT",
+    "takeoff_x": -170.0,
+    "landing_x": -107.5,
+    "dy": 565.8,
+    "air_time": 1.079,
+    "cost": 1.257
+   },
+   {
+    "from": 47,
+    "to": 50,
+    "action": "JUMP_RIGHT",
+    "takeoff_x": -210.0,
+    "landing_x": -147.5,
+    "dy": 265.8,
+    "air_time": 0.863,
+    "cost": 0.882
+   },
+   {
+    "from": 47,
+    "to": 52,
+    "action": "JUMP_RIGHT",
+    "takeoff_x": -165.0,
+    "landing_x": -102.5,
+    "dy": 265.8,
+    "air_time": 0.863,
+    "cost": 0.882
+   },
+   {
+    "from": 47,
+    "to": 53,
+    "action": "JUMP_RIGHT",
+    "takeoff_x": -140.0,
+    "landing_x": -77.5,
+    "dy": -6.2,
+    "air_time": 0.544,
+    "cost": 0.558
+   },
+   {
+    "from": 47,
+    "to": 54,
+    "action": "JUMP_RIGHT",
+    "takeoff_x": -140.0,
+    "landing_x": -77.5,
+    "dy": 565.8,
+    "air_time": 1.079,
+    "cost": 1.257
+   },
+   {
+    "from": 47,
+    "to": 55,
+    "action": "JUMP_RIGHT",
+    "takeoff_x": -140.0,
+    "landing_x": -77.5,
+    "dy": 265.8,
+    "air_time": 0.863,
+    "cost": 0.882
+   },
+   {
+    "from": 49,
+    "to": 46,
+    "action": "JUMP_LEFT",
+    "takeoff_x": -165.0,
+    "landing_x": -227.5,
+    "dy": 0.0,
+    "air_time": 0.555,
+    "cost": 0.55
+   },
+   {
+    "from": 49,
+    "to": 54,
+    "action": "JUMP_RIGHT",
+    "takeoff_x": -110.0,
+    "landing_x": -47.5,
+    "dy": 0.0,
+    "air_time": 0.555,
+    "cost": 0.55
+   },
+   {
+    "from": 50,
+    "to": 46,
+    "action": "JUMP_LEFT",
+    "takeoff_x": -165.0,
+    "landing_x": -227.5,
+    "dy": 300.0,
+    "air_time": 0.892,
+    "cost": 0.925
+   },
+   {
+    "from": 50,
+    "to": 48,
+    "action": "JUMP_LEFT",
+    "takeoff_x": -130.0,
+    "landing_x": -192.5,
+    "dy": 0.0,
+    "air_time": 0.555,
+    "cost": 0.55
+   },
+   {
+    "from": 50,
+    "to": 49,
+    "action": "JUMP_RIGHT",
+    "takeoff_x": -165.0,
+    "landing_x": -102.5,
+    "dy": 300.0,
+    "air_time": 0.892,
+    "cost": 0.925
+   },
+   {
+    "from": 50,
+    "to": 52,
+    "action": "JUMP_RIGHT",
+    "takeoff_x": -165.0,
+    "landing_x": -102.5,
+    "dy": 0.0,
+    "air_time": 0.555,
+    "cost": 0.55
+   },
+   {
+    "from": 50,
+    "to": 54,
+    "action": "JUMP_RIGHT",
+    "takeoff_x": -130.0,
+    "landing_x": -67.5,
+    "dy": 300.0,
+    "air_time": 0.892,
+    "cost": 0.925
+   },
+   {
+    "from": 50,
+    "to": 55,
+    "action": "JUMP_RIGHT",
+    "takeoff_x": -140.0,
+    "landing_x": -77.5,
+    "dy": 0.0,
+    "air_time": 0.555,
+    "cost": 0.55
+   },
+   {
+    "from": 53,
+    "to": 47,
+    "action": "JUMP_LEFT",
+    "takeoff_x": -92.0,
+    "landing_x": -154.5,
+    "dy": 6.2,
+    "air_time": 0.566,
+    "cost": 0.558
+   },
+   {
+    "from": 53,
+    "to": 54,
+    "action": "JUMP_RIGHT",
+    "takeoff_x": -92.0,
+    "landing_x": -29.5,
+    "dy": 572.0,
+    "air_time": 1.083,
+    "cost": 1.265
+   },
+   {
+    "from": 53,
+    "to": 56,
+    "action": "JUMP_RIGHT",
+    "takeoff_x": -57.0,
+    "landing_x": 5.5,
+    "dy": -1.0,
+    "air_time": 0.553,
+    "cost": 0.551
+   },
+   {
+    "from": 54,
+    "to": 49,
+    "action": "JUMP_LEFT",
+    "takeoff_x": -75.0,
+    "landing_x": -137.5,
+    "dy": 0.0,
+    "air_time": 0.555,
+    "cost": 0.55
+   },
+   {
+    "from": 54,
+    "to": 57,
+    "action": "JUMP_RIGHT",
+    "takeoff_x": -20.0,
+    "landing_x": 42.5,
+    "dy": 0.0,
+    "air_time": 0.555,
+    "cost": 0.55
+   },
+   {
+    "from": 56,
+    "to": 53,
+    "action": "JUMP_LEFT",
+    "takeoff_x": -10.0,
+    "landing_x": -72.5,
+    "dy": 1.0,
+    "air_time": 0.557,
+    "cost": 0.551
+   },
+   {
+    "from": 56,
+    "to": 54,
+    "action": "JUMP_LEFT",
+    "takeoff_x": 45.0,
+    "landing_x": -17.5,
+    "dy": 573.0,
+    "air_time": 1.084,
+    "cost": 1.266
+   },
+   {
+    "from": 56,
+    "to": 57,
+    "action": "JUMP_RIGHT",
+    "takeoff_x": -20.0,
+    "landing_x": 42.5,
+    "dy": 573.0,
+    "air_time": 1.084,
+    "cost": 1.266
+   },
+   {
+    "from": 56,
+    "to": 58,
+    "action": "JUMP_RIGHT",
+    "takeoff_x": 45.0,
+    "landing_x": 107.5,
+    "dy": -1.0,
+    "air_time": 0.553,
+    "cost": 0.551
+   },
+   {
+    "from": 56,
+    "to": 59,
+    "action": "JUMP_RIGHT",
+    "takeoff_x": 50.0,
+    "landing_x": 112.5,
+    "dy": 573.0,
+    "air_time": 1.084,
+    "cost": 1.266
+   },
+   {
+    "from": 57,
+    "to": 54,
+    "action": "JUMP_LEFT",
+    "takeoff_x": 15.0,
+    "landing_x": -47.5,
+    "dy": 0.0,
+    "air_time": 0.555,
+    "cost": 0.55
+   },
+   {
+    "from": 57,
+    "to": 59,
+    "action": "JUMP_RIGHT",
+    "takeoff_x": 70.0,
+    "landing_x": 132.5,
+    "dy": 0.0,
+    "air_time": 0.555,
+    "cost": 0.55
+   },
+   {
+    "from": 58,
+    "to": 56,
+    "action": "JUMP_LEFT",
+    "takeoff_x": 81.0,
+    "landing_x": 18.5,
+    "dy": 1.0,
+    "air_time": 0.557,
+    "cost": 0.551
+   },
+   {
+    "from": 58,
+    "to": 60,
+    "action": "JUMP_RIGHT",
+    "takeoff_x": 131.0,
+    "landing_x": 193.5,
+    "dy": 7.8,
+    "air_time": 0.569,
+    "cost": 0.56
+   },
+   {
+    "from": 59,
+    "to": 57,
+    "action": "JUMP_LEFT",
+    "takeoff_x": 105.0,
+    "landing_x": 42.5,
+    "dy": 0.0,
+    "air_time": 0.555,
+    "cost": 0.55
+   },
+   {
+    "from": 59,
+    "to": 61,
+    "action": "JUMP_RIGHT",
+    "takeoff_x": 165.0,
+    "landing_x": 227.5,
+    "dy": 0.0,
+    "air_time": 0.555,
+    "cost": 0.55
+   },
+   {
+    "from": 60,
+    "to": 58,
+    "action": "JUMP_LEFT",
+    "takeoff_x": 166.0,
+    "landing_x": 103.5,
+    "dy": -7.8,
+    "air_time": 0.541,
+    "cost": 0.56
+   },
+   {
+    "from": 60,
+    "to": 59,
+    "action": "JUMP_LEFT",
+    "takeoff_x": 196.0,
+    "landing_x": 133.5,
+    "dy": 566.2,
+    "air_time": 1.08,
+    "cost": 1.258
+   },
+   {
+    "from": 60,
+    "to": 61,
+    "action": "JUMP_LEFT",
+    "takeoff_x": 376.0,
+    "landing_x": 313.5,
+    "dy": 566.2,
+    "air_time": 1.08,
+    "cost": 1.258
+   },
+   {
+    "from": 60,
+    "to": 61,
+    "action": "JUMP_RIGHT",
+    "takeoff_x": 251.0,
+    "landing_x": 313.5,
+    "dy": 566.2,
+    "air_time": 1.08,
+    "cost": 1.258
+   },
+   {
+    "from": 60,
+    "to": 62,
+    "action": "JUMP_RIGHT",
+    "takeoff_x": 411.0,
+    "landing_x": 473.5,
+    "dy": 536.2,
+    "air_time": 1.061,
+    "cost": 1.22
+   },
+   {
+    "from": 60,
+    "to": 63,
+    "action": "JUMP_RIGHT",
+    "takeoff_x": 481.0,
+    "landing_x": 543.5,
+    "dy": 5.7,
+    "air_time": 0.565,
+    "cost": 0.557
+   },
+   {
+    "from": 61,
+    "to": 59,
+    "action": "JUMP_LEFT",
+    "takeoff_x": 195.0,
+    "landing_x": 132.5,
+    "dy": 0.0,
+    "air_time": 0.555,
+    "cost": 0.55
+   },
+   {
+    "from": 61,
+    "to": 62,
+    "action": "JUMP_RIGHT",
+    "takeoff_x": 435.0,
+    "landing_x": 496.8,
+    "dy": -30.0,
+    "air_time": 0.494,
+    "cost": 0.588
+   },
+   {
+    "from": 62,
+    "to": 61,
+    "action": "JUMP_LEFT",
+    "takeoff_x": 465.0,
+    "landing_x": 402.5,
+    "dy": 30.0,
+    "air_time": 0.605,
+    "cost": 0.588
+   },
+   {
+    "from": 62,
+    "to": 65,
+    "action": "JUMP_RIGHT",
+    "takeoff_x": 525.0,
+    "landing_x": 576.0,
+    "dy": -60.0,
+    "air_time": 0.408,
+    "cost": 0.625
+   },
+   {
+    "from": 63,
+    "to": 60,
+    "action": "JUMP_LEFT",
+    "takeoff_x": 531.0,
+    "landing_x": 468.5,
+    "dy": -5.7,
+    "air_time": 0.545,
+    "cost": 0.557
+   },
+   {
+    "from": 63,
+    "to": 62,
+    "action": "JUMP_LEFT",
+    "takeoff_x": 551.0,
+    "landing_x": 488.5,
+    "dy": 530.5,
+    "air_time": 1.057,
+    "cost": 1.213
+   },
+   {
+    "from": 65,
+    "to": 62,
+    "action": "JUMP_LEFT",
+    "takeoff_x": 555.0,
+    "landing_x": 492.5,
+    "dy": 60.0,
+    "air_time": 0.648,
+    "cost": 0.625
+   },
+   {
+    "from": 65,
+    "to": 71,
+    "action": "JUMP_RIGHT",
+    "takeoff_x": 615.0,
+    "landing_x": 676.8,
+    "dy": -30.0,
+    "air_time": 0.494,
+    "cost": 0.588
+   },
+   {
+    "from": 66,
+    "to": 62,
+    "action": "JUMP_LEFT",
+    "takeoff_x": 555.0,
+    "landing_x": 492.5,
+    "dy": 330.0,
+    "air_time": 0.915,
+    "cost": 0.963
+   },
+   {
+    "from": 66,
+    "to": 64,
+    "action": "JUMP_LEFT",
+    "takeoff_x": 590.0,
+    "landing_x": 527.5,
+    "dy": 0.0,
+    "air_time": 0.555,
+    "cost": 0.55
+   },
+   {
+    "from": 66,
+    "to": 68,
+    "action": "JUMP_RIGHT",
+    "takeoff_x": 555.0,
+    "landing_x": 617.5,
+    "dy": 0.0,
+    "air_time": 0.555,
+    "cost": 0.55
+   },
+   {
+    "from": 66,
+    "to": 69,
+    "action": "JUMP_RIGHT",
+    "takeoff_x": 580.0,
+    "landing_x": 631.0,
+    "dy": -60.0,
+    "air_time": 0.408,
+    "cost": 0.625
+   },
+   {
+    "from": 66,
+    "to": 71,
+    "action": "JUMP_RIGHT",
+    "takeoff_x": 590.0,
+    "landing_x": 652.5,
+    "dy": 240.0,
+    "air_time": 0.841,
+    "cost": 0.85
+   },
+   {
+    "from": 66,
+    "to": 72,
+    "action": "JUMP_RIGHT",
+    "takeoff_x": 580.0,
+    "landing_x": 642.5,
+    "dy": 0.0,
+    "air_time": 0.555,
+    "cost": 0.55
+   },
+   {
+    "from": 69,
+    "to": 66,
+    "action": "JUMP_LEFT",
+    "takeoff_x": 637.0,
+    "landing_x": 574.5,
+    "dy": 60.0,
+    "air_time": 0.648,
+    "cost": 0.625
+   },
+   {
+    "from": 69,
+    "to": 71,
+    "action": "JUMP_RIGHT",
+    "takeoff_x": 622.0,
+    "landing_x": 684.5,
+    "dy": 300.0,
+    "air_time": 0.892,
+    "cost": 0.925
+   },
+   {
+    "from": 69,
+    "to": 74,
+    "action": "JUMP_RIGHT",
+    "takeoff_x": 637.0,
+    "landing_x": 699.5,
+    "dy": 0.0,
+    "air_time": 0.555,
+    "cost": 0.55
+   },
+   {
+    "from": 70,
+    "to": 63,
+    "action": "JUMP_LEFT",
+    "takeoff_x": 624.0,
+    "landing_x": 561.5,
+    "dy": 44.0,
+    "air_time": 0.625,
+    "cost": 0.605
+   },
+   {
+    "from": 70,
+    "to": 73,
+    "action": "JUMP_RIGHT",
+    "takeoff_x": 629.0,
+    "landing_x": 691.5,
+    "dy": -19.5,
+    "air_time": 0.517,
+    "cost": 0.574
+   },
+   {
+    "from": 70,
+    "to": 74,
+    "action": "JUMP_RIGHT",
+    "takeoff_x": 629.0,
+    "landing_x": 691.5,
+    "dy": 184.5,
+    "air_time": 0.789,
+    "cost": 0.781
+   },
+   {
+    "from": 71,
+    "to": 65,
+    "action": "JUMP_LEFT",
+    "takeoff_x": 645.0,
+    "landing_x": 582.5,
+    "dy": 30.0,
+    "air_time": 0.605,
+    "cost": 0.588
+   },
+   {
+    "from": 71,
+    "to": 75,
+    "action": "JUMP_RIGHT",
+    "takeoff_x": 700.0,
+    "landing_x": 762.5,
+    "dy": 0.0,
+    "air_time": 0.555,
+    "cost": 0.55
+   },
+   {
+    "from": 73,
+    "to": 70,
+    "action": "JUMP_LEFT",
+    "takeoff_x": 689.0,
+    "landing_x": 626.5,
+    "dy": 19.5,
+    "air_time": 0.588,
+    "cost": 0.574
+   },
+   {
+    "from": 73,
+    "to": 74,
+    "action": "JUMP_LEFT",
+    "takeoff_x": 739.0,
+    "landing_x": 676.5,
+    "dy": 204.0,
+    "air_time": 0.808,
+    "cost": 0.805
+   },
+   {
+    "from": 73,
+    "to": 74,
+    "action": "JUMP_RIGHT",
+    "takeoff_x": 659.0,
+    "landing_x": 721.5,
+    "dy": 204.0,
+    "air_time": 0.808,
+    "cost": 0.805
+   },
+   {
+    "from": 73,
+    "to": 75,
+    "action": "JUMP_RIGHT",
+    "takeoff_x": 684.0,
+    "landing_x": 746.5,
+    "dy": 504.0,
+    "air_time": 1.04,
+    "cost": 1.18
+   },
+   {
+    "from": 73,
+    "to": 76,
+    "action": "JUMP_RIGHT",
+    "takeoff_x": 739.0,
+    "landing_x": 801.5,
+    "dy": -10.2,
+    "air_time": 0.536,
+    "cost": 0.563
+   },
+   {
+    "from": 73,
+    "to": 77,
+    "action": "JUMP_RIGHT",
+    "takeoff_x": 734.0,
+    "landing_x": 796.5,
+    "dy": 204.0,
+    "air_time": 0.808,
+    "cost": 0.805
+   },
+   {
+    "from": 74,
+    "to": 68,
+    "action": "JUMP_LEFT",
+    "takeoff_x": 683.0,
+    "landing_x": 620.5,
+    "dy": 60.0,
+    "air_time": 0.648,
+    "cost": 0.625
+   },
+   {
+    "from": 74,
+    "to": 69,
+    "action": "JUMP_LEFT",
+    "takeoff_x": 693.0,
+    "landing_x": 630.5,
+    "dy": 0.0,
+    "air_time": 0.555,
+    "cost": 0.55
+   },
+   {
+    "from": 74,
+    "to": 72,
+    "action": "JUMP_LEFT",
+    "takeoff_x": 703.0,
+    "landing_x": 640.5,
+    "dy": 60.0,
+    "air_time": 0.648,
+    "cost": 0.625
+   },
+   {
+    "from": 74,
+    "to": 75,
+    "action": "JUMP_RIGHT",
+    "takeoff_x": 703.0,
+    "landing_x": 765.5,
+    "dy": 300.0,
+    "air_time": 0.892,
+    "cost": 0.925
+   },
+   {
+    "from": 75,
+    "to": 71,
+    "action": "JUMP_LEFT",
+    "takeoff_x": 735.0,
+    "landing_x": 672.5,
+    "dy": 0.0,
+    "air_time": 0.555,
+    "cost": 0.55
+   },
+   {
+    "from": 75,
+    "to": 78,
+    "action": "JUMP_RIGHT",
+    "takeoff_x": 790.0,
+    "landing_x": 852.5,
+    "dy": 0.0,
+    "air_time": 0.555,
+    "cost": 0.55
+   },
+   {
+    "from": 76,
+    "to": 73,
+    "action": "JUMP_LEFT",
+    "takeoff_x": 770.0,
+    "landing_x": 707.5,
+    "dy": 10.2,
+    "air_time": 0.573,
+    "cost": 0.563
+   },
+   {
+    "from": 76,
+    "to": 78,
+    "action": "JUMP_RIGHT",
+    "takeoff_x": 825.0,
+    "landing_x": 887.5,
+    "dy": 514.2,
+    "air_time": 1.046,
+    "cost": 1.193
+   },
+   {
+    "from": 76,
+    "to": 79,
+    "action": "JUMP_RIGHT",
+    "takeoff_x": 780.0,
+    "landing_x": 842.5,
+    "dy": 214.2,
+    "air_time": 0.817,
+    "cost": 0.818
+   },
+   {
+    "from": 76,
+    "to": 80,
+    "action": "JUMP_RIGHT",
+    "takeoff_x": 830.0,
+    "landing_x": 892.5,
+    "dy": -5.8,
+    "air_time": 0.544,
+    "cost": 0.557
+   },
+   {
+    "from": 76,
+    "to": 81,
+    "action": "JUMP_RIGHT",
+    "takeoff_x": 825.0,
+    "landing_x": 887.5,
+    "dy": 214.2,
+    "air_time": 0.817,
+    "cost": 0.818
+   },
+   {
+    "from": 78,
+    "to": 75,
+    "action": "JUMP_LEFT",
+    "takeoff_x": 825.0,
+    "landing_x": 762.5,
+    "dy": 0.0,
+    "air_time": 0.555,
+    "cost": 0.55
+   },
+   {
+    "from": 78,
+    "to": 82,
+    "action": "JUMP_RIGHT",
+    "takeoff_x": 880.0,
+    "landing_x": 942.5,
+    "dy": 0.0,
+    "air_time": 0.555,
+    "cost": 0.55
+   },
+   {
+    "from": 79,
+    "to": 75,
+    "action": "JUMP_LEFT",
+    "takeoff_x": 825.0,
+    "landing_x": 762.5,
+    "dy": 300.0,
+    "air_time": 0.892,
+    "cost": 0.925
+   },
+   {
+    "from": 79,
+    "to": 77,
+    "action": "JUMP_LEFT",
+    "takeoff_x": 860.0,
+    "landing_x": 797.5,
+    "dy": 0.0,
+    "air_time": 0.555,
+    "cost": 0.55
+   },
+   {
+    "from": 79,
+    "to": 78,
+    "action": "JUMP_RIGHT",
+    "takeoff_x": 825.0,
+    "landing_x": 887.5,
+    "dy": 300.0,
+    "air_time": 0.892,
+    "cost": 0.925
+   },
+   {
+    "from": 79,
+    "to": 81,
+    "action": "JUMP_RIGHT",
+    "takeoff_x": 825.0,
+    "landing_x": 887.5,
+    "dy": 0.0,
+    "air_time": 0.555,
+    "cost": 0.55
+   },
+   {
+    "from": 79,
+    "to": 82,
+    "action": "JUMP_RIGHT",
+    "takeoff_x": 860.0,
+    "landing_x": 922.5,
+    "dy": 300.0,
+    "air_time": 0.892,
+    "cost": 0.925
+   },
+   {
+    "from": 79,
+    "to": 83,
+    "action": "JUMP_RIGHT",
+    "takeoff_x": 850.0,
+    "landing_x": 912.5,
+    "dy": 0.0,
+    "air_time": 0.555,
+    "cost": 0.55
+   },
+   {
+    "from": 80,
+    "to": 76,
+    "action": "JUMP_LEFT",
+    "takeoff_x": 860.0,
+    "landing_x": 797.5,
+    "dy": 5.8,
+    "air_time": 0.565,
+    "cost": 0.557
+   },
+   {
+    "from": 80,
+    "to": 79,
+    "action": "JUMP_LEFT",
+    "takeoff_x": 920.0,
+    "landing_x": 857.5,
+    "dy": 220.0,
+    "air_time": 0.822,
+    "cost": 0.825
+   },
+   {
+    "from": 80,
+    "to": 81,
+    "action": "JUMP_LEFT",
+    "takeoff_x": 950.0,
+    "landing_x": 887.5,
+    "dy": 220.0,
+    "air_time": 0.822,
+    "cost": 0.825
+   },
+   {
+    "from": 80,
+    "to": 82,
+    "action": "JUMP_RIGHT",
+    "takeoff_x": 880.0,
+    "landing_x": 942.5,
+    "dy": 520.0,
+    "air_time": 1.05,
+    "cost": 1.2
+   },
+   {
+    "from": 80,
+    "to": 83,
+    "action": "JUMP_LEFT",
+    "takeoff_x": 975.0,
+    "landing_x": 912.5,
+    "dy": 220.0,
+    "air_time": 0.822,
+    "cost": 0.825
+   },
+   {
+    "from": 80,
+    "to": 84,
+    "action": "JUMP_RIGHT",
+    "takeoff_x": 970.0,
+    "landing_x": 1032.5,
+    "dy": 520.0,
+    "air_time": 1.05,
+    "cost": 1.2
+   },
+   {
+    "from": 80,
+    "to": 85,
+    "action": "JUMP_RIGHT",
+    "takeoff_x": 1010.0,
+    "landing_x": 1072.5,
+    "dy": -7.8,
+    "air_time": 0.541,
+    "cost": 0.56
+   },
+   {
+    "from": 82,
+    "to": 78,
+    "action": "JUMP_LEFT",
+    "takeoff_x": 915.0,
+    "landing_x": 852.5,
+    "dy": 0.0,
+    "air_time": 0.555,
+    "cost": 0.55
+   },
+   {
+    "from": 82,
+    "to": 84,
+    "action": "JUMP_RIGHT",
+    "takeoff_x": 970.0,
+    "landing_x": 1032.5,
+    "dy": 0.0,
+    "air_time": 0.555,
+    "cost": 0.55
+   },
+   {
+    "from": 84,
+    "to": 82,
+    "action": "JUMP_LEFT",
+    "takeoff_x": 1005.0,
+    "landing_x": 942.5,
+    "dy": 0.0,
+    "air_time": 0.555,
+    "cost": 0.55
+   },
+   {
+    "from": 84,
+    "to": 86,
+    "action": "JUMP_RIGHT",
+    "takeoff_x": 1060.0,
+    "landing_x": 1122.5,
+    "dy": 0.0,
+    "air_time": 0.555,
+    "cost": 0.55
+   },
+   {
+    "from": 85,
+    "to": 80,
+    "action": "JUMP_LEFT",
+    "takeoff_x": 1042.0,
+    "landing_x": 979.5,
+    "dy": 7.8,
+    "air_time": 0.569,
+    "cost": 0.56
+   },
+   {
+    "from": 85,
+    "to": 84,
+    "action": "JUMP_LEFT",
+    "takeoff_x": 1102.0,
+    "landing_x": 1039.5,
+    "dy": 527.8,
+    "air_time": 1.055,
+    "cost": 1.21
+   },
+   {
+    "from": 85,
+    "to": 86,
+    "action": "JUMP_RIGHT",
+    "takeoff_x": 1062.0,
+    "landing_x": 1124.5,
+    "dy": 527.8,
+    "air_time": 1.055,
+    "cost": 1.21
+   },
+   {
+    "from": 85,
+    "to": 87,
+    "action": "JUMP_RIGHT",
+    "takeoff_x": 1117.0,
+    "landing_x": 1179.5,
+    "dy": -5.4,
+    "air_time": 0.545,
+    "cost": 0.557
+   },
+   {
+    "from": 85,
+    "to": 88,
+    "action": "JUMP_RIGHT",
+    "takeoff_x": 1122.0,
+    "landing_x": 1184.5,
+    "dy": 527.8,
+    "air_time": 1.055,
+    "cost": 1.21
+   },
+   {
+    "from": 86,
+    "to": 84,
+    "action": "JUMP_LEFT",
+    "takeoff_x": 1095.0,
+    "landing_x": 1032.5,
+    "dy": 0.0,
+    "air_time": 0.555,
+    "cost": 0.55
+   },
+   {
+    "from": 86,
+    "to": 88,
+    "action": "JUMP_RIGHT",
+    "takeoff_x": 1150.0,
+    "landing_x": 1212.5,
+    "dy": 0.0,
+    "air_time": 0.555,
+    "cost": 0.55
+   },
+   {
+    "from": 87,
+    "to": 85,
+    "action": "JUMP_LEFT",
+    "takeoff_x": 1152.0,
+    "landing_x": 1089.5,
+    "dy": 5.4,
+    "air_time": 0.565,
+    "cost": 0.557
+   },
+   {
+    "from": 87,
+    "to": 88,
+    "action": "JUMP_RIGHT",
+    "takeoff_x": 1152.0,
+    "landing_x": 1214.5,
+    "dy": 533.2,
+    "air_time": 1.059,
+    "cost": 1.217
+   },
+   {
+    "from": 87,
+    "to": 89,
+    "action": "JUMP_RIGHT",
+    "takeoff_x": 1207.0,
+    "landing_x": 1269.5,
+    "dy": -1.8,
+    "air_time": 0.552,
+    "cost": 0.552
+   },
+   {
+    "from": 87,
+    "to": 90,
+    "action": "JUMP_RIGHT",
+    "takeoff_x": 1207.0,
+    "landing_x": 1269.5,
+    "dy": 533.2,
+    "air_time": 1.059,
+    "cost": 1.217
+   },
+   {
+    "from": 88,
+    "to": 86,
+    "action": "JUMP_LEFT",
+    "takeoff_x": 1185.0,
+    "landing_x": 1122.5,
+    "dy": 0.0,
+    "air_time": 0.555,
+    "cost": 0.55
+   },
+   {
+    "from": 88,
+    "to": 90,
+    "action": "JUMP_RIGHT",
+    "takeoff_x": 1240.0,
+    "landing_x": 1302.5,
+    "dy": 0.0,
+    "air_time": 0.555,
+    "cost": 0.55
+   },
+   {
+    "from": 89,
+    "to": 87,
+    "action": "JUMP_LEFT",
+    "takeoff_x": 1242.0,
+    "landing_x": 1179.5,
+    "dy": 1.8,
+    "air_time": 0.558,
+    "cost": 0.552
+   },
+   {
+    "from": 89,
+    "to": 88,
+    "action": "JUMP_LEFT",
+    "takeoff_x": 1297.0,
+    "landing_x": 1234.5,
+    "dy": 535.0,
+    "air_time": 1.06,
+    "cost": 1.219
+   },
+   {
+    "from": 89,
+    "to": 90,
+    "action": "JUMP_RIGHT",
+    "takeoff_x": 1242.0,
+    "landing_x": 1304.5,
+    "dy": 535.0,
+    "air_time": 1.06,
+    "cost": 1.219
+   },
+   {
+    "from": 89,
+    "to": 91,
+    "action": "JUMP_RIGHT",
+    "takeoff_x": 1302.0,
+    "landing_x": 1364.5,
+    "dy": -1.0,
+    "air_time": 0.553,
+    "cost": 0.551
+   },
+   {
+    "from": 89,
+    "to": 92,
+    "action": "JUMP_RIGHT",
+    "takeoff_x": 1307.0,
+    "landing_x": 1369.5,
+    "dy": 535.0,
+    "air_time": 1.06,
+    "cost": 1.219
+   },
+   {
+    "from": 90,
+    "to": 88,
+    "action": "JUMP_LEFT",
+    "takeoff_x": 1275.0,
+    "landing_x": 1212.5,
+    "dy": 0.0,
+    "air_time": 0.555,
+    "cost": 0.55
+   },
+   {
+    "from": 90,
+    "to": 92,
+    "action": "JUMP_RIGHT",
+    "takeoff_x": 1330.0,
+    "landing_x": 1392.5,
+    "dy": 0.0,
+    "air_time": 0.555,
+    "cost": 0.55
+   },
+   {
+    "from": 91,
+    "to": 89,
+    "action": "JUMP_LEFT",
+    "takeoff_x": 1342.0,
+    "landing_x": 1279.5,
+    "dy": 1.0,
+    "air_time": 0.557,
+    "cost": 0.551
+   },
+   {
+    "from": 91,
+    "to": 93,
+    "action": "JUMP_RIGHT",
+    "takeoff_x": 1362.0,
+    "landing_x": 1424.5,
+    "dy": 6.0,
+    "air_time": 0.566,
+    "cost": 0.557
+   },
+   {
+    "from": 91,
+    "to": 95,
+    "action": "JUMP_RIGHT",
+    "takeoff_x": 1392.0,
+    "landing_x": 1454.5,
+    "dy": 9.5,
+    "air_time": 0.572,
+    "cost": 0.562
+   },
+   {
+    "from": 92,
+    "to": 90,
+    "action": "JUMP_LEFT",
+    "takeoff_x": 1365.0,
+    "landing_x": 1302.5,
+    "dy": 0.0,
+    "air_time": 0.555,
+    "cost": 0.55
+   },
+   {
+    "from": 92,
+    "to": 94,
+    "action": "JUMP_RIGHT",
+    "takeoff_x": 1425.0,
+    "landing_x": 1486.8,
+    "dy": -30.0,
+    "air_time": 0.494,
+    "cost": 0.588
+   },
+   {
+    "from": 93,
+    "to": 91,
+    "action": "JUMP_LEFT",
+    "takeoff_x": 1422.0,
+    "landing_x": 1359.5,
+    "dy": -6.0,
+    "air_time": 0.544,
+    "cost": 0.557
+   },
+   {
+    "from": 93,
+    "to": 92,
+    "action": "JUMP_LEFT",
+    "takeoff_x": 1422.0,
+    "landing_x": 1359.5,
+    "dy": 530.0,
+    "air_time": 1.057,
+    "cost": 1.212
+   },
+   {
+    "from": 93,
+    "to": 95,
+    "action": "JUMP_RIGHT",
+    "takeoff_x": 1422.0,
+    "landing_x": 1484.5,
+    "dy": 3.5,
+    "air_time": 0.561,
+    "cost": 0.554
+   },
+   {
+    "from": 94,
+    "to": 92,
+    "action": "JUMP_LEFT",
+    "takeoff_x": 1455.0,
+    "landing_x": 1392.5,
+    "dy": 30.0,
+    "air_time": 0.605,
+    "cost": 0.588
+   },
+   {
+    "from": 94,
+    "to": 96,
+    "action": "JUMP_RIGHT",
+    "takeoff_x": 1515.0,
+    "landing_x": 1576.8,
+    "dy": -30.0,
+    "air_time": 0.494,
+    "cost": 0.588
+   },
+   {
+    "from": 95,
+    "to": 91,
+    "action": "JUMP_LEFT",
+    "takeoff_x": 1455.0,
+    "landing_x": 1392.5,
+    "dy": -9.5,
+    "air_time": 0.537,
+    "cost": 0.562
+   },
+   {
+    "from": 95,
+    "to": 92,
+    "action": "JUMP_LEFT",
+    "takeoff_x": 1455.0,
+    "landing_x": 1392.5,
+    "dy": 526.5,
+    "air_time": 1.054,
+    "cost": 1.208
+   },
+   {
+    "from": 95,
+    "to": 93,
+    "action": "JUMP_LEFT",
+    "takeoff_x": 1485.0,
+    "landing_x": 1422.5,
+    "dy": -3.5,
+    "air_time": 0.549,
+    "cost": 0.554
+   },
+   {
+    "from": 95,
+    "to": 94,
+    "action": "JUMP_LEFT",
+    "takeoff_x": 1545.0,
+    "landing_x": 1482.5,
+    "dy": 496.5,
+    "air_time": 1.035,
+    "cost": 1.171
+   },
+   {
+    "from": 95,
+    "to": 96,
+    "action": "JUMP_LEFT",
+    "takeoff_x": 1680.0,
+    "landing_x": 1617.5,
+    "dy": 466.5,
+    "air_time": 1.015,
+    "cost": 1.133
+   },
+   {
+    "from": 95,
+    "to": 96,
+    "action": "JUMP_RIGHT",
+    "takeoff_x": 1555.0,
+    "landing_x": 1617.5,
+    "dy": 466.5,
+    "air_time": 1.015,
+    "cost": 1.133
+   },
+   {
+    "from": 95,
+    "to": 97,
+    "action": "JUMP_LEFT",
+    "takeoff_x": 1760.0,
+    "landing_x": 1697.5,
+    "dy": 106.5,
+    "air_time": 0.706,
+    "cost": 0.683
+   },
+   {
+    "from": 95,
+    "to": 97,
+    "action": "JUMP_RIGHT",
+    "takeoff_x": 1645.0,
+    "landing_x": 1707.5,
+    "dy": 106.5,
+    "air_time": 0.706,
+    "cost": 0.683
+   },
+   {
+    "from": 95,
+    "to": 99,
+    "action": "JUMP_RIGHT",
+    "takeoff_x": 1690.0,
+    "landing_x": 1752.5,
+    "dy": 106.5,
+    "air_time": 0.706,
+    "cost": 0.683
+   },
+   {
+    "from": 95,
+    "to": 100,
+    "action": "JUMP_RIGHT",
+    "takeoff_x": 1740.0,
+    "landing_x": 1802.5,
+    "dy": 4.0,
+    "air_time": 0.562,
+    "cost": 0.555
+   },
+   {
+    "from": 96,
+    "to": 94,
+    "action": "JUMP_LEFT",
+    "takeoff_x": 1545.0,
+    "landing_x": 1482.5,
+    "dy": 30.0,
+    "air_time": 0.605,
+    "cost": 0.588
+   },
+   {
+    "from": 96,
+    "to": 98,
+    "action": "JUMP_RIGHT",
+    "takeoff_x": 1695.0,
+    "landing_x": 1756.8,
+    "dy": -30.0,
+    "air_time": 0.494,
+    "cost": 0.588
+   },
+   {
+    "from": 97,
+    "to": 96,
+    "action": "JUMP_LEFT",
+    "takeoff_x": 1702.0,
+    "landing_x": 1639.5,
+    "dy": 360.0,
+    "air_time": 0.939,
+    "cost": 1.0
+   },
+   {
+    "from": 97,
+    "to": 99,
+    "action": "JUMP_RIGHT",
+    "takeoff_x": 1702.0,
+    "landing_x": 1764.5,
+    "dy": 0.0,
+    "air_time": 0.555,
+    "cost": 0.55
+   },
+   {
+    "from": 98,
+    "to": 96,
+    "action": "JUMP_LEFT",
+    "takeoff_x": 1725.0,
+    "landing_x": 1662.5,
+    "dy": 30.0,
+    "air_time": 0.605,
+    "cost": 0.588
+   },
+   {
+    "from": 98,
+    "to": 103,
+    "action": "JUMP_RIGHT",
+    "takeoff_x": 1785.0,
+    "landing_x": 1846.8,
+    "dy": -30.0,
+    "air_time": 0.494,
+    "cost": 0.588
+   },
+   {
+    "from": 99,
+    "to": 96,
+    "action": "JUMP_LEFT",
+    "takeoff_x": 1748.0,
+    "landing_x": 1685.5,
+    "dy": 360.0,
+    "air_time": 0.939,
+    "cost": 1.0
+   },
+   {
+    "from": 99,
+    "to": 97,
+    "action": "JUMP_LEFT",
+    "takeoff_x": 1758.0,
+    "landing_x": 1695.5,
+    "dy": 0.0,
+    "air_time": 0.555,
+    "cost": 0.55
+   },
+   {
+    "from": 99,
+    "to": 102,
+    "action": "JUMP_RIGHT",
+    "takeoff_x": 1748.0,
+    "landing_x": 1810.5,
+    "dy": 0.0,
+    "air_time": 0.555,
+    "cost": 0.55
+   },
+   {
+    "from": 99,
+    "to": 104,
+    "action": "JUMP_RIGHT",
+    "takeoff_x": 1758.0,
+    "landing_x": 1820.5,
+    "dy": 60.0,
+    "air_time": 0.648,
+    "cost": 0.625
+   },
+   {
+    "from": 100,
+    "to": 95,
+    "action": "JUMP_LEFT",
+    "takeoff_x": 1792.0,
+    "landing_x": 1729.5,
+    "dy": -4.0,
+    "air_time": 0.548,
+    "cost": 0.555
+   },
+   {
+    "from": 100,
+    "to": 99,
+    "action": "JUMP_LEFT",
+    "takeoff_x": 1812.0,
+    "landing_x": 1749.5,
+    "dy": 102.5,
+    "air_time": 0.701,
+    "cost": 0.678
+   },
+   {
+    "from": 100,
+    "to": 104,
+    "action": "JUMP_RIGHT",
+    "takeoff_x": 1792.0,
+    "landing_x": 1854.5,
+    "dy": 162.5,
+    "air_time": 0.767,
+    "cost": 0.753
+   },
+   {
+    "from": 102,
+    "to": 98,
+    "action": "JUMP_LEFT",
+    "takeoff_x": 1807.0,
+    "landing_x": 1744.5,
+    "dy": 330.0,
+    "air_time": 0.915,
+    "cost": 0.963
+   },
+   {
+    "from": 102,
+    "to": 99,
+    "action": "JUMP_LEFT",
+    "takeoff_x": 1807.0,
+    "landing_x": 1744.5,
+    "dy": 0.0,
+    "air_time": 0.555,
+    "cost": 0.55
+   },
+   {
+    "from": 102,
+    "to": 104,
+    "action": "JUMP_RIGHT",
+    "takeoff_x": 1792.0,
+    "landing_x": 1854.5,
+    "dy": 60.0,
+    "air_time": 0.648,
+    "cost": 0.625
+   },
+   {
+    "from": 103,
+    "to": 98,
+    "action": "JUMP_LEFT",
+    "takeoff_x": 1815.0,
+    "landing_x": 1752.5,
+    "dy": 30.0,
+    "air_time": 0.605,
+    "cost": 0.588
+   },
+   {
+    "from": 103,
+    "to": 108,
+    "action": "JUMP_RIGHT",
+    "takeoff_x": 1870.0,
+    "landing_x": 1932.5,
+    "dy": 0.0,
+    "air_time": 0.555,
+    "cost": 0.55
+   },
+   {
+    "from": 104,
+    "to": 98,
+    "action": "JUMP_LEFT",
+    "takeoff_x": 1815.0,
+    "landing_x": 1752.5,
+    "dy": 270.0,
+    "air_time": 0.867,
+    "cost": 0.888
+   },
+   {
+    "from": 104,
+    "to": 99,
+    "action": "JUMP_LEFT",
+    "takeoff_x": 1815.0,
+    "landing_x": 1764.0,
+    "dy": -60.0,
+    "air_time": 0.408,
+    "cost": 0.625
+   },
+   {
+    "from": 104,
+    "to": 101,
+    "action": "JUMP_LEFT",
+    "takeoff_x": 1850.0,
+    "landing_x": 1787.5,
+    "dy": 0.0,
+    "air_time": 0.555,
+    "cost": 0.55
+   },
+   {
+    "from": 104,
+    "to": 102,
+    "action": "JUMP_LEFT",
+    "takeoff_x": 1850.0,
+    "landing_x": 1799.0,
+    "dy": -60.0,
+    "air_time": 0.408,
+    "cost": 0.625
+   },
+   {
+    "from": 104,
+    "to": 106,
+    "action": "JUMP_RIGHT",
+    "takeoff_x": 1815.0,
+    "landing_x": 1877.5,
+    "dy": 60.0,
+    "air_time": 0.648,
+    "cost": 0.625
+   },
+   {
+    "from": 104,
+    "to": 107,
+    "action": "JUMP_RIGHT",
+    "takeoff_x": 1815.0,
+    "landing_x": 1877.5,
+    "dy": 0.0,
+    "air_time": 0.555,
+    "cost": 0.55
+   },
+   {
+    "from": 104,
+    "to": 109,
+    "action": "JUMP_RIGHT",
+    "takeoff_x": 1840.0,
+    "landing_x": 1902.5,
+    "dy": 60.0,
+    "air_time": 0.648,
+    "cost": 0.625
+   },
+   {
+    "from": 104,
+    "to": 110,
+    "action": "JUMP_RIGHT",
+    "takeoff_x": 1840.0,
+    "landing_x": 1902.5,
+    "dy": 0.0,
+    "air_time": 0.555,
+    "cost": 0.55
+   },
+   {
+    "from": 108,
+    "to": 103,
+    "action": "JUMP_LEFT",
+    "takeoff_x": 1905.0,
+    "landing_x": 1842.5,
+    "dy": 0.0,
+    "air_time": 0.555,
+    "cost": 0.55
+   },
+   {
+    "from": 108,
+    "to": 113,
+    "action": "JUMP_RIGHT",
+    "takeoff_x": 1960.0,
+    "landing_x": 2022.5,
+    "dy": 0.0,
+    "air_time": 0.555,
+    "cost": 0.55
+   },
+   {
+    "from": 111,
+    "to": 103,
+    "action": "JUMP_LEFT",
+    "takeoff_x": 1928.0,
+    "landing_x": 1865.5,
+    "dy": 180.0,
+    "air_time": 0.784,
+    "cost": 0.775
+   },
+   {
+    "from": 111,
+    "to": 106,
+    "action": "JUMP_LEFT",
+    "takeoff_x": 1943.0,
+    "landing_x": 1880.5,
+    "dy": 0.0,
+    "air_time": 0.555,
+    "cost": 0.55
+   },
+   {
+    "from": 111,
+    "to": 107,
+    "action": "JUMP_LEFT",
+    "takeoff_x": 1928.0,
+    "landing_x": 1877.0,
+    "dy": -60.0,
+    "air_time": 0.408,
+    "cost": 0.625
+   },
+   {
+    "from": 111,
+    "to": 108,
+    "action": "JUMP_LEFT",
+    "takeoff_x": 1963.0,
+    "landing_x": 1900.5,
+    "dy": 180.0,
+    "air_time": 0.784,
+    "cost": 0.775
+   },
+   {
+    "from": 111,
+    "to": 109,
+    "action": "JUMP_LEFT",
+    "takeoff_x": 1963.0,
+    "landing_x": 1900.5,
+    "dy": 0.0,
+    "air_time": 0.555,
+    "cost": 0.55
+   },
+   {
+    "from": 111,
+    "to": 110,
+    "action": "JUMP_LEFT",
+    "takeoff_x": 1953.0,
+    "landing_x": 1902.0,
+    "dy": -60.0,
+    "air_time": 0.408,
+    "cost": 0.625
+   },
+   {
+    "from": 111,
+    "to": 112,
+    "action": "JUMP_RIGHT",
+    "takeoff_x": 1958.0,
+    "landing_x": 1996.7,
+    "dy": -76.0,
+    "air_time": 0.309,
+    "cost": 0.645
+   },
+   {
+    "from": 111,
+    "to": 113,
+    "action": "JUMP_RIGHT",
+    "takeoff_x": 1963.0,
+    "landing_x": 2025.5,
+    "dy": 180.0,
+    "air_time": 0.784,
+    "cost": 0.775
+   },
+   {
+    "from": 111,
+    "to": 114,
+    "action": "JUMP_RIGHT",
+    "takeoff_x": 1928.0,
+    "landing_x": 1990.5,
+    "dy": 0.0,
+    "air_time": 0.555,
+    "cost": 0.55
+   },
+   {
+    "from": 112,
+    "to": 111,
+    "action": "JUMP_LEFT",
+    "takeoff_x": 2010.0,
+    "landing_x": 1947.5,
+    "dy": 76.0,
+    "air_time": 0.669,
+    "cost": 0.645
+   },
+   {
+    "from": 112,
+    "to": 115,
+    "action": "JUMP_RIGHT",
+    "takeoff_x": 2000.0,
+    "landing_x": 2062.5,
+    "dy": 2.5,
+    "air_time": 0.559,
+    "cost": 0.553
+   },
+   {
+    "from": 113,
+    "to": 108,
+    "action": "JUMP_LEFT",
+    "takeoff_x": 1995.0,
+    "landing_x": 1932.5,
+    "dy": 0.0,
+    "air_time": 0.555,
+    "cost": 0.55
+   },
+   {
+    "from": 113,
+    "to": 117,
+    "action": "JUMP_RIGHT",
+    "takeoff_x": 2050.0,
+    "landing_x": 2112.5,
+    "dy": 0.0,
+    "air_time": 0.555,
+    "cost": 0.55
+   },
+   {
+    "from": 115,
+    "to": 112,
+    "action": "JUMP_LEFT",
+    "takeoff_x": 2057.0,
+    "landing_x": 1994.5,
+    "dy": -2.5,
+    "air_time": 0.55,
+    "cost": 0.553
+   },
+   {
+    "from": 115,
+    "to": 114,
+    "action": "JUMP_LEFT",
+    "takeoff_x": 2052.0,
+    "landing_x": 1989.5,
+    "dy": 73.5,
+    "air_time": 0.665,
+    "cost": 0.642
+   },
+   {
+    "from": 115,
+    "to": 118,
+    "action": "JUMP_RIGHT",
+    "takeoff_x": 2072.0,
+    "landing_x": 2134.5,
+    "dy": 6.5,
+    "air_time": 0.566,
+    "cost": 0.558
+   },
+   {
+    "from": 116,
+    "to": 112,
+    "action": "JUMP_LEFT",
+    "takeoff_x": 2062.0,
+    "landing_x": 1999.5,
+    "dy": 135.0,
+    "air_time": 0.738,
+    "cost": 0.719
+   },
+   {
+    "from": 116,
+    "to": 119,
+    "action": "JUMP_RIGHT",
+    "takeoff_x": 2082.0,
+    "landing_x": 2144.5,
+    "dy": 6.5,
+    "air_time": 0.566,
+    "cost": 0.558
+   },
+   {
+    "from": 117,
+    "to": 113,
+    "action": "JUMP_LEFT",
+    "takeoff_x": 2085.0,
+    "landing_x": 2022.5,
+    "dy": 0.0,
+    "air_time": 0.555,
+    "cost": 0.55
+   },
+   {
+    "from": 117,
+    "to": 120,
+    "action": "JUMP_RIGHT",
+    "takeoff_x": 2140.0,
+    "landing_x": 2202.5,
+    "dy": 0.0,
+    "air_time": 0.555,
+    "cost": 0.55
+   },
+   {
+    "from": 118,
+    "to": 113,
+    "action": "JUMP_LEFT",
+    "takeoff_x": 2111.0,
+    "landing_x": 2048.5,
+    "dy": 247.0,
+    "air_time": 0.847,
+    "cost": 0.859
+   },
+   {
+    "from": 118,
+    "to": 115,
+    "action": "JUMP_LEFT",
+    "takeoff_x": 2126.0,
+    "landing_x": 2063.5,
+    "dy": -6.5,
+    "air_time": 0.543,
+    "cost": 0.558
+   },
+   {
+    "from": 118,
+    "to": 117,
+    "action": "JUMP_LEFT",
+    "takeoff_x": 2161.0,
+    "landing_x": 2098.5,
+    "dy": 247.0,
+    "air_time": 0.847,
+    "cost": 0.859
+   },
+   {
+    "from": 118,
+    "to": 122,
+    "action": "JUMP_RIGHT",
+    "takeoff_x": 2146.0,
+    "landing_x": 2208.5,
+    "dy": 6.0,
+    "air_time": 0.566,
+    "cost": 0.557
+   },
+   {
+    "from": 119,
+    "to": 115,
+    "action": "JUMP_LEFT",
+    "takeoff_x": 2127.0,
+    "landing_x": 2064.5,
+    "dy": 131.0,
+    "air_time": 0.734,
+    "cost": 0.714
+   },
+   {
+    "from": 119,
+    "to": 116,
+    "action": "JUMP_LEFT",
+    "takeoff_x": 2132.0,
+    "landing_x": 2069.5,
+    "dy": -6.5,
+    "air_time": 0.543,
+    "cost": 0.558
+   },
+   {
+    "from": 119,
+    "to": 124,
+    "action": "JUMP_RIGHT",
+    "takeoff_x": 2152.0,
+    "landing_x": 2214.5,
+    "dy": 7.5,
+    "air_time": 0.568,
+    "cost": 0.559
+   },
+   {
+    "from": 120,
+    "to": 117,
+    "action": "JUMP_LEFT",
+    "takeoff_x": 2175.0,
+    "landing_x": 2112.5,
+    "dy": 0.0,
+    "air_time": 0.555,
+    "cost": 0.55
+   },
+   {
+    "from": 120,
+    "to": 130,
+    "action": "JUMP_RIGHT",
+    "takeoff_x": 2230.0,
+    "landing_x": 2292.5,
+    "dy": 0.0,
+    "air_time": 0.555,
+    "cost": 0.55
+   },
+   {
+    "from": 122,
+    "to": 117,
+    "action": "JUMP_LEFT",
+    "takeoff_x": 2191.0,
+    "landing_x": 2128.5,
+    "dy": 241.0,
+    "air_time": 0.841,
+    "cost": 0.851
+   },
+   {
+    "from": 122,
+    "to": 118,
+    "action": "JUMP_LEFT",
+    "takeoff_x": 2196.0,
+    "landing_x": 2133.5,
+    "dy": -6.0,
+    "air_time": 0.544,
+    "cost": 0.557
+   },
+   {
+    "from": 122,
+    "to": 126,
+    "action": "JUMP_RIGHT",
+    "takeoff_x": 2201.0,
+    "landing_x": 2252.5,
+    "dy": -59.0,
+    "air_time": 0.412,
+    "cost": 0.624
+   },
+   {
+    "from": 122,
+    "to": 130,
+    "action": "JUMP_RIGHT",
+    "takeoff_x": 2226.0,
+    "landing_x": 2288.5,
+    "dy": 241.0,
+    "air_time": 0.841,
+    "cost": 0.851
+   },
+   {
+    "from": 124,
+    "to": 118,
+    "action": "JUMP_LEFT",
+    "takeoff_x": 2205.0,
+    "landing_x": 2142.5,
+    "dy": 130.0,
+    "air_time": 0.732,
+    "cost": 0.713
+   },
+   {
+    "from": 124,
+    "to": 119,
+    "action": "JUMP_LEFT",
+    "takeoff_x": 2205.0,
+    "landing_x": 2142.5,
+    "dy": -7.5,
+    "air_time": 0.541,
+    "cost": 0.559
+   },
+   {
+    "from": 124,
+    "to": 131,
+    "action": "JUMP_RIGHT",
+    "takeoff_x": 2205.0,
+    "landing_x": 2262.7,
+    "dy": -43.0,
+    "air_time": 0.462,
+    "cost": 0.604
+   },
+   {
+    "from": 124,
+    "to": 133,
+    "action": "JUMP_RIGHT",
+    "takeoff_x": 2220.0,
+    "landing_x": 2282.5,
+    "dy": 77.0,
+    "air_time": 0.67,
+    "cost": 0.646
+   },
+   {
+    "from": 125,
+    "to": 119,
+    "action": "JUMP_LEFT",
+    "takeoff_x": 2220.0,
+    "landing_x": 2157.5,
+    "dy": 194.0,
+    "air_time": 0.798,
+    "cost": 0.792
+   },
+   {
+    "from": 125,
+    "to": 132,
+    "action": "JUMP_RIGHT",
+    "takeoff_x": 2220.0,
+    "landing_x": 2282.5,
+    "dy": 135.0,
+    "air_time": 0.738,
+    "cost": 0.719
+   },
+   {
+    "from": 125,
+    "to": 135,
+    "action": "JUMP_RIGHT",
+    "takeoff_x": 2275.0,
+    "landing_x": 2337.5,
+    "dy": 10.5,
+    "air_time": 0.573,
+    "cost": 0.563
+   },
+   {
+    "from": 126,
+    "to": 122,
+    "action": "JUMP_LEFT",
+    "takeoff_x": 2257.0,
+    "landing_x": 2194.5,
+    "dy": 59.0,
+    "air_time": 0.646,
+    "cost": 0.624
+   },
+   {
+    "from": 126,
+    "to": 124,
+    "action": "JUMP_LEFT",
+    "takeoff_x": 2247.0,
+    "landing_x": 2212.0,
+    "dy": -77.0,
+    "air_time": 0.28,
+    "cost": 0.646
+   },
+   {
+    "from": 126,
+    "to": 130,
+    "action": "JUMP_RIGHT",
+    "takeoff_x": 2242.0,
+    "landing_x": 2304.5,
+    "dy": 300.0,
+    "air_time": 0.892,
+    "cost": 0.925
+   },
+   {
+    "from": 126,
+    "to": 133,
+    "action": "JUMP_RIGHT",
+    "takeoff_x": 2242.0,
+    "landing_x": 2304.5,
+    "dy": 0.0,
+    "air_time": 0.555,
+    "cost": 0.55
+   },
+   {
+    "from": 130,
+    "to": 120,
+    "action": "JUMP_LEFT",
+    "takeoff_x": 2265.0,
+    "landing_x": 2202.5,
+    "dy": 0.0,
+    "air_time": 0.555,
+    "cost": 0.55
+   },
+   {
+    "from": 130,
+    "to": 140,
+    "action": "JUMP_RIGHT",
+    "takeoff_x": 2320.0,
+    "landing_x": 2382.5,
+    "dy": 0.0,
+    "air_time": 0.555,
+    "cost": 0.55
+   },
+   {
+    "from": 132,
+    "to": 124,
+    "action": "JUMP_LEFT",
+    "takeoff_x": 2287.0,
+    "landing_x": 2224.5,
+    "dy": 66.5,
+    "air_time": 0.656,
+    "cost": 0.633
+   },
+   {
+    "from": 132,
+    "to": 127,
+    "action": "JUMP_LEFT",
+    "takeoff_x": 2302.0,
+    "landing_x": 2239.5,
+    "dy": 23.5,
+    "air_time": 0.595,
+    "cost": 0.579
+   },
+   {
+    "from": 132,
+    "to": 131,
+    "action": "JUMP_LEFT",
+    "takeoff_x": 2322.0,
+    "landing_x": 2259.5,
+    "dy": 23.5,
+    "air_time": 0.595,
+    "cost": 0.579
+   },
+   {
+    "from": 132,
+    "to": 136,
+    "action": "JUMP_RIGHT",
+    "takeoff_x": 2287.0,
+    "landing_x": 2346.4,
+    "dy": -38.0,
+    "air_time": 0.475,
+    "cost": 0.598
+   },
+   {
+    "from": 132,
+    "to": 142,
+    "action": "JUMP_RIGHT",
+    "takeoff_x": 2312.0,
+    "landing_x": 2374.5,
+    "dy": 2.5,
+    "air_time": 0.559,
+    "cost": 0.553
+   },
+   {
+    "from": 132,
+    "to": 143,
+    "action": "JUMP_RIGHT",
+    "takeoff_x": 2322.0,
+    "landing_x": 2381.1,
+    "dy": -39.0,
+    "air_time": 0.472,
+    "cost": 0.599
+   },
+   {
+    "from": 132,
+    "to": 144,
+    "action": "JUMP_RIGHT",
+    "takeoff_x": 2327.0,
+    "landing_x": 2371.0,
+    "dy": -71.5,
+    "air_time": 0.352,
+    "cost": 0.639
+   },
+   {
+    "from": 133,
+    "to": 122,
+    "action": "JUMP_LEFT",
+    "takeoff_x": 2288.0,
+    "landing_x": 2225.5,
+    "dy": 59.0,
+    "air_time": 0.646,
+    "cost": 0.624
+   },
+   {
+    "from": 133,
+    "to": 126,
+    "action": "JUMP_LEFT",
+    "takeoff_x": 2298.0,
+    "landing_x": 2235.5,
+    "dy": 0.0,
+    "air_time": 0.555,
+    "cost": 0.55
+   },
+   {
+    "from": 133,
+    "to": 137,
+    "action": "JUMP_RIGHT",
+    "takeoff_x": 2288.0,
+    "landing_x": 2350.5,
+    "dy": 0.0,
+    "air_time": 0.555,
+    "cost": 0.55
+   },
+   {
+    "from": 133,
+    "to": 138,
+    "action": "JUMP_RIGHT",
+    "takeoff_x": 2288.0,
+    "landing_x": 2339.0,
+    "dy": -60.0,
+    "air_time": 0.408,
+    "cost": 0.625
+   },
+   {
+    "from": 133,
+    "to": 140,
+    "action": "JUMP_RIGHT",
+    "takeoff_x": 2298.0,
+    "landing_x": 2360.5,
+    "dy": 300.0,
+    "air_time": 0.892,
+    "cost": 0.925
+   },
+   {
+    "from": 134,
+    "to": 124,
+    "action": "JUMP_LEFT",
+    "takeoff_x": 2288.0,
+    "landing_x": 2225.5,
+    "dy": 43.0,
+    "air_time": 0.624,
+    "cost": 0.604
+   },
+   {
+    "from": 134,
+    "to": 127,
+    "action": "JUMP_LEFT",
+    "takeoff_x": 2298.0,
+    "landing_x": 2235.5,
+    "dy": 0.0,
+    "air_time": 0.555,
+    "cost": 0.55
+   },
+   {
+    "from": 134,
+    "to": 136,
+    "action": "JUMP_RIGHT",
+    "takeoff_x": 2288.0,
+    "landing_x": 2338.3,
+    "dy": -61.5,
+    "air_time": 0.402,
+    "cost": 0.627
+   },
+   {
+    "from": 134,
+    "to": 138,
+    "action": "JUMP_RIGHT",
+    "takeoff_x": 2288.0,
+    "landing_x": 2350.5,
+    "dy": 60.0,
+    "air_time": 0.648,
+    "cost": 0.625
+   },
+   {
+    "from": 134,
+    "to": 141,
+    "action": "JUMP_RIGHT",
+    "takeoff_x": 2288.0,
+    "landing_x": 2350.5,
+    "dy": 0.0,
+    "air_time": 0.555,
+    "cost": 0.55
+   },
+   {
+    "from": 134,
+    "to": 142,
+    "action": "JUMP_RIGHT",
+    "takeoff_x": 2298.0,
+    "landing_x": 2360.5,
+    "dy": -21.0,
+    "air_time": 0.514,
+    "cost": 0.576
+   },
+   {
+    "from": 135,
+    "to": 125,
+    "action": "JUMP_LEFT",
+    "takeoff_x": 2314.0,
+    "landing_x": 2251.5,
+    "dy": -10.5,
+    "air_time": 0.535,
+    "cost": 0.563
+   },
+   {
+    "from": 135,
+    "to": 131,
+    "action": "JUMP_LEFT",
+    "takeoff_x": 2324.0,
+    "landing_x": 2261.5,
+    "dy": 148.0,
+    "air_time": 0.752,
+    "cost": 0.735
+   },
+   {
+    "from": 135,
+    "to": 132,
+    "action": "JUMP_LEFT",
+    "takeoff_x": 2369.0,
+    "landing_x": 2306.5,
+    "dy": 124.5,
+    "air_time": 0.726,
+    "cost": 0.706
+   },
+   {
+    "from": 135,
+    "to": 134,
+    "action": "JUMP_LEFT",
+    "takeoff_x": 2359.0,
+    "landing_x": 2296.5,
+    "dy": 148.0,
+    "air_time": 0.752,
+    "cost": 0.735
+   },
+   {
+    "from": 135,
+    "to": 136,
+    "action": "JUMP_LEFT",
+    "takeoff_x": 2394.0,
+    "landing_x": 2331.5,
+    "dy": 86.5,
+    "air_time": 0.682,
+    "cost": 0.658
+   },
+   {
+    "from": 135,
+    "to": 144,
+    "action": "JUMP_RIGHT",
+    "takeoff_x": 2319.0,
+    "landing_x": 2381.5,
+    "dy": 53.0,
+    "air_time": 0.638,
+    "cost": 0.616
+   },
+   {
+    "from": 135,
+    "to": 146,
+    "action": "JUMP_RIGHT",
+    "takeoff_x": 2374.0,
+    "landing_x": 2436.5,
+    "dy": 26.5,
+    "air_time": 0.599,
+    "cost": 0.583
+   },
+   {
+    "from": 136,
+    "to": 131,
+    "action": "JUMP_LEFT",
+    "takeoff_x": 2323.0,
+    "landing_x": 2260.5,
+    "dy": 61.5,
+    "air_time": 0.65,
+    "cost": 0.627
+   },
+   {
+    "from": 136,
+    "to": 142,
+    "action": "JUMP_RIGHT",
+    "takeoff_x": 2323.0,
+    "landing_x": 2385.5,
+    "dy": 40.5,
+    "air_time": 0.62,
+    "cost": 0.601
+   },
+   {
+    "from": 136,
+    "to": 143,
+    "action": "JUMP_RIGHT",
+    "takeoff_x": 2323.0,
+    "landing_x": 2385.5,
+    "dy": -1.0,
+    "air_time": 0.553,
+    "cost": 0.551
+   },
+   {
+    "from": 136,
+    "to": 144,
+    "action": "JUMP_RIGHT",
+    "takeoff_x": 2338.0,
+    "landing_x": 2398.8,
+    "dy": -33.5,
+    "air_time": 0.486,
+    "cost": 0.592
+   },
+   {
+    "from": 136,
+    "to": 145,
+    "action": "JUMP_RIGHT",
+    "takeoff_x": 2328.0,
+    "landing_x": 2390.5,
+    "dy": 121.5,
+    "air_time": 0.723,
+    "cost": 0.702
+   },
+   {
+    "from": 137,
+    "to": 130,
+    "action": "JUMP_LEFT",
+    "takeoff_x": 2347.0,
+    "landing_x": 2284.5,
+    "dy": 300.0,
+    "air_time": 0.892,
+    "cost": 0.925
+   },
+   {
+    "from": 137,
+    "to": 133,
+    "action": "JUMP_LEFT",
+    "takeoff_x": 2347.0,
+    "landing_x": 2284.5,
+    "dy": 0.0,
+    "air_time": 0.555,
+    "cost": 0.55
+   },
+   {
+    "from": 137,
+    "to": 140,
+    "action": "JUMP_RIGHT",
+    "takeoff_x": 2332.0,
+    "landing_x": 2394.5,
+    "dy": 300.0,
+    "air_time": 0.892,
+    "cost": 0.925
+   },
+   {
+    "from": 137,
+    "to": 145,
+    "action": "JUMP_RIGHT",
+    "takeoff_x": 2332.0,
+    "landing_x": 2383.0,
+    "dy": -60.0,
+    "air_time": 0.408,
+    "cost": 0.625
+   },
+   {
+    "from": 138,
+    "to": 133,
+    "action": "JUMP_LEFT",
+    "takeoff_x": 2347.0,
+    "landing_x": 2284.5,
+    "dy": 60.0,
+    "air_time": 0.648,
+    "cost": 0.625
+   },
+   {
+    "from": 138,
+    "to": 134,
+    "action": "JUMP_LEFT",
+    "takeoff_x": 2347.0,
+    "landing_x": 2296.0,
+    "dy": -60.0,
+    "air_time": 0.408,
+    "cost": 0.625
+   },
+   {
+    "from": 138,
+    "to": 140,
+    "action": "JUMP_RIGHT",
+    "takeoff_x": 2332.0,
+    "landing_x": 2394.5,
+    "dy": 360.0,
+    "air_time": 0.939,
+    "cost": 1.0
+   },
+   {
+    "from": 138,
+    "to": 145,
+    "action": "JUMP_RIGHT",
+    "takeoff_x": 2332.0,
+    "landing_x": 2394.5,
+    "dy": 0.0,
+    "air_time": 0.555,
+    "cost": 0.55
+   },
+   {
+    "from": 140,
+    "to": 130,
+    "action": "JUMP_LEFT",
+    "takeoff_x": 2355.0,
+    "landing_x": 2292.5,
+    "dy": 0.0,
+    "air_time": 0.555,
+    "cost": 0.55
+   },
+   {
+    "from": 140,
+    "to": 149,
+    "action": "JUMP_RIGHT",
+    "takeoff_x": 2400.0,
+    "landing_x": 2462.5,
+    "dy": 0.0,
+    "air_time": 0.555,
+    "cost": 0.55
+   },
+   {
+    "from": 142,
+    "to": 132,
+    "action": "JUMP_LEFT",
+    "takeoff_x": 2371.0,
+    "landing_x": 2308.5,
+    "dy": -2.5,
+    "air_time": 0.55,
+    "cost": 0.553
+   },
+   {
+    "from": 142,
+    "to": 134,
+    "action": "JUMP_LEFT",
+    "takeoff_x": 2361.0,
+    "landing_x": 2298.5,
+    "dy": 21.0,
+    "air_time": 0.591,
+    "cost": 0.576
+   },
+   {
+    "from": 142,
+    "to": 136,
+    "action": "JUMP_LEFT",
+    "takeoff_x": 2386.0,
+    "landing_x": 2327.4,
+    "dy": -40.5,
+    "air_time": 0.469,
+    "cost": 0.601
+   },
+   {
+    "from": 142,
+    "to": 144,
+    "action": "JUMP_RIGHT",
+    "takeoff_x": 2361.0,
+    "landing_x": 2402.5,
+    "dy": -74.0,
+    "air_time": 0.332,
+    "cost": 0.643
+   },
+   {
+    "from": 142,
+    "to": 147,
+    "action": "JUMP_RIGHT",
+    "takeoff_x": 2361.0,
+    "landing_x": 2419.9,
+    "dy": -39.5,
+    "air_time": 0.471,
+    "cost": 0.599
+   },
+   {
+    "from": 142,
+    "to": 148,
+    "action": "JUMP_RIGHT",
+    "takeoff_x": 2366.0,
+    "landing_x": 2428.5,
+    "dy": 81.0,
+    "air_time": 0.675,
+    "cost": 0.651
+   },
+   {
+    "from": 142,
+    "to": 149,
+    "action": "JUMP_RIGHT",
+    "takeoff_x": 2386.0,
+    "landing_x": 2448.5,
+    "dy": 441.0,
+    "air_time": 0.997,
+    "cost": 1.101
+   },
+   {
+    "from": 143,
+    "to": 132,
+    "action": "JUMP_LEFT",
+    "takeoff_x": 2370.0,
+    "landing_x": 2307.5,
+    "dy": 39.0,
+    "air_time": 0.618,
+    "cost": 0.599
+   },
+   {
+    "from": 143,
+    "to": 136,
+    "action": "JUMP_LEFT",
+    "takeoff_x": 2385.0,
+    "landing_x": 2322.5,
+    "dy": 1.0,
+    "air_time": 0.557,
+    "cost": 0.551
+   },
+   {
+    "from": 143,
+    "to": 144,
+    "action": "JUMP_RIGHT",
+    "takeoff_x": 2370.0,
+    "landing_x": 2431.1,
+    "dy": -32.5,
+    "air_time": 0.488,
+    "cost": 0.591
+   },
+   {
+    "from": 143,
+    "to": 146,
+    "action": "JUMP_RIGHT",
+    "takeoff_x": 2385.0,
+    "landing_x": 2436.5,
+    "dy": -59.0,
+    "air_time": 0.412,
+    "cost": 0.624
+   },
+   {
+    "from": 143,
+    "to": 148,
+    "action": "JUMP_RIGHT",
+    "takeoff_x": 2370.0,
+    "landing_x": 2432.5,
+    "dy": 122.5,
+    "air_time": 0.724,
+    "cost": 0.703
+   },
+   {
+    "from": 143,
+    "to": 149,
+    "action": "JUMP_RIGHT",
+    "takeoff_x": 2385.0,
+    "landing_x": 2447.5,
+    "dy": 482.5,
+    "air_time": 1.026,
+    "cost": 1.153
+   },
+   {
+    "from": 144,
+    "to": 132,
+    "action": "JUMP_LEFT",
+    "takeoff_x": 2373.0,
+    "landing_x": 2310.5,
+    "dy": 71.5,
+    "air_time": 0.663,
+    "cost": 0.639
+   },
+   {
+    "from": 144,
+    "to": 135,
+    "action": "JUMP_LEFT",
+    "takeoff_x": 2418.0,
+    "landing_x": 2363.9,
+    "dy": -53.0,
+    "air_time": 0.432,
+    "cost": 0.616
+   },
+   {
+    "from": 144,
+    "to": 136,
+    "action": "JUMP_LEFT",
+    "takeoff_x": 2393.0,
+    "landing_x": 2330.5,
+    "dy": 33.5,
+    "air_time": 0.61,
+    "cost": 0.592
+   },
+   {
+    "from": 144,
+    "to": 143,
+    "action": "JUMP_LEFT",
+    "takeoff_x": 2433.0,
+    "landing_x": 2370.5,
+    "dy": 32.5,
+    "air_time": 0.608,
+    "cost": 0.591
+   },
+   {
+    "from": 144,
+    "to": 146,
+    "action": "JUMP_RIGHT",
+    "takeoff_x": 2373.0,
+    "landing_x": 2435.5,
+    "dy": -26.5,
+    "air_time": 0.502,
+    "cost": 0.583
+   },
+   {
+    "from": 144,
+    "to": 148,
+    "action": "JUMP_RIGHT",
+    "takeoff_x": 2373.0,
+    "landing_x": 2435.5,
+    "dy": 155.0,
+    "air_time": 0.759,
+    "cost": 0.744
+   },
+   {
+    "from": 144,
+    "to": 149,
+    "action": "JUMP_RIGHT",
+    "takeoff_x": 2403.0,
+    "landing_x": 2465.5,
+    "dy": 515.0,
+    "air_time": 1.047,
+    "cost": 1.194
+   },
+   {
+    "from": 144,
+    "to": 150,
+    "action": "JUMP_RIGHT",
+    "takeoff_x": 2433.0,
+    "landing_x": 2495.5,
+    "dy": -25.5,
+    "air_time": 0.504,
+    "cost": 0.582
+   },
+   {
+    "from": 145,
+    "to": 137,
+    "action": "JUMP_LEFT",
+    "takeoff_x": 2388.0,
+    "landing_x": 2325.5,
+    "dy": 60.0,
+    "air_time": 0.648,
+    "cost": 0.625
+   },
+   {
+    "from": 145,
+    "to": 138,
+    "action": "JUMP_LEFT",
+    "takeoff_x": 2388.0,
+    "landing_x": 2325.5,
+    "dy": 0.0,
+    "air_time": 0.555,
+    "cost": 0.55
+   },
+   {
+    "from": 145,
+    "to": 139,
+    "action": "JUMP_LEFT",
+    "takeoff_x": 2378.0,
+    "landing_x": 2327.0,
+    "dy": -60.0,
+    "air_time": 0.408,
+    "cost": 0.625
+   },
+   {
+    "from": 145,
+    "to": 148,
+    "action": "JUMP_RIGHT",
+    "takeoff_x": 2378.0,
+    "landing_x": 2440.5,
+    "dy": 0.0,
+    "air_time": 0.555,
+    "cost": 0.55
+   },
+   {
+    "from": 145,
+    "to": 149,
+    "action": "JUMP_RIGHT",
+    "takeoff_x": 2388.0,
+    "landing_x": 2450.5,
+    "dy": 360.0,
+    "air_time": 0.939,
+    "cost": 1.0
+   },
+   {
+    "from": 146,
+    "to": 135,
+    "action": "JUMP_LEFT",
+    "takeoff_x": 2425.0,
+    "landing_x": 2362.5,
+    "dy": -26.5,
+    "air_time": 0.502,
+    "cost": 0.583
+   },
+   {
+    "from": 146,
+    "to": 143,
+    "action": "JUMP_LEFT",
+    "takeoff_x": 2430.0,
+    "landing_x": 2367.5,
+    "dy": 59.0,
+    "air_time": 0.646,
+    "cost": 0.624
+   },
+   {
+    "from": 146,
+    "to": 144,
+    "action": "JUMP_LEFT",
+    "takeoff_x": 2460.0,
+    "landing_x": 2397.5,
+    "dy": 26.5,
+    "air_time": 0.599,
+    "cost": 0.583
+   },
+   {
+    "from": 146,
+    "to": 150,
+    "action": "JUMP_RIGHT",
+    "takeoff_x": 2430.0,
+    "landing_x": 2492.5,
+    "dy": 1.0,
+    "air_time": 0.557,
+    "cost": 0.551
+   },
+   {
+    "from": 147,
+    "to": 146,
+    "action": "JUMP_RIGHT",
+    "takeoff_x": 2418.0,
+    "landing_x": 2468.5,
+    "dy": -61.0,
+    "air_time": 0.404,
+    "cost": 0.626
+   },
+   {
+    "from": 147,
+    "to": 149,
+    "action": "JUMP_RIGHT",
+    "takeoff_x": 2418.0,
+    "landing_x": 2480.5,
+    "dy": 480.5,
+    "air_time": 1.024,
+    "cost": 1.151
+   },
+   {
+    "from": 148,
+    "to": 145,
+    "action": "JUMP_LEFT",
+    "takeoff_x": 2437.0,
+    "landing_x": 2374.5,
+    "dy": 0.0,
+    "air_time": 0.555,
+    "cost": 0.55
+   },
+   {
+    "from": 148,
+    "to": 149,
+    "action": "JUMP_RIGHT",
+    "takeoff_x": 2422.0,
+    "landing_x": 2484.5,
+    "dy": 360.0,
+    "air_time": 0.939,
+    "cost": 1.0
+   },
+   {
+    "from": 149,
+    "to": 140,
+    "action": "JUMP_LEFT",
+    "takeoff_x": 2445.0,
+    "landing_x": 2382.5,
+    "dy": 0.0,
+    "air_time": 0.555,
+    "cost": 0.55
+   },
+   {
+    "from": 149,
+    "to": 151,
+    "action": "JUMP_RIGHT",
+    "takeoff_x": 2445.0,
+    "landing_x": 2507.5,
+    "dy": 0.0,
+    "air_time": 0.555,
+    "cost": 0.55
+   },
+   {
+    "from": 149,
+    "to": 153,
+    "action": "JUMP_RIGHT",
+    "takeoff_x": 2470.0,
+    "landing_x": 2532.5,
+    "dy": 0.0,
+    "air_time": 0.555,
+    "cost": 0.55
+   },
+   {
+    "from": 150,
+    "to": 144,
+    "action": "JUMP_LEFT",
+    "takeoff_x": 2494.0,
+    "landing_x": 2431.5,
+    "dy": 25.5,
+    "air_time": 0.598,
+    "cost": 0.582
+   },
+   {
+    "from": 150,
+    "to": 146,
+    "action": "JUMP_LEFT",
+    "takeoff_x": 2494.0,
+    "landing_x": 2431.5,
+    "dy": -1.0,
+    "air_time": 0.553,
+    "cost": 0.551
+   },
+   {
+    "from": 154,
+    "to": 1,
+    "action": "JUMP_LEFT",
+    "takeoff_x": -1245.0,
+    "landing_x": -1307.5,
+    "dy": 0.0,
+    "air_time": 0.555,
+    "cost": 0.55
+   },
+   {
+    "from": 154,
+    "to": 3,
+    "action": "JUMP_RIGHT",
+    "takeoff_x": -1190.0,
+    "landing_x": -1127.5,
+    "dy": 0.0,
+    "air_time": 0.555,
+    "cost": 0.55
+   }
+  ],
+  "climb": [
+   {
+    "from": 46,
+    "to": 48,
+    "action": "CLIMB_UP",
+    "trigger_x": -124.0,
+    "ladder_id": 6,
+    "cost": 5.162
+   },
+   {
+    "from": 48,
+    "to": 46,
+    "action": "CLIMB_DOWN",
+    "trigger_x": -124.0,
+    "ladder_id": 6,
+    "cost": 4.03
+   },
+   {
+    "from": 55,
+    "to": 53,
+    "action": "CLIMB_UP",
+    "trigger_x": -25.0,
+    "ladder_id": 7,
+    "cost": 5.938
+   },
+   {
+    "from": 53,
+    "to": 55,
+    "action": "CLIMB_DOWN",
+    "trigger_x": -25.0,
+    "ladder_id": 7,
+    "cost": 4.65
+   },
+   {
+    "from": 71,
+    "to": 69,
+    "action": "CLIMB_UP",
+    "trigger_x": 668.0,
+    "ladder_id": 13,
+    "cost": 5.162
+   },
+   {
+    "from": 69,
+    "to": 71,
+    "action": "CLIMB_DOWN",
+    "trigger_x": 668.0,
+    "ladder_id": 13,
+    "cost": 4.03
+   },
+   {
+    "from": 97,
+    "to": 95,
+    "action": "CLIMB_UP",
+    "trigger_x": 1732.0,
+    "ladder_id": 23,
+    "cost": 3.062
+   },
+   {
+    "from": 95,
+    "to": 97,
+    "action": "CLIMB_DOWN",
+    "trigger_x": 1732.0,
+    "ladder_id": 23,
+    "cost": 2.35
+   },
+   {
+    "from": 117,
+    "to": 118,
+    "action": "CLIMB_UP",
+    "trigger_x": 2166.0,
+    "ladder_id": 24,
+    "cost": 4.45
+   },
+   {
+    "from": 118,
+    "to": 117,
+    "action": "CLIMB_DOWN",
+    "trigger_x": 2166.0,
+    "ladder_id": 24,
+    "cost": 3.46
+   },
+   {
+    "from": 103,
+    "to": 99,
+    "action": "CLIMB_UP",
+    "trigger_x": 1808.0,
+    "ladder_id": 25,
+    "cost": 4.463
+   },
+   {
+    "from": 99,
+    "to": 103,
+    "action": "CLIMB_DOWN",
+    "trigger_x": 1808.0,
+    "ladder_id": 25,
+    "cost": 3.47
+   },
+   {
+    "from": 14,
+    "to": 17,
+    "action": "CLIMB_UP",
+    "trigger_x": -813.0,
+    "ladder_id": 26,
+    "cost": 3.288
+   },
+   {
+    "from": 17,
+    "to": 14,
+    "action": "CLIMB_DOWN",
+    "trigger_x": -813.0,
+    "ladder_id": 26,
+    "cost": 2.53
+   },
+   {
+    "from": 6,
+    "to": 7,
+    "action": "CLIMB_UP",
+    "trigger_x": -980.0,
+    "ladder_id": 27,
+    "cost": 5.938
+   },
+   {
+    "from": 7,
+    "to": 6,
+    "action": "CLIMB_DOWN",
+    "trigger_x": -980.0,
+    "ladder_id": 27,
+    "cost": 4.65
+   },
+   {
+    "from": 140,
+    "to": 138,
+    "action": "CLIMB_UP",
+    "trigger_x": 2421.0,
+    "ladder_id": 28,
+    "cost": 5.938
+   },
+   {
+    "from": 138,
+    "to": 140,
+    "action": "CLIMB_DOWN",
+    "trigger_x": 2421.0,
+    "ladder_id": 28,
+    "cost": 4.65
+   }
+  ],
+  "walk_drop": [
+   {
+    "from": 2,
+    "to": 1,
+    "action": "WALK_LEFT_DROP",
+    "trigger_x": -1223.0,
+    "landing_x": -1268.0,
+    "dy": 572.3,
+    "cost": 1.086
+   },
+   {
+    "from": 2,
+    "to": 1,
+    "action": "WALK_RIGHT_DROP",
+    "trigger_x": -1155.0,
+    "landing_x": -1365.0,
+    "dy": 572.3,
+    "cost": 1.086
+   },
+   {
+    "from": 2,
+    "to": 3,
+    "action": "WALK_LEFT_DROP",
+    "trigger_x": -1223.0,
+    "landing_x": -1088.0,
+    "dy": 572.3,
+    "cost": 1.086
+   },
+   {
+    "from": 2,
+    "to": 3,
+    "action": "WALK_RIGHT_DROP",
+    "trigger_x": -1155.0,
+    "landing_x": -1162.0,
+    "dy": 572.3,
+    "cost": 1.086
+   },
+   {
+    "from": 2,
+    "to": 6,
+    "action": "WALK_LEFT_DROP",
+    "trigger_x": -1223.0,
+    "landing_x": -998.0,
+    "dy": 572.3,
+    "cost": 1.086
+   },
+   {
+    "from": 2,
+    "to": 6,
+    "action": "WALK_RIGHT_DROP",
+    "trigger_x": -1155.0,
+    "landing_x": -1072.0,
+    "dy": 572.3,
+    "cost": 1.086
+   },
+   {
+    "from": 2,
+    "to": 11,
+    "action": "WALK_LEFT_DROP",
+    "trigger_x": -1223.0,
+    "landing_x": -908.0,
+    "dy": 572.3,
+    "cost": 1.086
+   },
+   {
+    "from": 2,
+    "to": 11,
+    "action": "WALK_RIGHT_DROP",
+    "trigger_x": -1155.0,
+    "landing_x": -982.0,
+    "dy": 572.3,
+    "cost": 1.086
+   },
+   {
+    "from": 2,
+    "to": 154,
+    "action": "WALK_LEFT_DROP",
+    "trigger_x": -1223.0,
+    "landing_x": -1178.0,
+    "dy": 572.3,
+    "cost": 1.086
+   },
+   {
+    "from": 2,
+    "to": 154,
+    "action": "WALK_RIGHT_DROP",
+    "trigger_x": -1155.0,
+    "landing_x": -1252.0,
+    "dy": 572.3,
+    "cost": 1.086
+   },
+   {
+    "from": 5,
+    "to": 1,
+    "action": "WALK_LEFT_DROP",
+    "trigger_x": -1154.0,
+    "landing_x": -1268.0,
+    "dy": 388.8,
+    "cost": 0.882
+   },
+   {
+    "from": 5,
+    "to": 3,
+    "action": "WALK_LEFT_DROP",
+    "trigger_x": -1154.0,
+    "landing_x": -1088.0,
+    "dy": 388.8,
+    "cost": 0.882
+   },
+   {
+    "from": 5,
+    "to": 6,
+    "action": "WALK_LEFT_DROP",
+    "trigger_x": -1154.0,
+    "landing_x": -998.0,
+    "dy": 388.8,
+    "cost": 0.882
+   },
+   {
+    "from": 5,
+    "to": 11,
+    "action": "WALK_LEFT_DROP",
+    "trigger_x": -1154.0,
+    "landing_x": -908.0,
+    "dy": 388.8,
+    "cost": 0.882
+   },
+   {
+    "from": 5,
+    "to": 16,
+    "action": "WALK_LEFT_DROP",
+    "trigger_x": -1154.0,
+    "landing_x": -818.0,
+    "dy": 388.8,
+    "cost": 0.882
+   },
+   {
+    "from": 5,
+    "to": 154,
+    "action": "WALK_LEFT_DROP",
+    "trigger_x": -1154.0,
+    "landing_x": -1178.0,
+    "dy": 388.8,
+    "cost": 0.882
+   },
+   {
+    "from": 7,
+    "to": 1,
+    "action": "WALK_LEFT_DROP",
+    "trigger_x": -1074.0,
+    "landing_x": -1268.0,
+    "dy": 381.0,
+    "cost": 0.873
+   },
+   {
+    "from": 7,
+    "to": 3,
+    "action": "WALK_LEFT_DROP",
+    "trigger_x": -1074.0,
+    "landing_x": -1088.0,
+    "dy": 381.0,
+    "cost": 0.873
+   },
+   {
+    "from": 7,
+    "to": 6,
+    "action": "WALK_LEFT_DROP",
+    "trigger_x": -1074.0,
+    "landing_x": -998.0,
+    "dy": 381.0,
+    "cost": 0.873
+   },
+   {
+    "from": 7,
+    "to": 11,
+    "action": "WALK_LEFT_DROP",
+    "trigger_x": -1074.0,
+    "landing_x": -908.0,
+    "dy": 381.0,
+    "cost": 0.873
+   },
+   {
+    "from": 7,
+    "to": 16,
+    "action": "WALK_LEFT_DROP",
+    "trigger_x": -1074.0,
+    "landing_x": -818.0,
+    "dy": 381.0,
+    "cost": 0.873
+   },
+   {
+    "from": 7,
+    "to": 23,
+    "action": "WALK_LEFT_DROP",
+    "trigger_x": -1074.0,
+    "landing_x": -728.0,
+    "dy": 381.0,
+    "cost": 0.873
+   },
+   {
+    "from": 7,
+    "to": 154,
+    "action": "WALK_LEFT_DROP",
+    "trigger_x": -1074.0,
+    "landing_x": -1178.0,
+    "dy": 381.0,
+    "cost": 0.873
+   },
+   {
+    "from": 9,
+    "to": 3,
+    "action": "WALK_LEFT_DROP",
+    "trigger_x": -1017.0,
+    "landing_x": -1088.0,
+    "dy": 360.0,
+    "cost": 0.85
+   },
+   {
+    "from": 9,
+    "to": 3,
+    "action": "WALK_RIGHT_DROP",
+    "trigger_x": -963.0,
+    "landing_x": -1162.0,
+    "dy": 360.0,
+    "cost": 0.85
+   },
+   {
+    "from": 9,
+    "to": 6,
+    "action": "WALK_LEFT_DROP",
+    "trigger_x": -1017.0,
+    "landing_x": -998.0,
+    "dy": 360.0,
+    "cost": 0.85
+   },
+   {
+    "from": 9,
+    "to": 6,
+    "action": "WALK_RIGHT_DROP",
+    "trigger_x": -963.0,
+    "landing_x": -1072.0,
+    "dy": 360.0,
+    "cost": 0.85
+   },
+   {
+    "from": 9,
+    "to": 11,
+    "action": "WALK_LEFT_DROP",
+    "trigger_x": -1017.0,
+    "landing_x": -908.0,
+    "dy": 360.0,
+    "cost": 0.85
+   },
+   {
+    "from": 9,
+    "to": 11,
+    "action": "WALK_RIGHT_DROP",
+    "trigger_x": -963.0,
+    "landing_x": -982.0,
+    "dy": 360.0,
+    "cost": 0.85
+   },
+   {
+    "from": 9,
+    "to": 16,
+    "action": "WALK_LEFT_DROP",
+    "trigger_x": -1017.0,
+    "landing_x": -818.0,
+    "dy": 360.0,
+    "cost": 0.85
+   },
+   {
+    "from": 9,
+    "to": 16,
+    "action": "WALK_RIGHT_DROP",
+    "trigger_x": -963.0,
+    "landing_x": -892.0,
+    "dy": 360.0,
+    "cost": 0.85
+   },
+   {
+    "from": 9,
+    "to": 23,
+    "action": "WALK_LEFT_DROP",
+    "trigger_x": -1017.0,
+    "landing_x": -728.0,
+    "dy": 360.0,
+    "cost": 0.85
+   },
+   {
+    "from": 9,
+    "to": 23,
+    "action": "WALK_RIGHT_DROP",
+    "trigger_x": -963.0,
+    "landing_x": -802.0,
+    "dy": 360.0,
+    "cost": 0.85
+   },
+   {
+    "from": 9,
+    "to": 154,
+    "action": "WALK_LEFT_DROP",
+    "trigger_x": -1017.0,
+    "landing_x": -1178.0,
+    "dy": 360.0,
+    "cost": 0.85
+   },
+   {
+    "from": 9,
+    "to": 154,
+    "action": "WALK_RIGHT_DROP",
+    "trigger_x": -963.0,
+    "landing_x": -1252.0,
+    "dy": 360.0,
+    "cost": 0.85
+   },
+   {
+    "from": 12,
+    "to": 3,
+    "action": "WALK_LEFT_DROP",
+    "trigger_x": -971.0,
+    "landing_x": -1088.0,
+    "dy": 360.0,
+    "cost": 0.85
+   },
+   {
+    "from": 12,
+    "to": 6,
+    "action": "WALK_LEFT_DROP",
+    "trigger_x": -971.0,
+    "landing_x": -998.0,
+    "dy": 360.0,
+    "cost": 0.85
+   },
+   {
+    "from": 12,
+    "to": 11,
+    "action": "WALK_LEFT_DROP",
+    "trigger_x": -971.0,
+    "landing_x": -908.0,
+    "dy": 360.0,
+    "cost": 0.85
+   },
+   {
+    "from": 12,
+    "to": 16,
+    "action": "WALK_LEFT_DROP",
+    "trigger_x": -971.0,
+    "landing_x": -818.0,
+    "dy": 360.0,
+    "cost": 0.85
+   },
+   {
+    "from": 12,
+    "to": 23,
+    "action": "WALK_LEFT_DROP",
+    "trigger_x": -971.0,
+    "landing_x": -728.0,
+    "dy": 360.0,
+    "cost": 0.85
+   },
+   {
+    "from": 12,
+    "to": 32,
+    "action": "WALK_LEFT_DROP",
+    "trigger_x": -971.0,
+    "landing_x": -638.0,
+    "dy": 360.0,
+    "cost": 0.85
+   },
+   {
+    "from": 12,
+    "to": 154,
+    "action": "WALK_LEFT_DROP",
+    "trigger_x": -971.0,
+    "landing_x": -1178.0,
+    "dy": 360.0,
+    "cost": 0.85
+   },
+   {
+    "from": 15,
+    "to": 3,
+    "action": "WALK_LEFT_DROP",
+    "trigger_x": -927.0,
+    "landing_x": -1088.0,
+    "dy": 360.0,
+    "cost": 0.85
+   },
+   {
+    "from": 15,
+    "to": 6,
+    "action": "WALK_LEFT_DROP",
+    "trigger_x": -927.0,
+    "landing_x": -998.0,
+    "dy": 360.0,
+    "cost": 0.85
+   },
+   {
+    "from": 15,
+    "to": 11,
+    "action": "WALK_LEFT_DROP",
+    "trigger_x": -927.0,
+    "landing_x": -908.0,
+    "dy": 360.0,
+    "cost": 0.85
+   },
+   {
+    "from": 15,
+    "to": 16,
+    "action": "WALK_LEFT_DROP",
+    "trigger_x": -927.0,
+    "landing_x": -818.0,
+    "dy": 360.0,
+    "cost": 0.85
+   },
+   {
+    "from": 15,
+    "to": 23,
+    "action": "WALK_LEFT_DROP",
+    "trigger_x": -927.0,
+    "landing_x": -728.0,
+    "dy": 360.0,
+    "cost": 0.85
+   },
+   {
+    "from": 15,
+    "to": 32,
+    "action": "WALK_LEFT_DROP",
+    "trigger_x": -927.0,
+    "landing_x": -638.0,
+    "dy": 360.0,
+    "cost": 0.85
+   },
+   {
+    "from": 35,
+    "to": 29,
+    "action": "WALK_LEFT_DROP",
+    "trigger_x": -667.0,
+    "landing_x": -705.0,
+    "dy": 354.0,
+    "cost": 0.843
+   },
+   {
+    "from": 35,
+    "to": 34,
+    "action": "WALK_LEFT_DROP",
+    "trigger_x": -667.0,
+    "landing_x": -638.0,
+    "dy": 354.0,
+    "cost": 0.843
+   },
+   {
+    "from": 35,
+    "to": 38,
+    "action": "WALK_LEFT_DROP",
+    "trigger_x": -667.0,
+    "landing_x": -571.0,
+    "dy": 354.0,
+    "cost": 0.843
+   },
+   {
+    "from": 35,
+    "to": 40,
+    "action": "WALK_LEFT_DROP",
+    "trigger_x": -667.0,
+    "landing_x": -548.0,
+    "dy": 354.0,
+    "cost": 0.843
+   },
+   {
+    "from": 35,
+    "to": 42,
+    "action": "WALK_LEFT_DROP",
+    "trigger_x": -667.0,
+    "landing_x": -525.0,
+    "dy": 354.0,
+    "cost": 0.843
+   },
+   {
+    "from": 39,
+    "to": 16,
+    "action": "WALK_RIGHT_DROP",
+    "trigger_x": -503.0,
+    "landing_x": -892.0,
+    "dy": 422.0,
+    "cost": 0.919
+   },
+   {
+    "from": 39,
+    "to": 23,
+    "action": "WALK_RIGHT_DROP",
+    "trigger_x": -503.0,
+    "landing_x": -802.0,
+    "dy": 422.0,
+    "cost": 0.919
+   },
+   {
+    "from": 39,
+    "to": 32,
+    "action": "WALK_RIGHT_DROP",
+    "trigger_x": -503.0,
+    "landing_x": -712.0,
+    "dy": 422.0,
+    "cost": 0.919
+   },
+   {
+    "from": 39,
+    "to": 37,
+    "action": "WALK_RIGHT_DROP",
+    "trigger_x": -503.0,
+    "landing_x": -622.0,
+    "dy": 452.0,
+    "cost": 0.952
+   },
+   {
+    "from": 39,
+    "to": 41,
+    "action": "WALK_RIGHT_DROP",
+    "trigger_x": -503.0,
+    "landing_x": -532.0,
+    "dy": 512.0,
+    "cost": 1.019
+   },
+   {
+    "from": 43,
+    "to": 23,
+    "action": "WALK_RIGHT_DROP",
+    "trigger_x": -413.0,
+    "landing_x": -802.0,
+    "dy": 432.2,
+    "cost": 0.93
+   },
+   {
+    "from": 43,
+    "to": 32,
+    "action": "WALK_RIGHT_DROP",
+    "trigger_x": -413.0,
+    "landing_x": -712.0,
+    "dy": 432.2,
+    "cost": 0.93
+   },
+   {
+    "from": 43,
+    "to": 37,
+    "action": "WALK_RIGHT_DROP",
+    "trigger_x": -413.0,
+    "landing_x": -622.0,
+    "dy": 462.2,
+    "cost": 0.964
+   },
+   {
+    "from": 43,
+    "to": 41,
+    "action": "WALK_RIGHT_DROP",
+    "trigger_x": -413.0,
+    "landing_x": -532.0,
+    "dy": 522.2,
+    "cost": 1.03
+   },
+   {
+    "from": 43,
+    "to": 44,
+    "action": "WALK_RIGHT_DROP",
+    "trigger_x": -413.0,
+    "landing_x": -442.0,
+    "dy": 552.2,
+    "cost": 1.064
+   },
+   {
+    "from": 43,
+    "to": 46,
+    "action": "WALK_RIGHT_DROP",
+    "trigger_x": -413.0,
+    "landing_x": -352.0,
+    "dy": 552.2,
+    "cost": 1.064
+   },
+   {
+    "from": 45,
+    "to": 32,
+    "action": "WALK_RIGHT_DROP",
+    "trigger_x": -230.0,
+    "landing_x": -712.0,
+    "dy": 438.0,
+    "cost": 0.937
+   },
+   {
+    "from": 45,
+    "to": 37,
+    "action": "WALK_RIGHT_DROP",
+    "trigger_x": -230.0,
+    "landing_x": -622.0,
+    "dy": 468.0,
+    "cost": 0.97
+   },
+   {
+    "from": 45,
+    "to": 41,
+    "action": "WALK_RIGHT_DROP",
+    "trigger_x": -230.0,
+    "landing_x": -532.0,
+    "dy": 528.0,
+    "cost": 1.037
+   },
+   {
+    "from": 45,
+    "to": 44,
+    "action": "WALK_RIGHT_DROP",
+    "trigger_x": -230.0,
+    "landing_x": -442.0,
+    "dy": 558.0,
+    "cost": 1.07
+   },
+   {
+    "from": 45,
+    "to": 46,
+    "action": "WALK_RIGHT_DROP",
+    "trigger_x": -230.0,
+    "landing_x": -352.0,
+    "dy": 558.0,
+    "cost": 1.07
+   },
+   {
+    "from": 45,
+    "to": 49,
+    "action": "WALK_RIGHT_DROP",
+    "trigger_x": -230.0,
+    "landing_x": -172.0,
+    "dy": 558.0,
+    "cost": 1.07
+   },
+   {
+    "from": 45,
+    "to": 54,
+    "action": "WALK_RIGHT_DROP",
+    "trigger_x": -230.0,
+    "landing_x": -82.0,
+    "dy": 558.0,
+    "cost": 1.07
+   },
+   {
+    "from": 53,
+    "to": 46,
+    "action": "WALK_RIGHT_DROP",
+    "trigger_x": -36.0,
+    "landing_x": -352.0,
+    "dy": 572.0,
+    "cost": 1.086
+   },
+   {
+    "from": 53,
+    "to": 49,
+    "action": "WALK_RIGHT_DROP",
+    "trigger_x": -36.0,
+    "landing_x": -172.0,
+    "dy": 572.0,
+    "cost": 1.086
+   },
+   {
+    "from": 53,
+    "to": 54,
+    "action": "WALK_RIGHT_DROP",
+    "trigger_x": -36.0,
+    "landing_x": -82.0,
+    "dy": 572.0,
+    "cost": 1.086
+   },
+   {
+    "from": 53,
+    "to": 57,
+    "action": "WALK_RIGHT_DROP",
+    "trigger_x": -36.0,
+    "landing_x": 8.0,
+    "dy": 572.0,
+    "cost": 1.086
+   },
+   {
+    "from": 53,
+    "to": 59,
+    "action": "WALK_RIGHT_DROP",
+    "trigger_x": -36.0,
+    "landing_x": 98.0,
+    "dy": 572.0,
+    "cost": 1.086
+   },
+   {
+    "from": 53,
+    "to": 61,
+    "action": "WALK_RIGHT_DROP",
+    "trigger_x": -36.0,
+    "landing_x": 188.0,
+    "dy": 572.0,
+    "cost": 1.086
+   },
+   {
+    "from": 56,
+    "to": 46,
+    "action": "WALK_RIGHT_DROP",
+    "trigger_x": 70.0,
+    "landing_x": -352.0,
+    "dy": 573.0,
+    "cost": 1.087
+   },
+   {
+    "from": 56,
+    "to": 49,
+    "action": "WALK_RIGHT_DROP",
+    "trigger_x": 70.0,
+    "landing_x": -172.0,
+    "dy": 573.0,
+    "cost": 1.087
+   },
+   {
+    "from": 56,
+    "to": 54,
+    "action": "WALK_RIGHT_DROP",
+    "trigger_x": 70.0,
+    "landing_x": -82.0,
+    "dy": 573.0,
+    "cost": 1.087
+   },
+   {
+    "from": 56,
+    "to": 57,
+    "action": "WALK_RIGHT_DROP",
+    "trigger_x": 70.0,
+    "landing_x": 8.0,
+    "dy": 573.0,
+    "cost": 1.087
+   },
+   {
+    "from": 56,
+    "to": 59,
+    "action": "WALK_RIGHT_DROP",
+    "trigger_x": 70.0,
+    "landing_x": 98.0,
+    "dy": 573.0,
+    "cost": 1.087
+   },
+   {
+    "from": 56,
+    "to": 61,
+    "action": "WALK_RIGHT_DROP",
+    "trigger_x": 70.0,
+    "landing_x": 188.0,
+    "dy": 573.0,
+    "cost": 1.087
+   },
+   {
+    "from": 60,
+    "to": 54,
+    "action": "WALK_LEFT_DROP",
+    "trigger_x": 142.0,
+    "landing_x": -8.0,
+    "dy": 566.2,
+    "cost": 1.079
+   },
+   {
+    "from": 60,
+    "to": 57,
+    "action": "WALK_LEFT_DROP",
+    "trigger_x": 142.0,
+    "landing_x": 82.0,
+    "dy": 566.2,
+    "cost": 1.079
+   },
+   {
+    "from": 60,
+    "to": 59,
+    "action": "WALK_LEFT_DROP",
+    "trigger_x": 142.0,
+    "landing_x": 172.0,
+    "dy": 566.2,
+    "cost": 1.079
+   },
+   {
+    "from": 60,
+    "to": 61,
+    "action": "WALK_LEFT_DROP",
+    "trigger_x": 142.0,
+    "landing_x": 442.0,
+    "dy": 566.2,
+    "cost": 1.079
+   },
+   {
+    "from": 60,
+    "to": 62,
+    "action": "WALK_LEFT_DROP",
+    "trigger_x": 142.0,
+    "landing_x": 532.0,
+    "dy": 536.2,
+    "cost": 1.046
+   },
+   {
+    "from": 60,
+    "to": 65,
+    "action": "WALK_LEFT_DROP",
+    "trigger_x": 142.0,
+    "landing_x": 622.0,
+    "dy": 476.2,
+    "cost": 0.979
+   },
+   {
+    "from": 60,
+    "to": 71,
+    "action": "WALK_LEFT_DROP",
+    "trigger_x": 142.0,
+    "landing_x": 712.0,
+    "dy": 446.2,
+    "cost": 0.946
+   },
+   {
+    "from": 60,
+    "to": 75,
+    "action": "WALK_LEFT_DROP",
+    "trigger_x": 142.0,
+    "landing_x": 802.0,
+    "dy": 446.2,
+    "cost": 0.946
+   },
+   {
+    "from": 63,
+    "to": 62,
+    "action": "WALK_LEFT_DROP",
+    "trigger_x": 512.0,
+    "landing_x": 532.0,
+    "dy": 530.5,
+    "cost": 1.039
+   },
+   {
+    "from": 63,
+    "to": 65,
+    "action": "WALK_LEFT_DROP",
+    "trigger_x": 512.0,
+    "landing_x": 622.0,
+    "dy": 470.5,
+    "cost": 0.973
+   },
+   {
+    "from": 63,
+    "to": 71,
+    "action": "WALK_LEFT_DROP",
+    "trigger_x": 512.0,
+    "landing_x": 712.0,
+    "dy": 440.5,
+    "cost": 0.939
+   },
+   {
+    "from": 63,
+    "to": 75,
+    "action": "WALK_LEFT_DROP",
+    "trigger_x": 512.0,
+    "landing_x": 802.0,
+    "dy": 440.5,
+    "cost": 0.939
+   },
+   {
+    "from": 64,
+    "to": 62,
+    "action": "WALK_LEFT_DROP",
+    "trigger_x": 513.0,
+    "landing_x": 532.0,
+    "dy": 330.0,
+    "cost": 0.817
+   },
+   {
+    "from": 66,
+    "to": 62,
+    "action": "WALK_LEFT_DROP",
+    "trigger_x": 536.0,
+    "landing_x": 532.0,
+    "dy": 330.0,
+    "cost": 0.817
+   },
+   {
+    "from": 73,
+    "to": 71,
+    "action": "WALK_RIGHT_DROP",
+    "trigger_x": 759.0,
+    "landing_x": 638.0,
+    "dy": 504.0,
+    "cost": 1.01
+   },
+   {
+    "from": 73,
+    "to": 75,
+    "action": "WALK_RIGHT_DROP",
+    "trigger_x": 759.0,
+    "landing_x": 728.0,
+    "dy": 504.0,
+    "cost": 1.01
+   },
+   {
+    "from": 73,
+    "to": 78,
+    "action": "WALK_RIGHT_DROP",
+    "trigger_x": 759.0,
+    "landing_x": 818.0,
+    "dy": 504.0,
+    "cost": 1.01
+   },
+   {
+    "from": 73,
+    "to": 82,
+    "action": "WALK_RIGHT_DROP",
+    "trigger_x": 759.0,
+    "landing_x": 908.0,
+    "dy": 504.0,
+    "cost": 1.01
+   },
+   {
+    "from": 80,
+    "to": 71,
+    "action": "WALK_RIGHT_DROP",
+    "trigger_x": 1031.0,
+    "landing_x": 638.0,
+    "dy": 520.0,
+    "cost": 1.028
+   },
+   {
+    "from": 80,
+    "to": 75,
+    "action": "WALK_RIGHT_DROP",
+    "trigger_x": 1031.0,
+    "landing_x": 728.0,
+    "dy": 520.0,
+    "cost": 1.028
+   },
+   {
+    "from": 80,
+    "to": 78,
+    "action": "WALK_RIGHT_DROP",
+    "trigger_x": 1031.0,
+    "landing_x": 818.0,
+    "dy": 520.0,
+    "cost": 1.028
+   },
+   {
+    "from": 80,
+    "to": 82,
+    "action": "WALK_RIGHT_DROP",
+    "trigger_x": 1031.0,
+    "landing_x": 908.0,
+    "dy": 520.0,
+    "cost": 1.028
+   },
+   {
+    "from": 80,
+    "to": 84,
+    "action": "WALK_RIGHT_DROP",
+    "trigger_x": 1031.0,
+    "landing_x": 998.0,
+    "dy": 520.0,
+    "cost": 1.028
+   },
+   {
+    "from": 80,
+    "to": 86,
+    "action": "WALK_RIGHT_DROP",
+    "trigger_x": 1031.0,
+    "landing_x": 1088.0,
+    "dy": 520.0,
+    "cost": 1.028
+   },
+   {
+    "from": 80,
+    "to": 88,
+    "action": "WALK_RIGHT_DROP",
+    "trigger_x": 1031.0,
+    "landing_x": 1178.0,
+    "dy": 520.0,
+    "cost": 1.028
+   },
+   {
+    "from": 85,
+    "to": 75,
+    "action": "WALK_RIGHT_DROP",
+    "trigger_x": 1141.0,
+    "landing_x": 728.0,
+    "dy": 527.8,
+    "cost": 1.036
+   },
+   {
+    "from": 85,
+    "to": 78,
+    "action": "WALK_RIGHT_DROP",
+    "trigger_x": 1141.0,
+    "landing_x": 818.0,
+    "dy": 527.8,
+    "cost": 1.036
+   },
+   {
+    "from": 85,
+    "to": 82,
+    "action": "WALK_RIGHT_DROP",
+    "trigger_x": 1141.0,
+    "landing_x": 908.0,
+    "dy": 527.8,
+    "cost": 1.036
+   },
+   {
+    "from": 85,
+    "to": 84,
+    "action": "WALK_RIGHT_DROP",
+    "trigger_x": 1141.0,
+    "landing_x": 998.0,
+    "dy": 527.8,
+    "cost": 1.036
+   },
+   {
+    "from": 85,
+    "to": 86,
+    "action": "WALK_RIGHT_DROP",
+    "trigger_x": 1141.0,
+    "landing_x": 1088.0,
+    "dy": 527.8,
+    "cost": 1.036
+   },
+   {
+    "from": 85,
+    "to": 88,
+    "action": "WALK_RIGHT_DROP",
+    "trigger_x": 1141.0,
+    "landing_x": 1178.0,
+    "dy": 527.8,
+    "cost": 1.036
+   },
+   {
+    "from": 85,
+    "to": 90,
+    "action": "WALK_RIGHT_DROP",
+    "trigger_x": 1141.0,
+    "landing_x": 1268.0,
+    "dy": 527.8,
+    "cost": 1.036
+   },
+   {
+    "from": 85,
+    "to": 92,
+    "action": "WALK_RIGHT_DROP",
+    "trigger_x": 1141.0,
+    "landing_x": 1358.0,
+    "dy": 527.8,
+    "cost": 1.036
+   },
+   {
+    "from": 87,
+    "to": 82,
+    "action": "WALK_RIGHT_DROP",
+    "trigger_x": 1226.0,
+    "landing_x": 908.0,
+    "dy": 533.2,
+    "cost": 1.042
+   },
+   {
+    "from": 87,
+    "to": 84,
+    "action": "WALK_RIGHT_DROP",
+    "trigger_x": 1226.0,
+    "landing_x": 998.0,
+    "dy": 533.2,
+    "cost": 1.042
+   },
+   {
+    "from": 87,
+    "to": 86,
+    "action": "WALK_RIGHT_DROP",
+    "trigger_x": 1226.0,
+    "landing_x": 1088.0,
+    "dy": 533.2,
+    "cost": 1.042
+   },
+   {
+    "from": 87,
+    "to": 88,
+    "action": "WALK_RIGHT_DROP",
+    "trigger_x": 1226.0,
+    "landing_x": 1178.0,
+    "dy": 533.2,
+    "cost": 1.042
+   },
+   {
+    "from": 87,
+    "to": 90,
+    "action": "WALK_RIGHT_DROP",
+    "trigger_x": 1226.0,
+    "landing_x": 1268.0,
+    "dy": 533.2,
+    "cost": 1.042
+   },
+   {
+    "from": 87,
+    "to": 92,
+    "action": "WALK_RIGHT_DROP",
+    "trigger_x": 1226.0,
+    "landing_x": 1358.0,
+    "dy": 533.2,
+    "cost": 1.042
+   },
+   {
+    "from": 87,
+    "to": 94,
+    "action": "WALK_RIGHT_DROP",
+    "trigger_x": 1226.0,
+    "landing_x": 1448.0,
+    "dy": 503.2,
+    "cost": 1.009
+   },
+   {
+    "from": 89,
+    "to": 84,
+    "action": "WALK_RIGHT_DROP",
+    "trigger_x": 1331.0,
+    "landing_x": 998.0,
+    "dy": 535.0,
+    "cost": 1.044
+   },
+   {
+    "from": 89,
+    "to": 86,
+    "action": "WALK_RIGHT_DROP",
+    "trigger_x": 1331.0,
+    "landing_x": 1088.0,
+    "dy": 535.0,
+    "cost": 1.044
+   },
+   {
+    "from": 89,
+    "to": 88,
+    "action": "WALK_RIGHT_DROP",
+    "trigger_x": 1331.0,
+    "landing_x": 1178.0,
+    "dy": 535.0,
+    "cost": 1.044
+   },
+   {
+    "from": 89,
+    "to": 90,
+    "action": "WALK_RIGHT_DROP",
+    "trigger_x": 1331.0,
+    "landing_x": 1268.0,
+    "dy": 535.0,
+    "cost": 1.044
+   },
+   {
+    "from": 89,
+    "to": 92,
+    "action": "WALK_RIGHT_DROP",
+    "trigger_x": 1331.0,
+    "landing_x": 1358.0,
+    "dy": 535.0,
+    "cost": 1.044
+   },
+   {
+    "from": 89,
+    "to": 94,
+    "action": "WALK_RIGHT_DROP",
+    "trigger_x": 1331.0,
+    "landing_x": 1448.0,
+    "dy": 505.0,
+    "cost": 1.011
+   },
+   {
+    "from": 89,
+    "to": 96,
+    "action": "WALK_RIGHT_DROP",
+    "trigger_x": 1331.0,
+    "landing_x": 1538.0,
+    "dy": 475.0,
+    "cost": 0.978
+   },
+   {
+    "from": 93,
+    "to": 88,
+    "action": "WALK_LEFT_DROP",
+    "trigger_x": 1403.0,
+    "landing_x": 1252.0,
+    "dy": 530.0,
+    "cost": 1.039
+   },
+   {
+    "from": 93,
+    "to": 90,
+    "action": "WALK_LEFT_DROP",
+    "trigger_x": 1403.0,
+    "landing_x": 1342.0,
+    "dy": 530.0,
+    "cost": 1.039
+   },
+   {
+    "from": 93,
+    "to": 92,
+    "action": "WALK_LEFT_DROP",
+    "trigger_x": 1403.0,
+    "landing_x": 1432.0,
+    "dy": 530.0,
+    "cost": 1.039
+   },
+   {
+    "from": 93,
+    "to": 94,
+    "action": "WALK_LEFT_DROP",
+    "trigger_x": 1403.0,
+    "landing_x": 1522.0,
+    "dy": 500.0,
+    "cost": 1.006
+   },
+   {
+    "from": 93,
+    "to": 96,
+    "action": "WALK_LEFT_DROP",
+    "trigger_x": 1403.0,
+    "landing_x": 1702.0,
+    "dy": 470.0,
+    "cost": 0.972
+   },
+   {
+    "from": 95,
+    "to": 88,
+    "action": "WALK_LEFT_DROP",
+    "trigger_x": 1436.0,
+    "landing_x": 1252.0,
+    "dy": 526.5,
+    "cost": 1.035
+   },
+   {
+    "from": 95,
+    "to": 90,
+    "action": "WALK_LEFT_DROP",
+    "trigger_x": 1436.0,
+    "landing_x": 1342.0,
+    "dy": 526.5,
+    "cost": 1.035
+   },
+   {
+    "from": 95,
+    "to": 92,
+    "action": "WALK_LEFT_DROP",
+    "trigger_x": 1436.0,
+    "landing_x": 1432.0,
+    "dy": 526.5,
+    "cost": 1.035
+   },
+   {
+    "from": 95,
+    "to": 94,
+    "action": "WALK_LEFT_DROP",
+    "trigger_x": 1436.0,
+    "landing_x": 1522.0,
+    "dy": 496.5,
+    "cost": 1.002
+   },
+   {
+    "from": 95,
+    "to": 96,
+    "action": "WALK_LEFT_DROP",
+    "trigger_x": 1436.0,
+    "landing_x": 1702.0,
+    "dy": 466.5,
+    "cost": 0.968
+   },
+   {
+    "from": 95,
+    "to": 98,
+    "action": "WALK_LEFT_DROP",
+    "trigger_x": 1436.0,
+    "landing_x": 1792.0,
+    "dy": 436.5,
+    "cost": 0.935
+   },
+   {
+    "from": 95,
+    "to": 103,
+    "action": "WALK_LEFT_DROP",
+    "trigger_x": 1436.0,
+    "landing_x": 1882.0,
+    "dy": 406.5,
+    "cost": 0.902
+   },
+   {
+    "from": 95,
+    "to": 108,
+    "action": "WALK_LEFT_DROP",
+    "trigger_x": 1436.0,
+    "landing_x": 1972.0,
+    "dy": 406.5,
+    "cost": 0.902
+   },
+   {
+    "from": 95,
+    "to": 113,
+    "action": "WALK_LEFT_DROP",
+    "trigger_x": 1436.0,
+    "landing_x": 2062.0,
+    "dy": 406.5,
+    "cost": 0.902
+   },
+   {
+    "from": 97,
+    "to": 96,
+    "action": "WALK_LEFT_DROP",
+    "trigger_x": 1683.0,
+    "landing_x": 1702.0,
+    "dy": 360.0,
+    "cost": 0.85
+   },
+   {
+    "from": 97,
+    "to": 98,
+    "action": "WALK_LEFT_DROP",
+    "trigger_x": 1683.0,
+    "landing_x": 1792.0,
+    "dy": 330.0,
+    "cost": 0.817
+   },
+   {
+    "from": 97,
+    "to": 98,
+    "action": "WALK_RIGHT_DROP",
+    "trigger_x": 1737.0,
+    "landing_x": 1718.0,
+    "dy": 330.0,
+    "cost": 0.817
+   },
+   {
+    "from": 99,
+    "to": 98,
+    "action": "WALK_LEFT_DROP",
+    "trigger_x": 1729.0,
+    "landing_x": 1792.0,
+    "dy": 330.0,
+    "cost": 0.817
+   },
+   {
+    "from": 102,
+    "to": 98,
+    "action": "WALK_LEFT_DROP",
+    "trigger_x": 1773.0,
+    "landing_x": 1792.0,
+    "dy": 330.0,
+    "cost": 0.817
+   },
+   {
+    "from": 138,
+    "to": 117,
+    "action": "WALK_RIGHT_DROP",
+    "trigger_x": 2367.0,
+    "landing_x": 2078.0,
+    "dy": 360.0,
+    "cost": 0.85
+   },
+   {
+    "from": 138,
+    "to": 120,
+    "action": "WALK_RIGHT_DROP",
+    "trigger_x": 2367.0,
+    "landing_x": 2168.0,
+    "dy": 360.0,
+    "cost": 0.85
+   },
+   {
+    "from": 138,
+    "to": 130,
+    "action": "WALK_RIGHT_DROP",
+    "trigger_x": 2367.0,
+    "landing_x": 2258.0,
+    "dy": 360.0,
+    "cost": 0.85
+   },
+   {
+    "from": 138,
+    "to": 140,
+    "action": "WALK_RIGHT_DROP",
+    "trigger_x": 2367.0,
+    "landing_x": 2348.0,
+    "dy": 360.0,
+    "cost": 0.85
+   },
+   {
+    "from": 138,
+    "to": 149,
+    "action": "WALK_RIGHT_DROP",
+    "trigger_x": 2367.0,
+    "landing_x": 2438.0,
+    "dy": 360.0,
+    "cost": 0.85
+   },
+   {
+    "from": 138,
+    "to": 151,
+    "action": "WALK_RIGHT_DROP",
+    "trigger_x": 2367.0,
+    "landing_x": 2505.0,
+    "dy": 360.0,
+    "cost": 0.85
+   },
+   {
+    "from": 138,
+    "to": 153,
+    "action": "WALK_RIGHT_DROP",
+    "trigger_x": 2367.0,
+    "landing_x": 2528.0,
+    "dy": 360.0,
+    "cost": 0.85
+   },
+   {
+    "from": 145,
+    "to": 117,
+    "action": "WALK_RIGHT_DROP",
+    "trigger_x": 2411.0,
+    "landing_x": 2078.0,
+    "dy": 360.0,
+    "cost": 0.85
+   },
+   {
+    "from": 145,
+    "to": 120,
+    "action": "WALK_RIGHT_DROP",
+    "trigger_x": 2411.0,
+    "landing_x": 2168.0,
+    "dy": 360.0,
+    "cost": 0.85
+   },
+   {
+    "from": 145,
+    "to": 130,
+    "action": "WALK_RIGHT_DROP",
+    "trigger_x": 2411.0,
+    "landing_x": 2258.0,
+    "dy": 360.0,
+    "cost": 0.85
+   },
+   {
+    "from": 145,
+    "to": 140,
+    "action": "WALK_RIGHT_DROP",
+    "trigger_x": 2411.0,
+    "landing_x": 2348.0,
+    "dy": 360.0,
+    "cost": 0.85
+   },
+   {
+    "from": 145,
+    "to": 149,
+    "action": "WALK_RIGHT_DROP",
+    "trigger_x": 2411.0,
+    "landing_x": 2438.0,
+    "dy": 360.0,
+    "cost": 0.85
+   },
+   {
+    "from": 145,
+    "to": 151,
+    "action": "WALK_RIGHT_DROP",
+    "trigger_x": 2411.0,
+    "landing_x": 2505.0,
+    "dy": 360.0,
+    "cost": 0.85
+   },
+   {
+    "from": 145,
+    "to": 153,
+    "action": "WALK_RIGHT_DROP",
+    "trigger_x": 2411.0,
+    "landing_x": 2528.0,
+    "dy": 360.0,
+    "cost": 0.85
+   },
+   {
+    "from": 148,
+    "to": 120,
+    "action": "WALK_LEFT_DROP",
+    "trigger_x": 2403.0,
+    "landing_x": 2242.0,
+    "dy": 360.0,
+    "cost": 0.85
+   },
+   {
+    "from": 148,
+    "to": 120,
+    "action": "WALK_RIGHT_DROP",
+    "trigger_x": 2457.0,
+    "landing_x": 2168.0,
+    "dy": 360.0,
+    "cost": 0.85
+   },
+   {
+    "from": 148,
+    "to": 130,
+    "action": "WALK_LEFT_DROP",
+    "trigger_x": 2403.0,
+    "landing_x": 2332.0,
+    "dy": 360.0,
+    "cost": 0.85
+   },
+   {
+    "from": 148,
+    "to": 130,
+    "action": "WALK_RIGHT_DROP",
+    "trigger_x": 2457.0,
+    "landing_x": 2258.0,
+    "dy": 360.0,
+    "cost": 0.85
+   },
+   {
+    "from": 148,
+    "to": 140,
+    "action": "WALK_LEFT_DROP",
+    "trigger_x": 2403.0,
+    "landing_x": 2422.0,
+    "dy": 360.0,
+    "cost": 0.85
+   },
+   {
+    "from": 148,
+    "to": 140,
+    "action": "WALK_RIGHT_DROP",
+    "trigger_x": 2457.0,
+    "landing_x": 2348.0,
+    "dy": 360.0,
+    "cost": 0.85
+   },
+   {
+    "from": 148,
+    "to": 149,
+    "action": "WALK_LEFT_DROP",
+    "trigger_x": 2403.0,
+    "landing_x": 2489.0,
+    "dy": 360.0,
+    "cost": 0.85
+   },
+   {
+    "from": 148,
+    "to": 149,
+    "action": "WALK_RIGHT_DROP",
+    "trigger_x": 2457.0,
+    "landing_x": 2438.0,
+    "dy": 360.0,
+    "cost": 0.85
+   },
+   {
+    "from": 148,
+    "to": 151,
+    "action": "WALK_LEFT_DROP",
+    "trigger_x": 2403.0,
+    "landing_x": 2512.0,
+    "dy": 360.0,
+    "cost": 0.85
+   },
+   {
+    "from": 148,
+    "to": 151,
+    "action": "WALK_RIGHT_DROP",
+    "trigger_x": 2457.0,
+    "landing_x": 2505.0,
+    "dy": 360.0,
+    "cost": 0.85
+   },
+   {
+    "from": 148,
+    "to": 153,
+    "action": "WALK_LEFT_DROP",
+    "trigger_x": 2403.0,
+    "landing_x": 2535.0,
+    "dy": 360.0,
+    "cost": 0.85
+   },
+   {
+    "from": 148,
+    "to": 153,
+    "action": "WALK_RIGHT_DROP",
+    "trigger_x": 2457.0,
+    "landing_x": 2528.0,
+    "dy": 360.0,
+    "cost": 0.85
+   },
+   {
+    "from": 150,
+    "to": 130,
+    "action": "WALK_LEFT_DROP",
+    "trigger_x": 2475.0,
+    "landing_x": 2332.0,
+    "dy": 540.5,
+    "cost": 1.051
+   },
+   {
+    "from": 150,
+    "to": 140,
+    "action": "WALK_LEFT_DROP",
+    "trigger_x": 2475.0,
+    "landing_x": 2422.0,
+    "dy": 540.5,
+    "cost": 1.051
+   },
+   {
+    "from": 150,
+    "to": 149,
+    "action": "WALK_LEFT_DROP",
+    "trigger_x": 2475.0,
+    "landing_x": 2489.0,
+    "dy": 540.5,
+    "cost": 1.051
+   },
+   {
+    "from": 150,
+    "to": 151,
+    "action": "WALK_LEFT_DROP",
+    "trigger_x": 2475.0,
+    "landing_x": 2512.0,
+    "dy": 540.5,
+    "cost": 1.051
+   },
+   {
+    "from": 150,
+    "to": 153,
+    "action": "WALK_LEFT_DROP",
+    "trigger_x": 2475.0,
+    "landing_x": 2535.0,
+    "dy": 540.5,
+    "cost": 1.051
+   },
+   {
+    "from": 152,
+    "to": 130,
+    "action": "WALK_LEFT_DROP",
+    "trigger_x": 2506.0,
+    "landing_x": 2332.0,
+    "dy": 532.5,
+    "cost": 1.042
+   },
+   {
+    "from": 152,
+    "to": 130,
+    "action": "WALK_RIGHT_DROP",
+    "trigger_x": 2520.0,
+    "landing_x": 2258.0,
+    "dy": 532.5,
+    "cost": 1.042
+   },
+   {
+    "from": 152,
+    "to": 140,
+    "action": "WALK_LEFT_DROP",
+    "trigger_x": 2506.0,
+    "landing_x": 2422.0,
+    "dy": 532.5,
+    "cost": 1.042
+   },
+   {
+    "from": 152,
+    "to": 140,
+    "action": "WALK_RIGHT_DROP",
+    "trigger_x": 2520.0,
+    "landing_x": 2348.0,
+    "dy": 532.5,
+    "cost": 1.042
+   },
+   {
+    "from": 152,
+    "to": 149,
+    "action": "WALK_LEFT_DROP",
+    "trigger_x": 2506.0,
+    "landing_x": 2489.0,
+    "dy": 532.5,
+    "cost": 1.042
+   },
+   {
+    "from": 152,
+    "to": 149,
+    "action": "WALK_RIGHT_DROP",
+    "trigger_x": 2520.0,
+    "landing_x": 2438.0,
+    "dy": 532.5,
+    "cost": 1.042
+   },
+   {
+    "from": 152,
+    "to": 151,
+    "action": "WALK_LEFT_DROP",
+    "trigger_x": 2506.0,
+    "landing_x": 2512.0,
+    "dy": 532.5,
+    "cost": 1.042
+   },
+   {
+    "from": 152,
+    "to": 151,
+    "action": "WALK_RIGHT_DROP",
+    "trigger_x": 2520.0,
+    "landing_x": 2505.0,
+    "dy": 532.5,
+    "cost": 1.042
+   },
+   {
+    "from": 152,
+    "to": 153,
+    "action": "WALK_LEFT_DROP",
+    "trigger_x": 2506.0,
+    "landing_x": 2535.0,
+    "dy": 532.5,
+    "cost": 1.042
+   },
+   {
+    "from": 152,
+    "to": 153,
+    "action": "WALK_RIGHT_DROP",
+    "trigger_x": 2520.0,
+    "landing_x": 2528.0,
+    "dy": 532.5,
+    "cost": 1.042
+   }
+  ]
+ },
+ "counts": {
+  "down_jump": 18,
+  "jump": 449,
+  "climb": 18,
+  "walk_drop": 190,
+  "total": 675
+ }
+}
