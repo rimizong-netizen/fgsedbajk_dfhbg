@@ -116,13 +116,14 @@ engine/
 | 2c-2 | `7035cbe` | `farm/dot_track.py MotionLock`（按方向不动→静态干扰拉黑候选桶 3s） | 不变 |
 | 6-1 | `80b4db5` | 删除 4 个零引用方法（`_slow_slam`/`attack_box`/`nearest_in_range`/`approach_dir`） | 纯删除 |
 
-待做：
-| Step | 内容 |
-|---|---|
-| 5b-2 | `nav/plan.py` RoutePlanner：`_replan`/`_replan_edge`/`_fail_step`/`_finish_goal` |
-| 5c | `nav/actions/{walk,jump,drop,climb}.py` 四个动作状态机 |
-| 2c-3 | DotTracker 收敛为 `tick()/snapshot()`（新点确认 `_fresh_route_dot*`、抗丢帧） |
-| 2d | `farm/reconnect.py ReconnectUnit`（三层检测 + 自动登录） |
+已全部完成（2026-12-11，均经 10 分钟实机实测 PASS）：
+| Step | 内容 | 落地版本 |
+|---|---|---|
+| 5b-2 | `nav/plan.py` RoutePlanner：`pick_goal`/`replan`/`step_arrived`/`replan_edge`/`fail_step`/`stuck`/`begin_step`/`next_step`/`finish_goal`/`on_step_plat` | V410 / V411 / V412 |
+| 5c | `nav/actions/{walk,jump,drop,climb}.py` 四个动作状态机（+ `nav/input.py` 注入原语） | V413 / V414 / V415 |
+| 2c-3 | `farm/dot_track.py`：`pick_dot`/`update_dot(_locked)`/`fresh_route_dot(_locked)`/`note_dot_motion`/`dot_loop` + `assign_platform` | V406 / V420 |
+| 2d | `farm/reconnect.py`（`tick`=三层检测、`conn_btn_here`、`find_connect_btn`）+ `farm/login_flow.py`（`click_precise`/`click_verified`/`login_advance`/`click_confirm`/`changed`） | V407 / V408 / V409 |
+| 11 | `combat/attacker.py`（`do_attack`/`attack_target`/`combat_hold`/`aoe_due`/`attack_decide`）+ `combat/gates.py` + `combat/face.py` | V416 / V418 |
 
 > ⚠ 推送状态：以上 `cdbc981` 之后的 commit 因本机代理对 github.com 的 TLS 握手失败而**仅存在于本地**，
 > 恢复通道后需补推（`local` 与 `remote` 差异以 `git log origin/main..HEAD` 为准）。
