@@ -75,7 +75,7 @@ mob:
   cv_threads: 4
   mimi_workers: 6
   detect_range: full
-  engage_range: 320.0
+  engage_range: 150.0
   engage_band_y: 80.0
   stand_band_y: 80
   range_explicit: true
@@ -173,10 +173,10 @@ features:
   pickup: true
   travel: false
   stand_farm: false
-  pet: true
-  buff: true
+  pet: false
+  buff: false
 pet:
-  enabled: true
+  enabled: false
   key: '0'
   hold_ms: 120
   interval_s: 500.0
@@ -393,7 +393,7 @@ buff:
   keys: []
   cooldown: []
   default_cooldown: 60
-  enabled: true
+  enabled: false
 watchdog:
   enable: true
   range: 10

@@ -685,89 +685,10 @@ class FarmLoop:
                     f"Δy={ry - p.y:+.0f} Δx={dxp:.0f} snap={self.route_map.snap}]")
         return f"黄点 ({rx:.0f},{ry:.0f}) 不在路线平台上{near}"
 
-    def _pick_dot(self, hit):
-        """平台感知 + 就近跟踪 重选黄点候选 (地图含黄蘑菇/花等干扰)。
 
-        黄色连通域常不止一个 (本例 测试地图 有黄蘑菇顶), 单纯"最大面积"
-        会锁到静态蘑菇上 -> 黄点坐标不动 -> 误判「卡死」。把每个候选映射到
-        路线坐标后打分取最优:
-          1) 能吸附到路线平台者优先 (角色在平台上, 干扰物多在别处/贴地)
-          2) 距上一确认点近者优先 (跟踪, 防止跨帧乱跳别处)
-          3) 面积大者优先 (同等条件下取更显眼的)
-        选中的写回 hit["x"]/["y"] (供两帧确认), 并缓存
-        hit["route"]=(rx,ry,plat) 与 hit["asc"], 供门禁直接使用。
-        """
-        if hit is None or not hit.get("cands"):
-            return
-        if self.route_map is None or self.route_base is None:
-            return
-        from vision.marker import align_base
-        dx, dy, asc = align_base(hit.get("crop"), self.route_base)
-        hit["asc"] = asc
-        if asc < 0.6:
-            return
-        for c in hit["cands"]:                 # 兼容两类候选字段名
-            if "cx" not in c:
-                c["cx"] = c.get("x", 0.0)
-                c["cy"] = c.get("y", 0.0)
-        rmap, prev = self.route_map, self._dot
-        base_y = self._base_yellow
-        try:                       # 路线 x 范围 (给"出图候选"打罚分用)
-            _xmin = min(float(p.x0) for p in rmap.platforms) - 8.0
-            _xmax = max(float(p.x1) for p in rmap.platforms) + 8.0
-        except (ValueError, AttributeError):
-            _xmin = _xmax = None
-        best = None
-        best_all = None          # 忽略拉黑时的最优 (全部被拉黑就退回它, 别丢点)
-        best_in = None           # 只含"在整张图 x 范围内"的候选
-        _excl = getattr(self, "_dot_excl", None) or {}
-        _now = time.monotonic()
-        for c in hit["cands"]:
-            rr = rmap.to_route(c["cx"] - dx, c["cy"] - dy)
-            plat = rmap.snap_point(rr[0], rr[1], marker=True)
-            if prev is not None:
-                d = ((c["cx"] - prev[0]) ** 2
-                     + (c["cy"] - prev[1]) ** 2) ** 0.5
-            else:
-                d = 0.0
-            # 底图同位置也是黄 -> 静态块(装饰/蘑菇); 只有"底图处非黄"才是活标记
-            static = False
-            if base_y is not None:
-                ix, iy = int(c["cx"] - dx), int(c["cy"] - dy)
-                if 0 <= iy < base_y.shape[0] and 0 <= ix < base_y.shape[1]:
-                    static = bool(base_y[iy, ix])
-            # 候选落在整张图的 x 范围之外 (小地图边缘的装饰黄块) -> 重罚,
-            # 角色永远不可能站在那里 (实机 x≈273 反复被选中就是它)
-            _offmap = 0
-            if _xmin is not None and not (_xmin - 8 <= rr[0] <= _xmax + 8):
-                _offmap = 2
-            k = (0 if c.get("moving") else 1,
-                 1 if static else 0,
-                 _offmap,
-                 0 if plat is not None else 1, d, -c["area"])
-            if best_all is None or k < best_all[0]:
-                best_all = (k, c, rr, plat)
-            if _offmap == 0 and (best_in is None or k < best_in[0]):
-                best_in = (k, c, rr, plat)
-            # 被 _note_dot_motion 拉黑的候选桶 (静态干扰/不动的点): 3s 内跳过
-            if _excl:
-                b = (round(c["cx"] / 6.0), round(c["cy"] / 6.0))
-                _until = _excl.get(b)
-                if _until is not None and _until > _now:
-                    continue
-            if best is None or k < best[0]:
-                best = (k, c, rr, plat)
-        if best is None:
-            best = best_all          # 全被拉黑 -> 用一个, 总比丢点好
-        # 图外候选 (小地图边缘的装饰黄块, 实测 x≈184/191) 只准在"图内无候选"时用
-        if best_in is not None and best is not None and best[0][2]:
-            best = best_in
-        if best is None:
-            return
-        _, c, rr, plat = best
-        hit["x"], hit["y"] = c["cx"], c["cy"]
-        hit["cand"] = c
-        hit["route"] = (rr[0], rr[1], self._dot_plat_of(rr[0], rr[1]))
+    def _pick_dot(hit):
+        from farm.dot_track import pick_dot as _impl
+        return _impl(self, hit)
 
     def _dot_plat_of(self, rx, ry):
         """黄点 -> 平台归属（Step 7: 几何规则已搬到 farm/dot_track.assign_platform）。
@@ -790,49 +711,10 @@ class FarmLoop:
         return plat
 
 
-    def _note_dot_motion(self, now):
-        """反馈式纠错: 按着方向黄点仍不动 -> 该候选是静态干扰(黄蘑菇), 临时拉黑。
 
-        黄点识别在地图含黄蘑菇/黄花时, "最大面积/平台优先"可能锁到静止物上 ->
-        黄点坐标恒不动 -> nav 误判「卡死」反复重按/跳。这里用"我们明明在按方向、
-        黄点却不动"这一事实把该候选桶拉黑 3s (_pick_dot 跳过它), 逼它换下一个候选;
-        真黄点会随角色移动 -> 桶不断变化 -> 不会被拉黑。拉黑到点会自然过期。
-        """
-        # 过期清理
-        for k in [k for k, ex in self._dot_excl.items() if ex <= now]:
-            del self._dot_excl[k]
-        d = self._dot
-        if d is None:
-            return
-        b = (round(d[0] / 6), round(d[1] / 6))
-        lp = self._dot_lock_pos
-        moved = (lp is None
-                 or (d[0] - lp[0]) ** 2 + (d[1] - lp[1]) ** 2 > 9.0)
-        if moved or self._dot_lock_bucket != b:
-            self._dot_lock_pos = d
-            self._dot_lock_bucket = b
-            self._dot_lock_t = now
-            return
-        if (now - self._dot_lock_t >= 1.0 and self.nav is not None
-                and self.nav.last_dir is not None and b not in self._dot_excl):
-            # 还有别的候选可换才拉黑 (否则全黑 -> 反而无点可用)
-            cands = (self._dot_hit or {}).get("cands") or []
-            others = [c for c in cands
-                      if (round(c.get("cx", c.get("x", 0)) / 6),
-                          round(c.get("cy", c.get("y", 0)) / 6)) != b]
-            # 黄点已贴平台 x 边缘 -> 走不动是"到边"正常, 不是静态干扰
-            plat, rx = self._dot_plat, None
-            if self._dot_route:
-                rx = self._dot_route[0]
-            at_edge = (plat is not None and rx is not None
-                       and (abs(rx - plat.x0) <= 15
-                            or abs(rx - plat.x1) <= 15))
-            self._dot_lock_t = now
-            if not others or at_edge:
-                return
-            self._dot_excl[b] = now + 3.0
-            print(f"[dot] 候选({d[0]:.0f},{d[1]:.0f}) 按住"
-                  f"{self.nav.last_dir}仍不动 — 疑似静态干扰(蘑菇), 临时换候选")
+    def _note_dot_motion(now):
+        from farm.dot_track import note_dot_motion as _impl
+        return _impl(self, now)
 
     def _schedule(self, now: float, first: bool) -> None:
         r = self.rng
@@ -1697,120 +1579,30 @@ class FarmLoop:
         return ok_all
 
     # ---- 黄点 (M6c) ----
-    def _update_dot(self, frame, hit):
-        with self._dot_lock:
-            return self._update_dot_locked(frame, hit)
 
-    def _update_dot_locked(self, frame, hit):
-        """黄点 -> 路线坐标/平台 (M6c 核心)。主循环与导航的走步紧循环共用。
+    def _update_dot(frame, hit):
+        from farm.dot_track import update_dot as _impl
+        return _impl(self, frame, hit)
 
-        为什么要抽出来: 对齐 Mdd 的 _walk_to_x —— 他们 30ms 走一小步、**每步重新读
-        小地图黄点**; 我们原来是"走一段 -> 等下一圈主循环(0.6s) -> 再走一步", 过冲了
-        也要等半秒才知道 -> 过冲->回头->又过冲 = 用户说的"走路呆傻"。
-        返回 (路线坐标 or None, 平台 or None); 中间量存 self._dot_hit/_dot_rx/_dot_ry/
-        _dot_asc/_dot_route/_dot_plat 供日志与导航使用。
-        """
-        self._dot_n += 1
-        _now = time.monotonic()
-        if self._dot_t0 <= 0.0:
-            self._dot_t0 = _now
-        elif _now - self._dot_t0 >= 1.0:
-            self.dot_hz = self._dot_n / (_now - self._dot_t0)
-            self._dot_n = 0
-            self._dot_t0 = _now
-        pos, ok2 = self.ppoint.feed(hit)
-        # --- 抗丢失 / 抗跳变 (2026-10-27) ---
-        _now = time.monotonic()
-        if ok2 and pos is not None:
-            _hp = self._dot_hold
-            _far = (_hp is not None
-                    and (_now - self._dot_last_ok_t) <= _DOT_JUMP_GRACE_S
-                    and ((pos[0] - _hp[0]) ** 2
-                         + (pos[1] - _hp[1]) ** 2) ** 0.5 > _DOT_JUMP_PX)
-            if _far:
-                self._dot_jump_n += 1
-                if self._dot_jump_n < _DOT_JUMP_N:
-                    pos = _hp            # 当噪声: 沿用上次位置
-                else:
-                    self._dot_jump_n = 0
-                    self._dot_hold = pos
-                    self._dot_last_ok_t = _now
-            else:
-                self._dot_jump_n = 0
-                self._dot_hold = pos
-                self._dot_last_ok_t = _now
-        elif self._dot_hold is not None:
-            # 本帧没认出 (被挡住/门禁暂停): 短时间内沿用上次位置, 别报丢
-            if (_now - self._dot_last_ok_t) <= _DOT_HOLD_S:
-                pos, ok2 = self._dot_hold, True
-            else:
-                self._dot_jump_n = 0
-        self._dot = pos if ok2 else None
-        self._dot_hit = hit
-        self._dot_rx = self._dot_ry = None
-        self._dot_asc, self._dot_plat, self._dot_route = -1.0, None, None
-        if self.route_map is None or self.patrol_on or self._dot is None:
-            return self._dot_route, self._dot_plat   # 非路线模式: 不换算路线坐标
-        # 路线模式: 没有内嵌坐标 -> 底图对齐(asc)换算; 对齐失败不可信 -> None
-        rr = hit.get("route") if hit else None
-        if rr is None:
-            from vision.marker import align_base
-            dx, dy, asc = align_base(hit.get("crop") if hit else None,
-                                     self.route_base)
-            self._dot_asc = asc
-            if asc >= 0.6:
-                rx = self._dot[0] - dx
-                ry = self._dot[1] - dy
-                rx, ry = self.route_map.to_route(rx, ry)
-                rr = (rx, ry, self._dot_plat_of(rx, ry))
-        else:
-            self._dot_asc = hit.get("asc", -1.0) if hit else -1.0
-        if rr is not None and self._dot_asc >= 0.6:
-            rx, ry, plat = rr
-            self._dot_rx, self._dot_ry = rx, ry
-            # 原样位置: 离平台不清空 (nav 落地等待要用)
-            self._dot_route = (rx, ry)
-            _nav2 = getattr(self, "nav", None)
-            _air2 = bool(_nav2 is not None and (getattr(_nav2, "mid_air", False)
-                                                or getattr(_nav2, "airborne", False)))
-            self._dot_plat = (getattr(self, "_dot_plat", None) or plat) if _air2 else plat
-        return self._dot_route, self._dot_plat
 
-    def _fresh_route_dot(self):
-        """导航走步紧循环专用: 现读一帧 -> 黄点 -> 路线坐标/平台 (Mdd 同款每步重读)。
-        拿不到新帧/锚点 -> 返回上次结果 (导航交回主循环等待)。"""
-        with self._dot_lock:
-            return self._fresh_route_dot_locked()
+    def _update_dot_locked(frame, hit):
+        from farm.dot_track import update_dot_locked as _impl
+        return _impl(self, frame, hit)
 
-    def _fresh_route_dot_locked(self):
-        try:
-            frame, _, _ = self.cap.latest()
-            if frame is None or self.dec.box is None:
-                return self._dot_route, self._dot_plat
-            hit = self.ppoint.locate(frame, self.dec)
-            self._pick_dot(hit)
-            return self._update_dot(frame, hit)
-        except Exception:  # noqa: BLE001
-            return self._dot_route, self._dot_plat
 
-    def _dot_loop(self):
-        """黄点独立刷新: 30Hz 读最新帧 -> 定位 -> 路线坐标/平台。
+    def _fresh_route_dot():
+        from farm.dot_track import fresh_route_dot as _impl
+        return _impl(self)
 
-        以前只在主循环里更新, 主循环被导航走步/扫描拖到 1s/圈时, 黄点也跟着
-        1s 才动一次 (用户: "黄点识别有点延迟, 频率也不够高")。
-        """
-        while not self._dot_stop.is_set():
-            time.sleep(0.03)
-            _c0 = time.thread_time()
-            try:
-                self._fresh_route_dot()
-            except Exception:  # noqa: BLE001 — 诊断线程不许把挂机带崩
-                pass
-            try:
-                from core.perfprobe import perf as _perf
-                _perf.add("dot", time.thread_time() - _c0)
-            except Exception:  # noqa: BLE001
-                pass
+
+    def _fresh_route_dot_locked():
+        from farm.dot_track import fresh_route_dot_locked as _impl
+        return _impl(self)
+
+
+    def _dot_loop():
+        from farm.dot_track import dot_loop as _impl
+        return _impl(self)
 
     def _get_facing(self) -> str:
         with self._facing_lock:
