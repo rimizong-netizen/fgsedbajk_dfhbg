@@ -265,3 +265,14 @@ world:
   cell_px: 1.0
   reanchor_px: 3.75
 ```
+
+### 数据内置化（V426，2026-12-11 16:50）
+
+- 当前图 101040000 的 geom/canvas 已拷入 **engine/data/world/**
+  （geom/101040000.geom.json 54.6 KB、maps/101040000.png 18.9 KB）
+- world.data_dir 改为相对路径 **data/world**；world/mapdata.resolve_data_dir()
+  按 engine 根解析（绝对路径如 D:/mxd-map-full 仍兼容，方便以后批量用全量包）
+- 3 分钟实测 **PASS**（logs/pipe_reloc_1211_165055.log）：
+  [world] 官方几何已接入 map=101040000 canvas=250x99 台沿231/绳梯28/门14、
+  平台 y 校准 +2.87px（与内置前完全一致）、atk 0→78、停步打 35、异常 0；
+  运行日志中**不再出现 D:/mxd-map-full**
