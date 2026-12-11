@@ -312,7 +312,7 @@ route_point:
   tol_px: 16
 route:
   enabled: true
-  file: 遗迹发掘地3
+  file: 勇士部落东部入口
   snap_dist: 10
   portal_key: up
   teleport_key: teleport
