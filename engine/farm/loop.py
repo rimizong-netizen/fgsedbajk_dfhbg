@@ -122,6 +122,13 @@ class FarmLoop:
         self._world_attr_n = None
         self._world_attr_hit = 0
         self._world_attr_miss = 0
+        # ---- G3-3: 官方图执行器（A/B 开关，默认关）----
+        self._onav_on = bool((cfg.get("nav") or {}).get("official", False))
+        self._onav = None
+        self._onav_targets = []
+        self._onav_ti = 0
+        self._onav_t0 = 0.0
+        self._onav_logged = 0.0
 
         self._world_pad = None      # 裁剪相对 minimap_rect 的 pad（px）
         self._world_scale = None    # 裁剪内容 -> 官方 canvas 的缩放
@@ -887,6 +894,95 @@ class FarmLoop:
                   f"{'...' if len(offs) > 8 else ''})")
         except Exception as e:                         # noqa: BLE001
             print(f"[world] 平台 y 校准失败（跳过）: {type(e).__name__}: {e}")
+
+    # ------------------------------------------------------------ G3-3 官方图执行器
+    def _onav_init(self) -> bool:
+        if getattr(self, "_onav", None) is not None:
+            return True
+        if not getattr(self, "_onav_on", False):
+            return False
+        try:
+            import json as _json
+            from world.official_nav import OfficialNav
+            from world.navcore import nearest_platform, prepare_canvas
+            d = str((self.st or {}).get("world_dir") or "data/world")
+            base = self._world_dir if getattr(self, "_world_dir", "") else d
+            root = base if os.path.isabs(base) else os.path.join(
+                os.path.dirname(os.path.dirname(os.path.abspath(__file__))), base)
+            gpath = os.path.join(root, "graph", f"{self._world_map_id}.graph.json")
+            epath = os.path.join(root, "graph", f"{self._world_map_id}.edges.json")
+            if not (os.path.exists(gpath) and os.path.exists(epath)):
+                print(f"[onav] 缺图/边文件，保持旧导航: {gpath}")
+                self._onav_on = False
+                return False
+            with open(gpath, encoding="utf-8") as f:
+                graph = _json.load(f)
+            with open(epath, encoding="utf-8") as f:
+                edges = _json.load(f)
+            prepare_canvas(graph, 250.0, 99.0)
+            prim = getattr(self, "prim", None) or getattr(self, "_prim", None)
+            if prim is None:
+                print("[onav] 没有 Primitives，保持旧导航")
+                self._onav_on = False
+                return False
+            self._onav = OfficialNav(graph, edges, prim, log=print)
+            # 目标 = 路线平台中心映射到官方平台 id（轮询）
+            seen = []
+            for p in (self.route_map.platforms if self.route_map is not None else []):
+                mid = (float(p.x0) + float(p.x1)) / 2.0
+                r = nearest_platform(graph, mid, float(p.y))
+                if r and r[0] not in seen:
+                    seen.append(r[0])
+            self._onav_targets = seen
+            print(f"[onav] 官方图执行器已就绪: 平台 {len(graph['platforms'])} "
+                  f"边 {sum(len(v) for v in (edges.get('action_edges') or {}).values())} "
+                  f"目标 {len(seen)} 个")
+            return True
+        except Exception as e:                              # noqa: BLE001
+            print(f"[onav] 初始化失败（保持旧导航）: {type(e).__name__}: {e}")
+            self._onav_on = False
+            return False
+
+    def _onav_pos(self):
+        """当前 canvas 位置（优先世界解算，其次路线坐标按缩放换算）。"""
+        wc = (self.st or {}).get("wc")
+        if wc is not None:
+            return float(wc[0]), float(wc[1])
+        d = self._dot_route
+        if d is None:
+            return None
+        try:
+            return float(d[0]), float(d[1])
+        except Exception:                                   # noqa: BLE001
+            return None
+
+    def _onav_tick(self, now: float):
+        if not self._onav_init():
+            return None
+        pos = self._onav_pos()
+        if pos is None:
+            return None
+        from world.navcore import nearest_platform
+        nav = self._onav
+        pid = None
+        r = nearest_platform(nav.graph, pos[0], pos[1])
+        if r and r[1] <= 25.0:
+            pid = r[0]
+        if not self._onav_targets:
+            return None
+        if nav.state in ("IDLE", "DONE", "NOPATH") or now - getattr(self, "_onav_wait_t", 0) > 90.0:
+            self._onav_ti = (self._onav_ti + 1) % len(self._onav_targets)
+            nav.set_goal_pid(self._onav_targets[self._onav_ti])
+            self._onav_wait_t = now
+        st = nav.tick(now, pos[0], pos[1], pid)
+        if now - self._onav_logged >= 5.0:
+            self._onav_logged = now
+            print(f"[onav] {st}  pos=({pos[0]:.1f},{pos[1]:.1f}) pid={pid} "
+                  f"到达={nav.stats['arrived']} 重规划={nav.stats['replan']} 失败={nav.stats['fail']}")
+        if str(st).startswith("NOPATH"):
+            self._onav_wait_t = now
+            return False
+        return True
 
     def _world_gate_ok(self) -> bool:
         """W3: 世界坐标是否落在官方台沿上（离线门禁的第二证据，不依赖 route 底图对齐）。"""
@@ -1867,7 +1963,10 @@ class FarmLoop:
                         if self.cl is not None:
                             ok = self._colorline_tick(now)
                         else:
-                            ok = self.nav.tick(now, self._dot_route, self._dot_plat)
+                            if getattr(self, "_onav_on", False):
+                                ok = self._onav_tick(now)
+                            else:
+                                ok = self.nav.tick(now, self._dot_route, self._dot_plat)
                     except Exception as e:  # noqa: BLE001 — 导航单点 bug 不该让整场挂机停掉
                         ok = None
                         self._nav_err_n = getattr(self, "_nav_err_n", 0) + 1

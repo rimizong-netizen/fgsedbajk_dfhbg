@@ -600,3 +600,6 @@ world:
   attr: true              # W6: 平台归属用官方台沿判定（经验容差兜底）
   attr_tol: 6.0           # 台沿<->平台 y 差 <= 该值才归属
   attr_strict: false      # true=只用官方(未归属台沿直接判 None)
+
+nav:
+  official: false         # G3-3: true = 用官方图动作边执行（A/B）；false = 旧 Navigator
