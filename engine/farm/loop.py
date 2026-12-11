@@ -1896,81 +1896,10 @@ class FarmLoop:
 
     # ---- 掉线自动检测 + 自动登录 ----
     def _tick_disconnect(self, frame, now: float):
-        """三层检测 + (可选)自动登录。挂机中零负担, 掉线时自动恢复。
+        """委托 reconnect.tick（Step 8b；掉线三层检测状态机已搬出）。"""
+        from farm.reconnect import tick as _impl
+        return _impl(self, frame, now)
 
-        检测:
-          层1 (0ms):    HP/MP/EXP 连续 freeze_s 秒纹丝不动 -> 疑似 (这三个数本来在读)
-          层2 (74ms, 限流): 疑似了才做一次对话框模板匹配
-          层3: 确认 -> **暂停注入** (不再停机, 门禁+HP有效性会自己把恢复管住)
-        自动登录 (reconnect.auto_login): **不打字** —— 账号/密码交给游戏内「自动登录」记住。
-          确定 -> 点【连接】 -> 等 pwd_delay_s -> 大区/频道/角色 (点击坐标优先, 否则键盘)
-               -> 等游戏回来 (HP 条重新有效) -> **自动恢复挂机**
-          回不来 -> 超时后交还给人 (录制模式下顺手存帧, 供校准 大区/频道/角色 步骤)
-        record_login: 流程期间每 0.5s 存一帧到 frames/login_steps/ (校准用)
-        """
-        if not getattr(self, "_recon_on", False) or self.discdet is None:
-            return None
-        # ---- 已在登录流程中 -> 推进步骤 (录制模式顺手存帧) ----
-        if self._recon_stage is not None:
-            return self._login_advance(frame, now)
-        # ---- 层 0: 人**已经在登录界面** -> 直接走登录流程 (不等掉线对话框) ----
-        # 场景: 挂机是"人已经掉线/已退回登录界面"之后才启动的, 或流程被打断 ->
-        #       没有对话框可等, 光靠层1/层2 永远触发不了 (实测踩过)。
-        # 判据很硬: 【连接】按钮模板可见 + HP 读不到 (不在游戏里) + 连续 3 次。
-        #   有冷却(20s) -> 登录失败也不会疯狂乱点。
-        if (self._rl_on and self._rl_conn_tpl is not None
-                and self._rl_at_login and now >= getattr(self, "_login_auto_next", 0.0)):
-            _hp0 = self.st.get("hp")
-            if ((_hp0 is None or _hp0 <= self._rl_hp_back)
-                    and self._conn_btn_here(frame)):
-                self._login_auto_cnt = getattr(self, "_login_auto_cnt", 0) + 1
-                if self._login_auto_cnt >= 3:
-                    self._login_auto_cnt = 0
-                    self._login_auto_next = now + 20.0
-                    print("[reconnect] 发现【连接】按钮 (人已在登录界面, 没有掉线对话框) "
-                          "-> 直接开始登录流程")
-                    self.holds.pause("disconnect")
-                    self.st["state"] = "DISCONNECT"
-                    self._recon_stage = "click_connect"
-                    self._recon_until = now
-                    self._conn_tries = 0
-                    self._conn_deadline = now + 12.0
-                    self._ok_cnt = 0
-                    return None
-            else:
-                self._login_auto_cnt = 0
-        # ---- 层 1: 零成本信号 ----
-        _s = self.st
-        _cur = (_s.get("hp"), _s.get("mp"), _s.get("exp"))
-        if self._recon_last is None or any(
-                abs((a or 0.0) - (b or 0.0)) > 0.0005
-                for a, b in zip(_cur, self._recon_last)):
-            self._recon_last, self._recon_t = _cur, now
-            return None
-        if now - self._recon_t < self._recon_freeze_s:
-            return None                       # 还没冻够 -> 正常游戏
-        # ---- 层 2: 疑似了, 限流做模板确认 ----
-        if now < self._recon_next:
-            return None
-        self._recon_next = now + self._recon_gap
-        hit = self._disc_cached_hit(frame)
-        if hit is None:
-            if not self._recon_warned:
-                self._recon_warned = True
-                print(f"[reconnect] HP/MP/EXP 已 {now - self._recon_t:.0f}s 没动, "
-                      f"但没认出掉线对话框 (可能是真没掉线)")
-            return None
-        # ---- 层 3: 确认掉线 ----
-        print(f"[reconnect] 确认掉线! 对话框 @({hit['x']},{hit['y']}) "
-              f"conf={hit['conf']:.2f} -> 暂停注入 + 按回车【确定】")
-        self.holds.pause("disconnect")
-        self.st["state"] = "DISCONNECT"
-        self.inj.press_enter()
-        self._recon_stage = "verify_confirm"
-        self._recon_until = now + 1.2
-        self._conn_tries = 0
-        self._ok_cnt = 0
-        return None
 
     def _grab_frame(self):
         """取一帧最新画面 (闭环点击用; 采集线程在跑, 不阻塞)"""
