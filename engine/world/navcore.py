@@ -212,7 +212,11 @@ def nearest_platform(graph: dict, x: float, y: float):
 
 
 def prepare_canvas(graph: dict, canvas_w: float = 250.0, canvas_h: float = 99.0) -> dict:
-    """把平台坐标预先换算到 canvas（原地写入 cx_min/cx_max/cy），供 nearest_platform 快速用。"""
+    """把**所有**几何预换算到 canvas（原地写入）：
+
+    平台: cx_min / cx_max / cy / craw_lines（每段线的 canvas 坐标）
+    梯绳: cx / cy1 / cy2        传送门: cx / cy
+    """
     graph["_canvas_w"], graph["_canvas_h"] = canvas_w, canvas_h
     for p in graph.get("platforms") or []:
         c1 = canvas_of(graph, float(p["x_min"]), float(p["y"]))
@@ -220,4 +224,31 @@ def prepare_canvas(graph: dict, canvas_w: float = 250.0, canvas_h: float = 99.0)
         p["cx_min"] = round(min(c1[0], c2[0]), 2)
         p["cx_max"] = round(max(c1[0], c2[0]), 2)
         p["cy"] = round((c1[1] + c2[1]) / 2.0, 2)
+        if "craw_lines" not in p:
+            out = []
+            for ln in p.get("raw_lines") or []:
+                try:
+                    a = canvas_of(graph, float(ln["x1"]), float(ln["y1"]))
+                    b = canvas_of(graph, float(ln["x2"]), float(ln["y2"]))
+                    out.append([round(a[0], 2), round(a[1], 2),
+                                round(b[0], 2), round(b[1], 2)])
+                except Exception:                      # noqa: BLE001
+                    continue
+            p["craw_lines"] = out
+    for ld in graph.get("ladders") or []:
+        try:
+            c = canvas_of(graph, float(ld["x"]), float(ld["y1"]))
+            c2 = canvas_of(graph, float(ld["x"]), float(ld["y2"]))
+            ld["cx"] = round(c[0], 2)
+            ld["cy1"] = round(min(c[1], c2[1]), 2)
+            ld["cy2"] = round(max(c[1], c2[1]), 2)
+        except Exception:                              # noqa: BLE001
+            continue
+    for pt in graph.get("portals") or []:
+        try:
+            c = canvas_of(graph, float(pt["x"]), float(pt["y"]))
+            pt["cx"] = round(c[0], 2)
+            pt["cy"] = round(c[1], 2)
+        except Exception:                              # noqa: BLE001
+            continue
     return graph

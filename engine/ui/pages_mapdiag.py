@@ -57,10 +57,26 @@ class MapDiagPageMixin:
         self.mv_cv = tk.Canvas(body, highlightthickness=0, bg="#0b0e12", bd=0)
         self.mv_cv.pack(side="left", fill="both", expand=True)
         self.mv_cv.bind("<Configure>", lambda _e: self._md2_draw())
-        self.mv_txt = tk.Text(body, width=48, height=24, wrap="none",
+        right = tk.Frame(body, bg=T.BG_APP)
+        right.pack(side="left", fill="y", padx=(8, 0))
+        self.mv_txt = tk.Text(right, width=48, height=14, wrap="none",
                               font=("Consolas", 9), bg="#12161c", fg="#d8dee7",
                               relief="flat", highlightthickness=0)
-        self.mv_txt.pack(side="left", fill="y", padx=(8, 0))
+        self.mv_txt.pack(fill="x")
+
+        # ---- 本页专属诊断日志 ----
+        logbar = tk.Frame(right, bg=T.BG_APP)
+        logbar.pack(fill="x", pady=(8, 2))
+        tk.Label(logbar, text="诊断日志（导航/规划/卡死/换路）", bg=T.BG_APP,
+                 fg=T.TEXT_MUTED).pack(side="left")
+        tk.Button(logbar, text="清空", bg=T.BG_CARD, fg=T.TEXT, relief="flat",
+                  command=self._md2_log_clear).pack(side="right", padx=(6, 0))
+        tk.Button(logbar, text="保存", bg=T.BG_CARD, fg=T.TEXT, relief="flat",
+                  command=self._md2_log_save).pack(side="right")
+        self.mv_log = tk.Text(right, width=48, height=20, wrap="none",
+                              font=("Consolas", 8), bg="#0d1117", fg="#9fb3c8",
+                              relief="flat", highlightthickness=0)
+        self.mv_log.pack(fill="both", expand=True)
 
         self._md2 = {"graph": None, "edges": None, "map_id": None,
                      "patrol": None, "after": None, "err": 0, "key": None}
@@ -89,6 +105,49 @@ class MapDiagPageMixin:
             if v:
                 return str(v)
         return "101040000"
+
+    def _md2_log_clear(self) -> None:
+        try:
+            from world.diaglog import clear
+            clear()
+        except Exception:                              # noqa: BLE001
+            pass
+        try:
+            self.mv_log.delete("1.0", "end")
+        except Exception:                              # noqa: BLE001
+            pass
+
+    def _md2_log_save(self) -> None:
+        try:
+            from world.diaglog import save
+            import time as _t
+            d = os.path.join(os.path.dirname(os.path.dirname(
+                os.path.abspath(__file__))), "logs")
+            os.makedirs(d, exist_ok=True)
+            p = os.path.join(d, f"mapdiag_{_t.strftime('%Y%m%d_%H%M%S')}.log")
+            ok = save(p)
+            self.lbl_mv.config(text=("日志已保存 " + p) if ok else "日志保存失败")
+        except Exception as e:                          # noqa: BLE001
+            self.lbl_mv.config(text=f"日志保存异常 {e!r}")
+
+    def _md2_log_refresh(self) -> None:
+        try:
+            from world.diaglog import tail, install_tee
+            install_tee()
+            txt = tail(300)
+        except Exception:                              # noqa: BLE001
+            return
+        try:
+            w = self.mv_log
+            at_bottom = w.yview()[1] >= 0.999
+            cur = w.get("1.0", "end").strip()
+            if cur != txt:
+                w.delete("1.0", "end")
+                w.insert("1.0", txt)
+                if at_bottom:
+                    w.see("end")
+        except Exception:                              # noqa: BLE001
+            pass
 
     def _md2_reload(self) -> None:
         self._md2["graph"] = None
@@ -202,15 +261,14 @@ class MapDiagPageMixin:
 
         labs = bool(self.v_mv_labels.get()) if hasattr(self, "v_mv_labels") else True
 
-        # ---- 平台（用 raw_lines 画真实线段，斜坡也能看出来）----
+        # ---- 平台（craw_lines = canvas 坐标下的真实线段；斜坡/台阶都能看出）----
         plats = graph.get("platforms") or []
         for p in plats:
-            lines = p.get("raw_lines") or []
+            lines = p.get("craw_lines") or []
             if lines:
                 for ln in lines:
-                    x1, y1 = P(ln["x1"], ln["y1"])
-                    x2, y2 = P(ln["x2"], ln["y2"])
-                    cv.create_line(x1, y1, x2, y2, fill="#3ddc84", width=2)
+                    cv.create_line(*P(ln[0], ln[1]), *P(ln[2], ln[3]),
+                                   fill="#3ddc84", width=2)
             else:
                 x1, y1 = P(p["cx_min"], p["cy"])
                 x2, y2 = P(p["cx_max"], p["cy"])
@@ -220,11 +278,13 @@ class MapDiagPageMixin:
                 cv.create_text(mx, my - 7, text=str(p["id"]), fill="#7fe0a8",
                                font=("Consolas", 8))
 
-        # ---- 梯绳 ----
+        # ---- 梯绳（cx/cy1/cy2 = canvas 坐标，prepare_canvas 会补齐）----
         for ld in graph.get("ladders") or []:
+            if ld.get("cx") is None:
+                continue
             try:
-                c1 = P(ld.get("cx"), ld.get("cy1"))
-                c2 = P(ld.get("cx"), ld.get("cy2"))
+                c1 = P(ld["cx"], ld["cy1"])
+                c2 = P(ld["cx"], ld["cy2"])
             except Exception:                          # noqa: BLE001
                 continue
             cv.create_line(c1[0], c1[1], c2[0], c2[1], fill="#22d3ee", width=2)
@@ -235,8 +295,10 @@ class MapDiagPageMixin:
 
         # ---- 传送门 ----
         for pt in graph.get("portals") or []:
+            if pt.get("cx") is None:
+                continue
             try:
-                x, y = P(pt.get("cx"), pt.get("cy"))
+                x, y = P(pt["cx"], pt["cy"])
             except Exception:                          # noqa: BLE001
                 continue
             r = 4
@@ -352,6 +414,15 @@ class MapDiagPageMixin:
             lines.append(f"动作边 {c.get('total')}：下跳 {c.get('down_jump')} "
                          f"跳跃 {c.get('jump')} 爬梯 {c.get('climb')} "
                          f"下落 {c.get('walk_drop')}")
+        try:
+            rm = getattr(loop, "route_map", None) if loop is not None else None
+            if rm is not None and edges is not None:
+                from world.patrol_route import build_route_patrol
+                rr = build_route_patrol(graph, edges, rm)
+                lines.append(f"巡逻(路线级) closed={rr.get('closed')} "
+                             f"代价={rr.get('total')} 顺序={rr.get('pids')}")
+        except Exception as _e:                        # noqa: BLE001
+            lines.append(f"巡逻(路线级) 计算失败 {_e!r}")
         if pr:
             lines.append(f"巡逻闭环 {pr.get('closed')}  代价 {pr.get('total')}")
             lines.append("  目标序列 " + ",".join(str(x) for x in pr.get("pids") or []))
@@ -379,6 +450,11 @@ class MapDiagPageMixin:
                 lines.append(f"  {k:>2}. {op:<6} p{pl}{extra}  x={tx}")
         self.mv_txt.delete("1.0", "end")
         self.mv_txt.insert("1.0", "\n".join(lines))
+
+        try:
+            self._md2_log_refresh()
+        except Exception:                              # noqa: BLE001
+            pass
 
         self.lbl_mv.config(
             text=f"{self._md2_map_id()}  平台{len(plats)}  "

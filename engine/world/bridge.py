@@ -58,7 +58,45 @@ def _route_drops(route_map) -> dict:
     return out
 
 
-def bridge_path(path, g2r: dict, route_map=None) -> list:
+def _walls_canvas(graph) -> list:
+    """竖直 foothold（|x2-x1|<2）在 canvas 空间的 [(cx, cy)]，用于判断"走路被墙挡"。"""
+    if graph is None:
+        return []
+    mm = graph.get("miniMap") or {}
+    cw = float(graph.get("_canvas_w") or 250.0)
+    ch = float(graph.get("_canvas_h") or 99.0)
+    ww = float(mm.get("width") or 1.0)
+    wh = float(mm.get("height") or 1.0)
+    ccx = float(mm.get("centerX") or 0.0)
+    ccy = float(mm.get("centerY") or 0.0)
+    out = []
+    for f in graph.get("footholds") or []:
+        try:
+            x1, y1, x2, y2 = (float(f["x1"]), float(f["y1"]),
+                              float(f["x2"]), float(f["y2"]))
+        except Exception:                              # noqa: BLE001
+            continue
+        if abs(x2 - x1) > 2.0:                         # 只关心竖直墙
+            continue
+        out.append((((x1 + x2) / 2.0 + ccx) * cw / ww,
+                    ((y1 + y2) / 2.0 + ccy) * ch / wh))
+    return out
+
+
+def _clamp_to_platform(route_map, plat_id, x):
+    """把 canvas x 夹到路线平台范围内（留 1px 余量）；平台不存在则原样返回。"""
+    try:
+        p = route_map.platform(int(plat_id))
+        lo = float(p.x0) + 1.0
+        hi = float(p.x1) - 1.0
+        if hi <= lo:
+            return float(x)
+        return round(min(max(float(x), lo), hi), 2)
+    except Exception:                                  # noqa: BLE001
+        return x
+
+
+def bridge_path(path, g2r: dict, route_map=None, graph=None) -> list:
     """官方路径 -> 旧执行器 steps
 
     优先级：手绘 link/drop（验证过） > 同高/小高差走 link > 其余按图边 jump/ladder
@@ -136,6 +174,54 @@ def bridge_path(path, g2r: dict, route_map=None) -> list:
                 continue
             steps.append({"op": "drop", "platform": rf, "from_x": tx,
                           "to": rt, "to_x": tx, "edge": _eid("drop")})
+    # ★ 后处理 A：同平台内的走，若中间有竖直墙 -> 拆成 走+跳+走
+    walls = _walls_canvas(graph)
+    if walls:
+        with_wall = []
+        for st in steps:
+            if st.get("op") != "walk" or st.get("to_x") is None:
+                with_wall.append(st)
+                continue
+            to_x = float(st["to_x"])
+            plat_id = int(st.get("platform"))
+            py = None
+            for gp in (graph.get("platforms") or []):
+                if g2r.get(int(gp["id"])) == plat_id:
+                    py = float(gp.get("cy") or 0.0)
+                    break
+            if py is None:
+                with_wall.append(st)
+                continue
+            # 起点：优先用上一步落点；没有就用**平台中心**作代理
+            prev = with_wall[-1] if with_wall else None
+            if prev is not None and prev.get("to_x") is not None:
+                from_x = float(prev["to_x"])
+            else:
+                pcx = None
+                for gp in (graph.get("platforms") or []):
+                    if int(g2r.get(int(gp["id"]), -1)) == plat_id:
+                        pcx = (float(gp["cx_min"]) + float(gp["cx_max"])) / 2.0
+                        break
+                from_x = float(pcx) if pcx is not None else to_x
+            lo, hi = (from_x, to_x) if from_x <= to_x else (to_x, from_x)
+            hit = None
+            for (wx, wy) in walls:
+                if abs(wy - py) <= 6.0 and lo + 1.0 <= wx <= hi - 1.0:
+                    hit = wx
+                    break
+            if hit is None:
+                with_wall.append(st)
+                continue
+            d = 1 if to_x > from_x else -1
+            with_wall.append({"op": "walk", "platform": plat_id,
+                              "to_x": round(hit - 2.0 * d, 2)})
+            with_wall.append({"op": "jump", "platform": plat_id,
+                              "from_x": round(hit - 2.0 * d, 2),
+                              "to": plat_id, "to_x": round(hit + 3.0 * d, 2),
+                              "edge": _eid("jump")})
+            with_wall.append({"op": "walk", "platform": plat_id, "to_x": to_x})
+        steps = with_wall
+
     # ★ 后处理：连续 walk 跨平台时补 link（否则执行器判"站错平台"反复换路）
     fixed = []
     for st in steps:
@@ -158,6 +244,18 @@ def bridge_path(path, g2r: dict, route_map=None) -> list:
                               "edge": _eid("link")})
         fixed.append(st)
     steps = fixed
+
+    # ★ 夹取：所有 walk/link/jump/drop 的目标 x 必须落在对应路线平台范围内
+    if route_map is not None:
+        for st in steps:
+            tx = st.get("to_x")
+            if tx is None:
+                continue
+            tgt = st.get("to") if st.get("to") is not None else st.get("platform")
+            st["to_x"] = _clamp_to_platform(route_map, tgt, tx)
+            fx = st.get("from_x")
+            if fx is not None:
+                st["from_x"] = _clamp_to_platform(route_map, st.get("platform"), fx)
 
     # 去掉连续重复的 link（同平台同 x）与 walk
     dedup = []
@@ -201,7 +299,7 @@ class GraphRoutePlanner:
         if not path:
             self.stats["fallback"] += 1
             return self.fallback(sp, sx, gp, gx, penalties) if self.fallback else None
-        steps = bridge_path(path, self.g2r, self.route_map)
+        steps = bridge_path(path, self.g2r, self.route_map, self.graph)
         if not steps:
             self.stats["fallback"] += 1
             return self.fallback(sp, sx, gp, gx, penalties) if self.fallback else None
