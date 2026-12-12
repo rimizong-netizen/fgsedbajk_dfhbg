@@ -51,32 +51,53 @@ class MapDiagPageMixin:
         self.lbl_mv = tk.Label(bar, text="—", bg=T.BG_APP, fg=T.TEXT_MUTED)
         self.lbl_mv.pack(side="left", padx=12)
 
-        # ---- 画布 + 信息 ----
+        # ---- 画布 + 右栏（grid：画布可伸缩，右栏信息/日志各自滚动）----
         body = tk.Frame(wrap, bg=T.BG_APP)
         body.pack(fill="both", expand=True, pady=(8, 0))
-        self.mv_cv = tk.Canvas(body, highlightthickness=0, bg="#0b0e12", bd=0)
-        self.mv_cv.pack(side="left", fill="both", expand=True)
+        body.rowconfigure(0, weight=1)
+        body.columnconfigure(0, weight=3)
+        body.columnconfigure(1, weight=2, minsize=430)
+
+        self.mv_cv = tk.Canvas(body, highlightthickness=0, bg="#0b0e12", bd=0,
+                               width=900, height=520)
+        self.mv_cv.grid(row=0, column=0, sticky="nsew", padx=(0, 8))
         self.mv_cv.bind("<Configure>", lambda _e: self._md2_draw())
+
         right = tk.Frame(body, bg=T.BG_APP)
-        right.pack(side="left", fill="y", padx=(8, 0))
-        self.mv_txt = tk.Text(right, width=48, height=14, wrap="none",
+        right.grid(row=0, column=1, sticky="nsew")
+        right.rowconfigure(1, weight=1, minsize=150)
+        right.rowconfigure(4, weight=2, minsize=240)
+        right.columnconfigure(0, weight=1)
+
+        tk.Label(right, text="图 / 巡逻 / 路径", bg=T.BG_APP, fg=T.TEXT_MUTED,
+                 anchor="w").grid(row=0, column=0, sticky="ew")
+        self.mv_txt = tk.Text(right, width=44, height=12, wrap="none",
                               font=("Consolas", 9), bg="#12161c", fg="#d8dee7",
                               relief="flat", highlightthickness=0)
-        self.mv_txt.pack(fill="x")
+        self.mv_txt.grid(row=1, column=0, sticky="nsew")
+        sb1 = tk.Scrollbar(right, command=self.mv_txt.yview,
+                           bg=T.BG_CARD, troughcolor=T.BG_APP, relief="flat")
+        sb1.grid(row=1, column=1, sticky="ns")
+        self.mv_txt.configure(yscrollcommand=sb1.set)
 
-        # ---- 本页专属诊断日志 ----
         logbar = tk.Frame(right, bg=T.BG_APP)
-        logbar.pack(fill="x", pady=(8, 2))
+        logbar.grid(row=2, column=0, columnspan=2, sticky="ew", pady=(8, 2))
         tk.Label(logbar, text="诊断日志（导航/规划/卡死/换路）", bg=T.BG_APP,
                  fg=T.TEXT_MUTED).pack(side="left")
         tk.Button(logbar, text="清空", bg=T.BG_CARD, fg=T.TEXT, relief="flat",
                   command=self._md2_log_clear).pack(side="right", padx=(6, 0))
         tk.Button(logbar, text="保存", bg=T.BG_CARD, fg=T.TEXT, relief="flat",
                   command=self._md2_log_save).pack(side="right")
-        self.mv_log = tk.Text(right, width=48, height=20, wrap="none",
+
+        self.mv_log = tk.Text(right, width=44, height=18, wrap="none",
                               font=("Consolas", 8), bg="#0d1117", fg="#9fb3c8",
                               relief="flat", highlightthickness=0)
-        self.mv_log.pack(fill="both", expand=True)
+        self.mv_log.grid(row=4, column=0, sticky="nsew")
+        sb2 = tk.Scrollbar(right, command=self.mv_log.yview,
+                           bg=T.BG_CARD, troughcolor=T.BG_APP, relief="flat")
+        sb2.grid(row=4, column=1, sticky="ns")
+        self.mv_log.configure(yscrollcommand=sb2.set)
+        right.rowconfigure(3, weight=0)
 
         self._md2 = {"graph": None, "edges": None, "map_id": None,
                      "patrol": None, "after": None, "err": 0, "key": None}
