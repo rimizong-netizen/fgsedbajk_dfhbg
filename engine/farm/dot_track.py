@@ -298,6 +298,33 @@ def update_dot_locked(host, frame, hit):
     host._dot_asc, host._dot_plat, host._dot_route = -1.0, None, None
     if host.route_map is None or host.patrol_on or host._dot is None:
         return host._dot_route, host._dot_plat   # 非路线模式: 不换算路线坐标
+
+    # ★ 单源：路线坐标 = 官方 canvas 换算；平台 = 官方台沿归属（兜底纯几何最近）
+    if getattr(host, "_single_src", False):
+        try:
+            rx, ry = host._world_route_from_crop(host._dot[0], host._dot[1])
+            plat = host._world_plat_of(rx, ry)
+            if plat is None:
+                _rn = getattr(host, "_route_plat_nearest", None)
+                if callable(_rn):
+                    plat = _rn(rx, ry)
+            host._dot_asc = 1.0
+            host._dot_rx, host._dot_ry = rx, ry
+            host._dot_route = (rx, ry)
+            _nav2 = getattr(host, "nav", None)
+            _air2 = bool(_nav2 is not None and
+                         (getattr(_nav2, "mid_air", False)
+                          or getattr(_nav2, "airborne", False)))
+            host._dot_plat = (getattr(host, "_dot_plat", None) or plat) if _air2 else plat
+            try:
+                _wu = getattr(host, "_world_update_px", None)
+                if callable(_wu):
+                    _wu(host._dot[0], host._dot[1])
+            except Exception:                      # noqa: BLE001
+                pass
+            return host._dot_route, host._dot_plat
+        except Exception:                          # noqa: BLE001
+            pass
     # 路线模式: 没有内嵌坐标 -> 底图对齐(asc)换算; 对齐失败不可信 -> None
     rr = hit.get("route") if hit else None
     if rr is None:

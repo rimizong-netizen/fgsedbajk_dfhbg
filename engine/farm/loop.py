@@ -125,6 +125,8 @@ class FarmLoop:
         self._world_attr_miss = 0
         # ---- G3-3: 官方图执行器（A/B 开关，默认关）----
         self._onav_on = bool((cfg.get("nav") or {}).get("official", False))
+        # ★ 单源模式：路线坐标/平台/门禁/规划全部走官方数据，停用底图对齐等旧路径
+        self._single_src = bool((cfg.get("world") or {}).get("single_source", True))
         self._patrol_src = str((cfg.get("nav") or {}).get("patrol_source", "route"))
         self._path_src = str((cfg.get("nav") or {}).get("path_source", "route"))
         # ---- 完整 Kalman（文档 01 第 7 节）----
@@ -578,11 +580,54 @@ class FarmLoop:
                 _m = RouteMap.load(_p)
                 # 起跳/下跳自动补回程 (默认开): 用户只画"要跳上去"的方向也能整圈巡逻
                 _m.params["auto_reverse"] = bool(rt.get("auto_reverse", True))
-                if _m.base_image:
+                if _m.base_image and not getattr(self, "_single_src", True):
                     from core.imgio import imread_u
                     self.route_base = imread_u(
                         _os.path.join("routes", _m.base_image))
-                if self.route_base is None:
+                if getattr(self, "_single_src", True):
+                    # 单源模式：底图不再参与定位（坐标/平台/门禁都由官方图给）
+                    self.route_map = _m
+                    self.route_base = None
+                    self._dot_ys = None
+                    self._dot_plat = None
+                    if self.ppoint is not None:
+                        if _m.coord_size:
+                            self.ppoint.coord = tuple(_m.coord_size)
+                        _cw = int((_m.coord_size or [250, 99])[0])
+                        _ch = int((_m.coord_size or [250, 99])[1])
+                        self.ppoint.set_roi_size(_cw, _ch)
+                        if self.use_route_minimap_rect and _m.minimap_rect:
+                            self.ppoint.set_roi_rect(_m.minimap_rect, pad=6)
+                            _rr = self.ppoint.map_rect_info()
+                            print(f"[roi] 逐图小地图裁剪 rect=({_rr[0]},{_rr[1]},"
+                                  f"{_rr[2]},{_rr[3]}) pad={_rr[4]} (单源: 来自 {rt['file']})")
+                    if self.mapgate is not None:
+                        print("[map] 单源模式: 门禁改用官方台沿命中, 停用模板门禁")
+                        self.mapgate = None
+                    try:
+                        from route.audit import audit_route, format_findings
+                        _fnd = audit_route(_m)
+                        if _fnd:
+                            print("[route-audit] " + format_findings(
+                                getattr(_m, "name", "路线"), _fnd, limit=6))
+                    except Exception:                  # noqa: BLE001
+                        pass
+                    print(f"[route] 路线加载(单源): {rt['file']}  {_m.counts_text()}"
+                          f"  底图=不使用(官方图代)")
+                    self.apply_route_combat_params(rt, _m)
+                    if _m.stations or _m.platforms:
+                        from nav.executor import Navigator
+                        self.nav = Navigator(_m, rt, self.prim,
+                                             dot_src=self._fresh_route_dot,
+                                             can_move=self._nav_can_move)
+                        self.nav.on_direction = self._set_facing
+                        if getattr(self, "_path_src", "route") == "graph":
+                            self._install_graph_planner()
+                        if getattr(self, "_patrol_src", "route") == "graph":
+                            self._apply_graph_patrol_order()
+                        print(f"[nav] 路线导航就绪(单源): burst={rt.get('burst_ms', 100)}ms "
+                              f"air={rt.get('air_ms', 260)}ms tol={rt.get('tol_px', 10)}px")
+                elif self.route_base is None:
                     # 无底图则黄点无法映射路线坐标 -> 门禁/执行一律不武装
                     # (否则永远 off-route 误停), 先在路线页截取底图
                     print(f"[route] 路线 {rt['file']} 无底图 "
@@ -942,13 +987,9 @@ class FarmLoop:
             return
         graph, edges = _load(gpath), _load(epath)
 
-        def _fallback(sp, sx, gp, gx, penalties=None):
-            try:
-                return find_route(self.route_map, sp, sx, gp, gx, penalties=penalties)
-            except RouteError:
-                return None
-
-        pl = GraphRoutePlanner(graph, edges, self.route_map, fallback=_fallback)
+        # 单源模式：**不再回落到旧 find_route**（旧手绘图的连接/容差与新图不一致，
+        # 两套同时跑只会互相打架）。图算不出路就明确报无路，让上层换目标。
+        pl = GraphRoutePlanner(graph, edges, self.route_map, fallback=None)
         self.nav._route = pl._route
         self._graph_planner = pl
         print(f"[nav] 规划改用官方图 A*: 可映射平台 {len(pl.g2r)} 个"
@@ -1153,6 +1194,66 @@ class FarmLoop:
             self._onav_wait_t = now
             return False
         return True
+
+    def _route_plat_nearest(self, rx: float, ry: float, y_tol: float = 8.0):
+        """纯几何：在路线平台里按 (x 覆盖优先, |Δy| 最小) 取一个平台。"""
+        try:
+            best = None
+            for p in (self.route_map.platforms if self.route_map is not None else []):
+                dx = 0.0
+                if rx < float(p.x0):
+                    dx = float(p.x0) - rx
+                elif rx > float(p.x1):
+                    dx = rx - float(p.x1)
+                dy = abs(float(ry) - float(p.y))
+                if dy > y_tol:
+                    continue
+                score = (dx, dy)
+                if best is None or score < best[0]:
+                    best = (score, p)
+            if best is not None:
+                return best[1]
+            # 兜底2：放宽到 14px；再不行就取 |dy| 最小的平台（角色站在我们没画的台沿上也必须有归属）
+            for p in self.route_map.platforms:
+                dy = abs(float(ry) - float(p.y))
+                if dy <= 14.0:
+                    dx = 0.0 if float(p.x0) <= rx <= float(p.x1) else min(
+                        abs(rx - float(p.x0)), abs(rx - float(p.x1)))
+                    score = (dx, dy)
+                    if best is None or score < best[0]:
+                        best = (score, p)
+            if best is not None:
+                return best[1]
+            for p in self.route_map.platforms:
+                dy = abs(float(ry) - float(p.y))
+                if best is None or dy < best[0][1]:
+                    best = ((0.0, dy), p)
+            return best[1] if best else None
+        except Exception:                              # noqa: BLE001
+            return None
+
+    def _world_route_of(self, cx: float, cy: float):
+        """官方 canvas 坐标 -> 路线坐标（两者同尺度：coord_size 248x100 vs canvas 250x99）。"""
+        try:
+            cs = getattr(self.route_map, "coord_size", None) or [248, 100]
+            g = self._world_omap
+            cw = float(g.canvas_w or 250.0)
+            ch = float(g.canvas_h or 99.0)
+            return (float(cx) * float(cs[0]) / cw, float(cy) * float(cs[1]) / ch)
+        except Exception:                              # noqa: BLE001
+            return (float(cx), float(cy))
+
+    def _world_route_from_crop(self, px: float, py: float):
+        """小地图裁剪像素 -> canvas -> 路线坐标。"""
+        try:
+            self._world_geom()
+            padx, pady = self._world_pad or (0, 0)
+            sx, sy = self._world_scale or (1.0, 1.0)
+            cx = (float(px) - float(padx)) * float(sx)
+            cy = (float(py) - float(pady)) * float(sy)
+            return self._world_route_of(cx, cy)
+        except Exception:                              # noqa: BLE001
+            return (float(px), float(py))
 
     def _world_gate_ok(self) -> bool:
         """W3: 世界坐标是否落在官方台沿上（离线门禁的第二证据，不依赖 route 底图对齐）。"""

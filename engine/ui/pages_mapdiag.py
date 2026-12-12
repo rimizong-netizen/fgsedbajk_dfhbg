@@ -21,6 +21,10 @@ from ui import theme as T
 _REFRESH_MS = 300
 
 
+class _SkipState(Exception):
+    """内部用：状态条还没挂机时提前跳出。"""
+
+
 class MapDiagPageMixin:
     # ---------------------------------------------------------------- 页面
     def _tab_mapview_cards(self, fr) -> None:
@@ -65,19 +69,25 @@ class MapDiagPageMixin:
 
         right = tk.Frame(body, bg=T.BG_APP)
         right.grid(row=0, column=1, sticky="nsew")
-        right.rowconfigure(1, weight=1, minsize=150)
+        right.rowconfigure(2, weight=1, minsize=140)
         right.rowconfigure(4, weight=2, minsize=240)
         right.columnconfigure(0, weight=1)
 
         tk.Label(right, text="图 / 巡逻 / 路径", bg=T.BG_APP, fg=T.TEXT_MUTED,
-                 anchor="w").grid(row=0, column=0, sticky="ew")
+                 anchor="w").grid(row=1, column=0, sticky="ew")
+
+        # ---- 运行状态（单源/坐标/门禁/Kalman/规划）----
+        self.lbl_md2_state = tk.Label(right, text="运行状态：未启动挂机",
+                                      bg=T.BG_CARD, fg="#7fe0a8", justify="left",
+                                      anchor="w", font=("Consolas", 9))
+        self.lbl_md2_state.grid(row=0, column=0, columnspan=2, sticky="ew", pady=(0, 6))
         self.mv_txt = tk.Text(right, width=44, height=12, wrap="none",
                               font=("Consolas", 9), bg="#12161c", fg="#d8dee7",
                               relief="flat", highlightthickness=0)
-        self.mv_txt.grid(row=1, column=0, sticky="nsew")
+        self.mv_txt.grid(row=2, column=0, sticky="nsew")
         sb1 = tk.Scrollbar(right, command=self.mv_txt.yview,
                            bg=T.BG_CARD, troughcolor=T.BG_APP, relief="flat")
-        sb1.grid(row=1, column=1, sticky="ns")
+        sb1.grid(row=2, column=1, sticky="ns")
         self.mv_txt.configure(yscrollcommand=sb1.set)
 
         logbar = tk.Frame(right, bg=T.BG_APP)
@@ -88,6 +98,12 @@ class MapDiagPageMixin:
                   command=self._md2_log_clear).pack(side="right", padx=(6, 0))
         tk.Button(logbar, text="保存", bg=T.BG_CARD, fg=T.TEXT, relief="flat",
                   command=self._md2_log_save).pack(side="right")
+        tk.Button(logbar, text="自检 Kalman", bg=T.BG_CARD, fg=T.TEXT, relief="flat",
+                  command=self._md2_selftest_kf).pack(side="right", padx=(6, 0))
+        tk.Button(logbar, text="自检 边", bg=T.BG_CARD, fg=T.TEXT, relief="flat",
+                  command=self._md2_selftest_edge).pack(side="right", padx=(6, 0))
+        tk.Button(logbar, text="重算巡逻", bg=T.BG_CARD, fg=T.TEXT, relief="flat",
+                  command=self._md2_recalc_patrol).pack(side="right", padx=(6, 0))
 
         self.mv_log = tk.Text(right, width=44, height=18, wrap="none",
                               font=("Consolas", 8), bg="#0d1117", fg="#9fb3c8",
@@ -126,6 +142,61 @@ class MapDiagPageMixin:
             if v:
                 return str(v)
         return "101040000"
+
+    def _md2_push_log(self, text: str) -> None:
+        try:
+            from world.diaglog import push
+            push(text)
+        except Exception:                              # noqa: BLE001
+            print(text)
+
+    def _md2_selftest_kf(self) -> None:
+        try:
+            from world.kalman import _selftest
+            import io as _io
+            import contextlib as _ctx
+            buf = _io.StringIO()
+            with _ctx.redirect_stdout(buf):
+                _selftest()
+            self._md2_push_log("[mapdiag] Kalman 自检:\n" + buf.getvalue().rstrip())
+        except Exception as e:                          # noqa: BLE001
+            self._md2_push_log(f"[mapdiag] Kalman 自检失败: {e!r}")
+
+    def _md2_selftest_edge(self) -> None:
+        try:
+            import json as _json
+            import io as _io
+            import contextlib as _ctx
+            from world.edgecheck import check
+            d = self._md2_data_dir()
+            mid = self._md2_map_id()
+            res = check(mid, d)
+            lines = [f"[mapdiag] 边自检 {mid}:"]
+            tot_ok = tot_bad = 0
+            for k, (ok, bad, ex) in res.items():
+                tot_ok += ok
+                tot_bad += bad
+                lines.append(f"   {k:10s} pass={ok:<4} fail={bad:<4}"
+                             + ("" if not ex else "  例:" + ex[0]))
+            lines.append(f"   合计 pass={tot_ok} fail={tot_bad}")
+            self._md2_push_log("\n".join(lines))
+        except Exception as e:                          # noqa: BLE001
+            self._md2_push_log(f"[mapdiag] 边自检失败: {e!r}")
+
+    def _md2_recalc_patrol(self) -> None:
+        try:
+            graph, edges = self._md2_load()
+            loop = self._md2_loop()
+            rm = getattr(loop, "route_map", None) if loop is not None else None
+            if graph is None or edges is None or rm is None:
+                self._md2_push_log("[mapdiag] 重算巡逻: 缺图/缺路线")
+                return
+            from world.patrol_route import build_route_patrol
+            rr = build_route_patrol(graph, edges, rm)
+            self._md2_push_log(f"[mapdiag] 路线级巡逻 closed={rr.get('closed')} "
+                               f"代价={rr.get('total')} 顺序={rr.get('pids')}")
+        except Exception as e:                          # noqa: BLE001
+            self._md2_push_log(f"[mapdiag] 重算巡逻失败: {e!r}")
 
     def _md2_log_clear(self) -> None:
         try:
@@ -478,6 +549,33 @@ class MapDiagPageMixin:
                 lines.append(f"  {k:>2}. {op:<6} p{pl}{extra}  x={tx}")
         self.mv_txt.delete("1.0", "end")
         self.mv_txt.insert("1.0", "\n".join(lines))
+
+        # ---- 运行状态（单源/坐标/门禁/Kalman/规划/巡逻）----
+        try:
+            _loop = loop
+            _kf = getattr(_loop, "_kf", None) if _loop is not None else None
+            _single = bool(getattr(_loop, "_single_src", False)) if _loop else False
+            _pl = getattr(_loop, "_graph_planner", None) if _loop is not None else None
+            _pl_src = "官方图 A*" if _pl is not None else "旧路线规划"
+            _gate = "台沿命中" if (_loop is not None and getattr(_loop, "_world_gate_ok", None)) else "-"
+            _kf_txt = "-"
+            if _kf is not None:
+                _kf_txt = (f"x={_kf.x if _kf.x is not None else '?'} "
+                           f"vx={_kf.vx:+.2f} 保持{_kf.holds}/校正{_kf.updated}/重锚{_kf.anchors}")
+            if _loop is None:
+                self.lbl_md2_state.config(
+                    text="运行状态：未启动挂机（启动后这里显示 单源/坐标/门禁/Kalman/规划）")
+                raise _SkipState()
+            _txt = (f"运行状态：{'单源模式' if _single else '旧模式(底图对齐)'}   "
+                    f"坐标={'官方canvas' if _single else 'asc对齐'}   "
+                    f"平台归属={'官方台沿' if _single else 'snap_point'}\n"
+                    f"  规划={_pl_src}   门禁={_gate}   asc={asc}\n"
+                    f"  Kalman {_kf_txt}")
+            self.lbl_md2_state.config(text=_txt)
+        except _SkipState:
+            pass
+        except Exception:                              # noqa: BLE001
+            pass
 
         try:
             self._md2_log_refresh()
