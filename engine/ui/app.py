@@ -762,7 +762,15 @@ class KingsmanUI(ParamsMixin, RouteEditorMixin, PreviewMixin,
         self._release_hud_ref()
         # 0) 先取消所有定时器: destroy 时它们指向的 Tcl 命令可能已被删 ->
         #    TclError("can't delete Tcl command"), 窗口隐身后进程却还在 (像卡死/关不掉)
-        self._mv_cancel()
+        # 取消各页定时器：任何一个钩子出错都不能阻断关闭（曾因旧诊断页方法被删，
+        # _mv_cancel 抛 AttributeError -> 窗口隐身后不关、且 _closing 卡在 True）
+        for _hook in ("_mv_cancel", "_pv_cancel_tick"):
+            try:
+                _fn = getattr(self, _hook, None)
+                if callable(_fn):
+                    _fn()
+            except Exception as _e:                    # noqa: BLE001
+                print(f"[ui] 关闭时取消 {_hook} 失败(忽略): {_e!r}")
         try:
             _lr = getattr(self, "_lr", None)
             if _lr is not None:

@@ -219,8 +219,15 @@ class MapDiagPageMixin:
             return None
 
     # ---------------------------------------------------------------- 定时
+    def _mv_cancel(self) -> None:
+        """兼容旧名：关闭窗口时 app 会调它取消本页定时器。"""
+        self._md2_cancel()
+
     def _md2_cancel(self) -> None:
-        a = self._md2.get("after")
+        st = getattr(self, "_md2", None)
+        if not isinstance(st, dict):
+            return
+        a = st.get("after")
         if a:
             try:
                 self.root.after_cancel(a)
