@@ -565,6 +565,8 @@ class PagesMixin:
             side="left", expand=True, fill="x", padx=4)
         ttk.Separator(f3).pack(fill="x", pady=4)
         ttk.Label(f3, text="② 底图 (小地图)", foreground="#555").pack(anchor="w")
+        ttk.Button(f3, text="从官方图导入平台/绳索",
+                   command=self._rt_import_official).pack(fill="x", pady=2)
         ttk.Button(f3, text="按 ROI 截取",
                    command=self._rt_from_preview).pack(fill="x", pady=2)
         ttk.Button(f3, text="手动框选截取…",

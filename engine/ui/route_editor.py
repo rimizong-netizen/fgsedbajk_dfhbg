@@ -259,6 +259,117 @@ class RouteEditorMixin:
         return None
 
     # ---------- 路线编辑器: 交互 ----------
+
+    # ---------- 路线编辑器: 从官方图导入平台/绳索（不必手绘） ----------
+    def _rt_official_map_id(self) -> str:
+        try:
+            mid = str(getattr(self, "_world_map_id", "") or "")
+            if mid:
+                return mid
+            c = getattr(self, "cfg", {}) or {}
+            mid = str(((c.get("world") or {}).get("map_id") or "")).strip()
+            if mid:
+                return mid
+        except Exception:                              # noqa: BLE001
+            pass
+        return "101040000"
+
+    def _rt_import_official(self) -> None:
+        """把官方图的平台与绳索导入当前路线（清空旧平台/绳梯/连接，保留站在平台上的站点映射）"""
+        self._rt_ensure()
+        import json as _json
+        from tkinter import messagebox
+        mid = self._rt_official_map_id()
+        try:
+            from world.mapdata import resolve_data_dir
+            root = resolve_data_dir("data/world")
+        except Exception:                              # noqa: BLE001
+            root = os.path.join(ROOT, "data", "world")
+        gpath = os.path.join(root, "graph", f"{mid}.graph.json")
+        if not os.path.exists(gpath):
+            self._rt_err(f"找不到官方图: {gpath}")
+            return
+        with open(gpath, encoding="utf-8") as f:
+            graph = _json.load(f)
+        try:
+            from world.navcore import prepare_canvas
+            prepare_canvas(graph, 250.0, 99.0)
+        except Exception:                              # noqa: BLE001
+            pass
+        rm = self.rt_map
+        if rm.platforms and not messagebox.askyesno(
+                "从官方图导入", f"将清空当前 {len(rm.platforms)} 个平台与全部连接/绳梯，"
+                              f"用官方图（{mid}）的平台与绳索替换。\n继续?"):
+            return
+        self._rt_push()
+        # 官方图坐标空间就是 canvas 250x99；路线也统一到这里（平台/绳索按 1:1 落位）
+        try:
+            rm.coord_size = [250, 99]
+            rm.minimap_rect = [6, 72, 250, 99]
+        except Exception:                              # noqa: BLE001
+            pass
+        cs = [250, 99]
+        kx = float(cs[0]) / 250.0
+        ky = float(cs[1]) / 99.0
+
+        rm.platforms.clear()
+        rm.ladders.clear()
+        for attr in ("links", "stations"):
+            if hasattr(rm, attr):
+                getattr(rm, attr).clear()
+        for attr in ("jump_links", "drop_links", "portal_links", "teleport_links"):
+            if hasattr(rm, attr) and isinstance(getattr(rm, attr), list):
+                getattr(rm, attr).clear()
+
+        gid2pid = {}
+        for gp in graph.get("platforms") or []:
+            try:
+                x0 = int(round(float(gp["cx_min"]) * kx))
+                x1 = int(round(float(gp["cx_max"]) * kx))
+                y = int(round(float(gp["cy"]) * ky))
+            except Exception:                          # noqa: BLE001
+                continue
+            if x1 - x0 < 3:
+                x1 = x0 + 3
+            try:
+                p = rm.add_platform(x0, x1, y)
+            except Exception:                          # noqa: BLE001
+                continue
+            gid2pid[int(gp["id"])] = int(p.id)
+
+        from route.model import Ladder
+        n_lad = 0
+        for ld in graph.get("ladders") or []:
+            try:
+                lx = int(round(float(ld["cx"]) * kx))
+                y0 = int(round(float(ld["cy1"]) * ky))
+                y1 = int(round(float(ld["cy2"]) * ky))
+            except Exception:                          # noqa: BLE001
+                continue
+            up = gid2pid.get(int(ld.get("top_platform_id") or -1))
+            dn = gid2pid.get(int(ld.get("bottom_platform_id") or -1))
+            if up is None or dn is None or up == dn:
+                continue
+            rm.ladders.append(Ladder(len(rm.ladders), lx, min(y0, y1), max(y0, y1), up, dn))
+            n_lad += 1
+
+        for _fn in ("_rt_counts", "_rt_redraw"):
+            try:
+                getattr(self, _fn)()
+            except Exception:                          # noqa: BLE001
+                pass
+        try:
+            self.v_rt_stat.set(f"官方图导入: 平台 {len(rm.platforms)} 个, 绳索 {n_lad} 条 "
+                               f"(连接/起跳/下跳请继续手动画)")
+        except Exception:                              # noqa: BLE001
+            pass
+        self._append(f"[route] 从官方图导入 {mid}: 平台 {len(rm.platforms)} / 绳索 {n_lad}\n",
+                     "head")
+        try:
+            self._rt_dirty()
+        except Exception:                              # noqa: BLE001
+            pass
+
     def _rt_tool_changed(self):
         self._rt_pend = None
         self._rt_anchor = None
