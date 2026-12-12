@@ -8,7 +8,6 @@ from ui.common import (APP_TITLE, COUNTER_KEYS, MapGate, Session, VERSION, _Queu
 from ui.pages_mini import MiniGamePageMixin
 from ui.pages_lie import LiePageMixin
 from ui.params import ParamsMixin
-from ui.route_editor import RouteEditorMixin
 from ui.preview import PreviewMixin
 from ui.pages import PagesMixin
 
@@ -19,17 +18,17 @@ from ui.pages_center import CenterPageMixin
 from ui.pages_adv import AdvPageMixin
 from ui.pages_combat import CombatPageMixin
 from ui.pages_log import LogPageMixin
-from ui.pages_mapdiag import MapDiagPageMixin
+from ui.newmap_page import NewMapPageMixin
 from ui.pages_mob import MobPageMixin
 from ui.pages_monitor import MonitorPageMixin
 from ui.pages_settings import SettingsPageMixin
 from ui.pages_stats import StatsPageMixin
 
 
-class KingsmanUI(ParamsMixin, RouteEditorMixin, PreviewMixin,
+class KingsmanUI(ParamsMixin, PreviewMixin,
                  PagesMixin, CenterPageMixin, MonitorPageMixin, MobPageMixin,
                  CombatPageMixin, LogPageMixin, AdvPageMixin,
-                 SettingsPageMixin, MapDiagPageMixin, StatsPageMixin, MiniGamePageMixin,
+                 SettingsPageMixin, NewMapPageMixin, StatsPageMixin, MiniGamePageMixin,
                  LiePageMixin):
     MAX_LOG_LINES = 3000
     def __init__(self, q):
@@ -89,25 +88,12 @@ class KingsmanUI(ParamsMixin, RouteEditorMixin, PreviewMixin,
         self._pick_cb = None        # M8b 泛化: 框选完成回调 (None=名字模板原行为)
         self._pick_min = (12, 6)    # 最小框 (名字 ~100x18 / 小地图 >= 40x30)
         self._pick_preset = None    # ROI 预选提示框 (帧坐标 x0,y0,x1,y1)
-        self.cb_rt_lib = None       # 地图库下拉 (M8b, _tab_route 创建)
         # M8a 路线编辑器状态
         self.rt_map = None            # RouteMap (None=未建, 首次操作自动建)
         self.rt_base = None           # 底图 BGR (None=网格空白画布)
         self.rt_route = None          # 彩色路线图层 (BGR, 底图尺寸)
         self.rt_photo = None
-        self._rt_photo_key = None
         self.rt_scale = 1.0
-        self._rt_fitted = False           # 已按真实画布尺寸适配过缩放
-        self._rt_undo = []            # to_dict 快照栈 (上限 50)
-        self._rt_saved = None         # 上次载入/保存的快照 (脏检测基准)
-        self._rt_cur = ""             # 当前库内地图名 (选图被取消时回退显示)
-        self._rt_sel = None           # ('platform'|'ladder'|'link'|'station', id)
-        self._rt_pend = None          # 两点式工具的第1点 (逻辑坐标)
-        self._rt_anchor = None        # 平台拖画起点
-        self._rt_cursor = None        # 鼠标当前逻辑坐标
-        self._rt_path = None          # 寻路高亮 {'platforms': set, 'edges': set}
-        self._rt_startp = None        # 寻路测试起点/终点平台 id
-        self._rt_goalp = None
         self._photo = None
         self._rois = {}
         try:
@@ -144,7 +130,7 @@ class KingsmanUI(ParamsMixin, RouteEditorMixin, PreviewMixin,
         self.shell = _Shell(self.root, [
             ("\u2302", "控制中心"), ("\u25a4", "挂机状态监视"),
             ("\u25a6", "游戏画面预览"),
-            ("\u25c8", "路线编辑(平台/绳索)"), ("\u25c7", "地图诊断"),
+            ("\u25c8", "地图与路线"),
             ("\u2726", "怪物模板"), ("\u2694", "战斗参数"),
             ("\u2699", "高级参数"),
             ("\u25ce", "UM 桥接"),

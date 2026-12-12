@@ -112,10 +112,10 @@ class PagesMixin:
             pass
 
     # 导航名 -> 页面标题 (两边叫法不一样: 导航"地图路径规划" = 页面"路线")
-    NAV_PAGES = ("控制中心", "挂机状态监视", "运行预览", "路线", "地图诊断",
+    NAV_PAGES = ("控制中心", "挂机状态监视", "运行预览", "地图与路线",
                   "怪物模板", "战斗参数", "高级参数",
                   "UM 桥接", "过测谎", "挂机运行日志", "设置")
-    NAV_NAMES = ("控制中心", "挂机状态监视", "游戏画面预览", "路线编辑(平台/绳索)",
+    NAV_NAMES = ("控制中心", "挂机状态监视", "游戏画面预览", "地图与路线",
                   "地图诊断", "怪物模板", "战斗参数", "高级参数",
                   "UM 桥接", "过测谎", "挂机运行日志", "设置")
 
@@ -200,12 +200,9 @@ class PagesMixin:
         self.nb.on_show(self._ensure_page)
         self._defer(self._tab_frame("  运行预览  "),
                     self._tab_live)   # 实时画面(怪框/名牌/攻击距离)
-        # 地图诊断: 小地图 + 路线 + 黄点叠加 (排查"人在哪条平台/黄点漂移")
-        self._mv_tab = self._tab_frame("  地图诊断  ")
         # 卡片版诊断页 (自带 Card + 新画布/信息面板, 属性名与旧页一致)
-        self._defer(self._mv_tab, self._tab_mapview_cards)
-        self._defer(self._tab_frame("  路线  "),
-                    self._tab_route)  # 路线=宽编辑器, 不套纵向滚动
+        # ★ 新页：定位/世界坐标/拓扑/路线设计/规划/诊断 全部在这一页
+        self._defer(self._tab_frame("  地图与路线  "), self._tab_newmap)
         # 控制中心 (新外壳首页, 卡片式布局) —— 追加在最后, 导航第 0 项指向它
         _center = tk.Frame(self.nb, bg="#0e1013")
         self.nb.add(_center, text="控制中心")
@@ -425,242 +422,6 @@ class PagesMixin:
         self._pv_msg("正在自动捕获游戏窗口…")
 
     # ---- 页2 战斗 ----
-    def _route_check(self):
-        """一键路线实机自检 (零注入): 底图/尺寸/黄点/吸附/站桩可达性 -> 结果进日志"""
-        if self._session_live():
-            messagebox.showwarning(APP_TITLE, "先停止挂机再检查路线")
-            return
-        if self.preview_on:
-            self._pv_close()                 # 释放采集卡
-            self._append("[route] 已关预览以释放采集卡\n", "head")
-        self._append("[route] 开始检查路线 (实机, 零注入)…\n", "head")
-
-        def _go():
-            try:
-                import sys as _sys
-                import tools.routecheck as rc
-                _sys.argv = ["routecheck", "8"]
-                rc.FAILS.clear()
-                rc.main()
-            except SystemExit:
-                pass
-            except Exception as e:  # noqa: BLE001
-                print(f"FAIL: routecheck: {e!r}")
-
-        threading.Thread(target=_go, daemon=True, name="routecheck").start()
-
-    def _tab_route(self, fr):
-        # 只有第 1 栏(编辑画布)可伸缩; 给它一个下限, 否则右侧四栏会把它压到 300 多
-        fr.columnconfigure(1, weight=1, minsize=560)
-        fr.rowconfigure(0, weight=1)
-
-        # 左: 绘制工具
-        f1 = ttk.LabelFrame(fr, text="绘制工具", padding=8)
-        f1.grid(row=0, column=0, sticky="nsw", padx=6, pady=5)
-
-        # ★ 显眼入口：平台/绳索从官方图导入（不必手绘）
-        _imp = tk.Frame(f1)
-        _imp.pack(fill="x", pady=(0, 6))
-        ttk.Button(_imp, text="① 从官方图导入平台/绳索",
-                   command=self._rt_import_official).pack(fill="x")
-        ttk.Label(f1, text="① 导入平台/绳索 → ② 手动画连接/起跳/下跳/绳梯/站桩 → ③ 保存",
-                  wraplength=170, foreground="#666").pack(anchor="w", pady=(0, 4))
-        self.v_rt_tool = tk.StringVar(value="选择")
-        for name in RT_TOOLS:
-            ttk.Radiobutton(f1, text=name, value=name, variable=self.v_rt_tool,
-                            command=self._rt_tool_changed).pack(anchor="w", pady=1)
-        ttk.Separator(f1).pack(fill="x", pady=5)
-        for text, cmd in (("删除选中", self._rt_del_sel), ("撤销", self._rt_undo_fn),
-                          ("清空路线", self._rt_clear)):
-            ttk.Button(f1, text=text, command=cmd).pack(fill="x", pady=2)
-        ttk.Separator(f1).pack(fill="x", pady=5)
-        ttk.Label(f1, text="微调选中 (1px; Shift=5px)").pack(anchor="w")
-        _nf = ttk.Frame(f1)
-        _nf.pack(fill="x")
-        for _t, _dx, _dy in (("←", -1, 0), ("↑", 0, -1), ("↓", 0, 1), ("→", 1, 0)):
-            ttk.Button(_nf, text=_t, width=3,
-                       command=lambda dx=_dx, dy=_dy: self._rt_nudge(dx, dy)
-                       ).pack(side="left")
-        _rf = ttk.Frame(f1)
-        _rf.pack(fill="x", pady=(2, 0))
-        for _t, _w, _d in (("左端-", "left", -1), ("左端+", "left", 1),
-                           ("右端-", "right", -1), ("右端+", "right", 1)):
-            ttk.Button(_rf, text=_t, width=5,
-                       command=lambda w=_w, d=_d: self._rt_resize(w, d)
-                       ).pack(side="left")
-        ttk.Separator(f1).pack(fill="x", pady=5)
-        ttk.Label(f1, text="吸附距离 (端点贴平台)").pack(anchor="w")
-        e1 = ttk.Entry(f1, textvariable=self.v_rt_snap, width=6)
-        e1.pack(anchor="w")
-        ttk.Label(f1, text="连接容差 (平走高差)").pack(anchor="w")
-        e2 = ttk.Entry(f1, textvariable=self.v_rt_tol, width=6)
-        e2.pack(anchor="w")
-        for e in (e1, e2):
-            e.bind("<FocusOut>", lambda _e: self._rt_apply_opts())
-            e.bind("<Return>", lambda _e: self._rt_apply_opts())
-        self.v_rt_hint = tk.StringVar(value=RT_HINTS["选择"])
-        ttk.Label(f1, textvariable=self.v_rt_hint, foreground="#777", wraplength=150,
-                  justify="left").pack(anchor="w", pady=(8, 0))
-
-        # 中: 编辑画布 (滚动 + 缩放)
-        f2 = ttk.LabelFrame(fr, text="路线编辑 (底图像素坐标)", padding=8)
-        f2.grid(row=0, column=1, sticky="nsew", padx=6, pady=5)
-        f2.rowconfigure(1, weight=1)
-        f2.columnconfigure(0, weight=1)
-        zb = ttk.Frame(f2)
-        zb.grid(row=0, column=0, sticky="ew")
-        ttk.Button(zb, text="缩小", width=6, command=lambda: self._rt_zoom(0.5)).pack(side="left")
-        ttk.Button(zb, text="适应", width=6, command=self._rt_zoom_fit).pack(side="left", padx=3)
-        ttk.Button(zb, text="放大", width=6, command=lambda: self._rt_zoom(2.0)).pack(side="left")
-        self.v_rt_zoom = tk.StringVar(value="—")
-        ttk.Label(zb, textvariable=self.v_rt_zoom).pack(side="right")
-        cvs = ttk.Frame(f2)
-        cvs.grid(row=1, column=0, sticky="nsew")
-        cvs.rowconfigure(0, weight=1)
-        cvs.columnconfigure(0, weight=1)
-        self.rt_cv = tk.Canvas(cvs, bg="#141414", highlightthickness=0,
-                               width=540, height=420)
-        self._wheelable(self.rt_cv)        # 路线编辑器: 滚轮平移 (Shift=横向)
-        xsb = ttk.Scrollbar(cvs, orient="horizontal", command=self.rt_cv.xview)
-        ysb = ttk.Scrollbar(cvs, orient="vertical", command=self.rt_cv.yview)
-        self.rt_cv.configure(xscrollcommand=xsb.set, yscrollcommand=ysb.set)
-        self.rt_cv.grid(row=0, column=0, sticky="nsew")
-        ysb.grid(row=0, column=1, sticky="ns")
-        xsb.grid(row=1, column=0, sticky="ew")
-        self.v_rt_counts = tk.StringVar(value="平台0  绳梯0  站桩0  连接0  起跳0  下跳0  传送门0  瞬移0")
-        ttk.Label(f2, textvariable=self.v_rt_counts, foreground="#333",
-                  font=("Consolas", 9)).grid(row=2, column=0, sticky="w", pady=(4, 0))
-        self.rt_cv.bind("<ButtonPress-1>", self._rt_press)
-        self.rt_cv.bind("<B1-Motion>", self._rt_motion)
-        self.rt_cv.bind("<ButtonRelease-1>", self._rt_release)
-        self.rt_cv.bind("<ButtonPress-3>", self._rt_press3)
-        self.rt_cv.bind("<Delete>", lambda _e: self._rt_del_sel())
-        # 方向键微调选中元素 (Shift=5px): 先用「选择」点中, 点一下画布让它拿焦点
-        for _k, _dx, _dy in (("<Left>", -1, 0), ("<Right>", 1, 0),
-                             ("<Up>", 0, -1), ("<Down>", 0, 1)):
-            self.rt_cv.bind(_k, lambda e, dx=_dx, dy=_dy:
-                            self._rt_nudge(dx, dy, big=bool(e.state & 0x1)))
-        self.nb.bind("<<NotebookTabChanged>>", self._rt_tab_changed, add="+")
-
-        # 右: 两栏并成 Notebook (并排会把中间编辑画布挤到 367px)
-        right = ttk.Notebook(fr)
-        right.grid(row=0, column=2, sticky="nse", padx=6, pady=5)
-        # 地图库 / 底图 / 保存 / 整体偏移 / 寻路测试
-        f3 = ttk.Frame(right, padding=8)
-        right.add(f3, text="地图库 / 底图")
-        ttk.Label(f3, text="① 地图库 (routes/*.json)", foreground="#555").pack(anchor="w")
-        self.cb_rt_lib = ttk.Combobox(f3, textvariable=self.v_rt_name,
-                                      state="readonly", width=18)
-        self.cb_rt_lib.pack(fill="x", pady=2)
-        self.cb_rt_lib.bind("<<ComboboxSelected>>", self._rt_lib_selected)
-        self.v_rt_lib_q = tk.StringVar(value="")
-        _se = ttk.Entry(f3, textvariable=self.v_rt_lib_q)
-        _se.pack(fill="x", pady=(2, 0))
-        _se.bind("<KeyRelease>", lambda e: self._rt_lib_refresh())
-        ttk.Label(f3, text="↑搜索 (输入过滤上方列表)",
-                  foreground="#777").pack(anchor="w")
-        lrow1 = ttk.Frame(f3)
-        lrow1.pack(fill="x", pady=2)
-        ttk.Button(lrow1, text="新建", command=self._rt_lib_new).pack(
-            side="left", expand=True, fill="x")
-        ttk.Button(lrow1, text="重命名", command=self._rt_lib_rename).pack(
-            side="left", expand=True, fill="x", padx=4)
-        lrow2 = ttk.Frame(f3)
-        lrow2.pack(fill="x", pady=2)
-        ttk.Button(lrow2, text="删除", command=self._rt_lib_delete).pack(
-            side="left", expand=True, fill="x")
-        ttk.Button(lrow2, text="导入地图…", command=self._rt_lib_import).pack(
-            side="left", expand=True, fill="x", padx=4)
-        ttk.Separator(f3).pack(fill="x", pady=4)
-        ttk.Label(f3, text="② 底图 (小地图)", foreground="#555").pack(anchor="w")
-        ttk.Button(f3, text="重新从官方图导入(等价左栏①)",
-                   command=self._rt_import_official).pack(fill="x", pady=2)
-        ttk.Button(f3, text="按 ROI 截取",
-                   command=self._rt_from_preview).pack(fill="x", pady=2)
-        ttk.Button(f3, text="手动框选截取…",
-                   command=self._rt_crop_minimap).pack(fill="x", pady=2)
-        ttk.Button(f3, text="打开底图图片…",
-                   command=self._rt_open_image).pack(fill="x", pady=2)
-        ttk.Button(f3, text="恢复默认 (清手动底图/校准)",
-                   command=self._rt_reset_base).pack(fill="x", pady=2)
-        self.v_rt_base = tk.StringVar(value="未设置 (可无底图直接画)")
-        ttk.Label(f3, textvariable=self.v_rt_base, foreground="#777",
-                  wraplength=170).pack(anchor="w", pady=(2, 6))
-        ttk.Separator(f3).pack(fill="x", pady=4)
-        ttk.Label(f3, text="③ 保存 / 整体偏移", foreground="#555").pack(anchor="w")
-        ttk.Button(f3, text="保存 (含底图, 写回 route.file)",
-                   command=self._rt_save).pack(fill="x", pady=2)
-        ttk.Button(f3, text="检查路线 (实机自检, 零注入)",
-                   command=self._route_check).pack(fill="x", pady=2)
-        off = ttk.Frame(f3)
-        off.pack(fill="x", pady=2)
-        ttk.Label(off, text="偏移").pack(side="left")
-        self.v_rt_dx = tk.StringVar(value="0")
-        self.v_rt_dy = tk.StringVar(value="0")
-        ttk.Entry(off, textvariable=self.v_rt_dx, width=5).pack(side="left", padx=2)
-        ttk.Entry(off, textvariable=self.v_rt_dy, width=5).pack(side="left", padx=2)
-        ttk.Button(off, text="应用", width=5, command=self._rt_offset).pack(side="left")
-        cal = ttk.Frame(f3)
-        cal.pack(fill="x", pady=2)
-        ttk.Label(cal, text="校准 sx").pack(side="left")
-        self.v_rt_sx = tk.StringVar(value="1")
-        ttk.Entry(cal, textvariable=self.v_rt_sx, width=4).pack(side="left", padx=1)
-        ttk.Label(cal, text="sy").pack(side="left")
-        self.v_rt_sy = tk.StringVar(value="1")
-        ttk.Entry(cal, textvariable=self.v_rt_sy, width=4).pack(side="left", padx=1)
-        cal2 = ttk.Frame(f3)
-        cal2.pack(fill="x", pady=2)
-        ttk.Label(cal2, text="ox").pack(side="left")
-        self.v_rt_cx = tk.StringVar(value="0")
-        ttk.Entry(cal2, textvariable=self.v_rt_cx, width=4).pack(side="left", padx=1)
-        ttk.Label(cal2, text="oy").pack(side="left")
-        self.v_rt_cy = tk.StringVar(value="0")
-        ttk.Entry(cal2, textvariable=self.v_rt_cy, width=4).pack(side="left", padx=1)
-        ttk.Button(cal2, text="应用校准", width=8,
-                   command=self._rt_calib).pack(side="left")
-        ttk.Separator(f3).pack(fill="x", pady=4)
-        ttk.Label(f3, text="④ 寻路测试 (「选择」平台 → 起点/终点)",
-                  foreground="#555", wraplength=170).pack(anchor="w")
-        r3 = ttk.Frame(f3)
-        r3.pack(fill="x", pady=2)
-        ttk.Button(r3, text="起点", width=5, command=self._rt_set_start).pack(side="left")
-        ttk.Button(r3, text="终点", width=5, command=self._rt_set_goal).pack(side="left", padx=4)
-        ttk.Button(r3, text="寻路", width=5, command=self._rt_test_route).pack(side="left")
-        self.v_rt_stat = tk.StringVar(value="-")
-        ttk.Label(f3, textvariable=self.v_rt_stat, foreground="#333",
-                  wraplength=170, justify="left").pack(anchor="w", pady=(6, 0))
-        # 右2: 导航调参 (M7a)
-        f4 = ttk.Frame(right, padding=8)
-        right.add(f4, text="导航参数")
-        for i, (lbl, var) in enumerate((
-                ("段式爆发 ms", self.v_rt_burst),
-                ("起跳保持 ms (=跳远)", self.v_rt_air),
-                ("弧线宽限 s", self.v_rt_airg),
-                ("到达容差 px", self.v_rt_tolp),
-                ("单步超时 s", self.v_rt_step_to),
-                ("单步重试", self.v_rt_retries),
-                ("边失败上限", self.v_rt_edgef),
-                ("边惩罚成本", self.v_rt_pen),
-                ("传送门键", self.v_rt_portal),
-                ("瞬移技能键", self.v_rt_tpkey))):
-            self._row(f4, i, lbl, var, 10)
-        ttk.Checkbutton(f4, text="走路卡死解卡跳 (关=只重按方向不乱跳)",
-                        variable=self.v_rt_stuck).grid(
-            row=10, column=0, columnspan=2, sticky="w", pady=(4, 0))
-        ttk.Label(f4, foreground="#777", wraplength=180, justify="left", text=(
-            "走/落/跳/梯/门/瞬移 的执行参数\n"
-            "起跳保持越长跳越远; 到达容差含黄点噪声")).grid(
-            row=11, column=0, columnspan=2, sticky="w", pady=(4, 0))
-
-        # 启动: 先刷新地图库, 再按 farm.yaml route.file 自动载入
-        # (延后到窗口落定, 保证缩放按真实尺寸)
-        fname = str((self.cfg.get("route") or {}).get("file") or "")
-        self.root.after(300, lambda: self._rt_lib_boot(fname))
-        self._rt_counts()
-
-    # ---- 页 怪物识别 (新: 唯一库 mob/_frames + MIMI 引擎) ----
-    MOB2_MAX_ROWS = 40          # 一屏最多列 40 只 (864 只全列会建上千控件 -> 界面卡死)
-
     def _mob2_apply_live(self, why=""):
         """把库里的改动(新截图/新增删的怪)热更新到运行中的检测器
 
