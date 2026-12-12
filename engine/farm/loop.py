@@ -147,6 +147,7 @@ class FarmLoop:
         self._onav_logged = 0.0
 
         self._world_pad = None      # 裁剪相对 minimap_rect 的 pad（px）
+        self._mm_pad = 0            # set_roi_rect 用的 pad（显式记录）
         self._world_scale = None    # 裁剪内容 -> 官方 canvas 的缩放
         # 保命阈值: 0 = 关闭该级
         try:
@@ -598,6 +599,7 @@ class FarmLoop:
                         self.ppoint.set_roi_size(_cw, _ch)
                         if self.use_route_minimap_rect and _m.minimap_rect:
                             self.ppoint.set_roi_rect(_m.minimap_rect, pad=6)
+                            self._mm_pad = 6
                             _rr = self.ppoint.map_rect_info()
                             print(f"[roi] 逐图小地图裁剪 rect=({_rr[0]},{_rr[1]},"
                                   f"{_rr[2]},{_rr[3]}) pad={_rr[4]} (单源: 来自 {rt['file']})")
@@ -628,6 +630,30 @@ class FarmLoop:
                         print(f"[nav] 路线导航就绪(单源): burst={rt.get('burst_ms', 100)}ms "
                               f"air={rt.get('air_ms', 260)}ms tol={rt.get('tol_px', 10)}px")
                 elif self.route_base is None:
+                    # 单源/无底图: 用官方小地图 PNG 当"静态黄块"参照（黄点识别更准）
+                    try:
+                        import cv2 as _cv
+                        import numpy as _np
+                        from world.mapdata import resolve_data_dir
+                        _mid = str(getattr(self, "_world_map_id", "") or "")
+                        _png = os.path.join(resolve_data_dir(
+                            getattr(self, "_world_dir", "") or "data/world"),
+                            "maps", f"{_mid}.png") if _mid else None
+                        if _png and os.path.exists(_png) and self.ppoint is not None:
+                            from core.imgio import imread_u
+                            _im = imread_u(_png)
+                            if _im is not None:
+                                _cs = getattr(self.route_map, "coord_size", None) or \
+                                    [_im.shape[1], _im.shape[0]]
+                                _im = _cv.resize(_im, (int(_cs[0]), int(_cs[1])))
+                                _bh = _cv.cvtColor(_im, _cv.COLOR_BGR2HSV)
+                                _lo = _np.array(self.ppoint.hsv_lo, _np.uint8)
+                                _hi = _np.array(self.ppoint.hsv_hi, _np.uint8)
+                                self._base_yellow = _cv.inRange(_bh, _lo, _hi) > 0
+                                print(f"[dot] 静态黄块参照=官方小地图 {_mid}.png "
+                                      f"({int(_cs[0])}x{int(_cs[1])})")
+                    except Exception as _e:            # noqa: BLE001
+                        print(f"[dot] 官方小地图黄域掩膜失败(忽略): {_e!r}")
                     # 无底图则黄点无法映射路线坐标 -> 门禁/执行一律不武装
                     # (否则永远 off-route 误停), 先在路线页截取底图
                     print(f"[route] 路线 {rt['file']} 无底图 "
@@ -679,6 +705,7 @@ class FarmLoop:
                         # 换图/换分辨率不用重标全局 ROI; 四周留 pad 交给 align_base 纠偏)
                         if self.use_route_minimap_rect and _m.minimap_rect:
                             self.ppoint.set_roi_rect(_m.minimap_rect, pad=6)
+                            self._mm_pad = 6
                             _rr = self.ppoint.map_rect_info()
                             print(f"[roi] 逐图小地图裁剪 rect=({_rr[0]},{_rr[1]},"
                                   f"{_rr[2]},{_rr[3]}) pad={_rr[4]} "
@@ -856,16 +883,17 @@ class FarmLoop:
             return True
         try:
             omap = self._world_omap
-            rect = getattr(getattr(self.route_map, "minimap_rect", None), "__iter__", None)
             rect = self.route_map.minimap_rect if self.route_map is not None else None
-            pp = getattr(self, "ppoint", None)
-            mrect = getattr(pp, "_map_rect", None) if pp is not None else None
-            if rect and mrect and omap is not None:
-                pad_x = int(rect[0]) - int(mrect[0])
-                pad_y = int(rect[1]) - int(mrect[1])
-                self._world_pad = (pad_x, pad_y)
+            if rect and omap is not None:
+                _p = int(getattr(self, "_mm_pad", 0) or 0)
+                self._world_pad = (_p, _p)
                 vw, vh = float(rect[2]), float(rect[3])
                 self._world_scale = (omap.canvas_w / vw, omap.canvas_h / vh)
+                if not getattr(self, "_world_chain_logged", False):
+                    self._world_chain_logged = True
+                    print(f"[world] 坐标链: pad={self._world_pad} "
+                          f"scale=({self._world_scale[0]:.4f},{self._world_scale[1]:.4f}) "
+                          f"view={int(vw)}x{int(vh)} canvas={omap.canvas_w}x{omap.canvas_h}")
             else:
                 self._world_pad = (0, 0)
                 self._world_scale = (1.0, 1.0)

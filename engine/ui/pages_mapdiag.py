@@ -12,6 +12,7 @@
 """
 from __future__ import annotations
 
+import io
 import json
 import os
 import tkinter as tk
@@ -52,6 +53,25 @@ class MapDiagPageMixin:
         tk.Button(bar, text="重载图/巡逻", command=self._md2_reload,
                   bg=T.BG_CARD, fg=T.TEXT, relief="flat",
                   activebackground=T.BG_CARD).pack(side="left", padx=(12, 0))
+
+        # ---- 规划/巡逻来源（写回 farm.yaml，重启挂机生效）----
+        tk.Label(bar, text="  规划:", bg=T.BG_APP, fg=T.TEXT_MUTED).pack(side="left")
+        self.v_md2_path = tk.StringVar(value=self._md2_cfg_get("nav", "path_source", "graph"))
+        _opt1 = tk.OptionMenu(bar, self.v_md2_path, "graph", "route",
+                              command=lambda _v: self._md2_cfg_set(
+                                  "nav", "path_source", self.v_md2_path.get()))
+        _opt1.configure(bg=T.BG_CARD, fg=T.TEXT, relief="flat",
+                        highlightthickness=0, width=8)
+        _opt1.pack(side="left")
+        tk.Label(bar, text="巡逻:", bg=T.BG_APP, fg=T.TEXT_MUTED).pack(side="left")
+        self.v_md2_patrol = tk.StringVar(value=self._md2_cfg_get(
+            "nav", "patrol_source", "graph"))
+        _opt2 = tk.OptionMenu(bar, self.v_md2_patrol, "graph", "route",
+                              command=lambda _v: self._md2_cfg_set(
+                                  "nav", "patrol_source", self.v_md2_patrol.get()))
+        _opt2.configure(bg=T.BG_CARD, fg=T.TEXT, relief="flat",
+                        highlightthickness=0, width=8)
+        _opt2.pack(side="left")
         self.lbl_mv = tk.Label(bar, text="—", bg=T.BG_APP, fg=T.TEXT_MUTED)
         self.lbl_mv.pack(side="left", padx=12)
 
@@ -221,6 +241,52 @@ class MapDiagPageMixin:
             self.lbl_mv.config(text=("日志已保存 " + p) if ok else "日志保存失败")
         except Exception as e:                          # noqa: BLE001
             self.lbl_mv.config(text=f"日志保存异常 {e!r}")
+
+    def _md2_cfg_path(self) -> str:
+        return os.path.join(os.path.dirname(os.path.dirname(
+            os.path.abspath(__file__))), "config", "farm.yaml")
+
+    def _md2_cfg_get(self, sect: str, key: str, default: str) -> str:
+        try:
+            import yaml as _y
+            d = _y.safe_load(open(self._md2_cfg_path(), encoding="utf-8")) or {}
+            return str(((d.get(sect) or {}).get(key)) or default)
+        except Exception:                              # noqa: BLE001
+            return default
+
+    def _md2_cfg_set(self, sect: str, key: str, value: str) -> None:
+        """写回 farm.yaml（保留注释的简单实现：按行替换）"""
+        try:
+            path = self._md2_cfg_path()
+            lines = io.open(path, encoding="utf-8").read().splitlines()
+            in_sect = False
+            hit = False
+            for k, ln in enumerate(lines):
+                st = ln.strip()
+                if not st or st.startswith("#"):
+                    continue
+                if not ln.startswith(" ") and st.endswith(":"):
+                    in_sect = (st[:-1] == sect)
+                    continue
+                if in_sect and st.startswith(key + ":"):
+                    indent = ln[:len(ln) - len(ln.lstrip())]
+                    lines[k] = f"{indent}{key}: {value}"
+                    hit = True
+                    break
+            if not hit:
+                lines.append("")
+                lines.append(f"{sect}:")
+                lines.append(f"  {key}: {value}")
+            io.open(path, "w", encoding="utf-8", newline="\n").write(
+                "\n".join(lines) + "\n")
+            try:
+                self._md2_push_log(f"[mapdiag] 配置已写回: {sect}.{key} = {value} "
+                                   f"(重启挂机后生效)")
+            except Exception:                          # noqa: BLE001
+                pass
+            self.lbl_mv.config(text=f"{sect}.{key} = {value}（重启挂机生效）")
+        except Exception as e:                          # noqa: BLE001
+            print(f"[mapdiag] 写配置失败: {e!r}")
 
     def _md2_log_refresh(self) -> None:
         try:
