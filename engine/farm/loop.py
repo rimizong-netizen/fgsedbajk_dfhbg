@@ -127,6 +127,15 @@ class FarmLoop:
         self._onav_on = bool((cfg.get("nav") or {}).get("official", False))
         self._patrol_src = str((cfg.get("nav") or {}).get("patrol_source", "route"))
         self._path_src = str((cfg.get("nav") or {}).get("path_source", "route"))
+        # ---- 完整 Kalman（文档 01 第 7 节）----
+        self._kf = None
+        try:
+            if bool(_wcfg.get("kalman", True)):
+                from world.kalman import InputAwareHorizontalKalman
+                self._kf = InputAwareHorizontalKalman()
+                print("[world] 一维位置滤波: InputAwareHorizontalKalman 已启用")
+        except Exception as _e:                        # noqa: BLE001
+            print(f"[world] Kalman 初始化失败(退回死区稳定器): {_e!r}")
         self._graph_planner = None
         self._graph_order_log = None
         self._onav = None

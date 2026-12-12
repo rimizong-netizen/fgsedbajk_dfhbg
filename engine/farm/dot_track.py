@@ -212,9 +212,19 @@ def update_dot(host, frame, hit):
 
 
 
-def stabilize_x(host, rx: float) -> float:
-    """W5: 一维位置校验（同格保持 / 越界推到边界 / 突变重锚）。未启用则原样返回。"""
-    if rx is None or not getattr(host, "_fx_on", False):
+def stabilize_x(host, rx: float, now: float = None, dirn=None) -> float:
+    """位置滤波：优先完整 Kalman（world.kalman），否则退回 W5 死区稳定器。"""
+    if rx is None:
+        return rx
+    # ★ 完整 Kalman（InputAwareHorizontalKalman）
+    kf = getattr(host, "_kf", None)
+    if kf is not None:
+        try:
+            import time as _t
+            return float(kf.update(float(rx), _t.monotonic() if now is None else now, dirn))
+        except Exception:                              # noqa: BLE001
+            return rx
+    if not getattr(host, "_fx_on", False):
         return rx
     try:
         prev = getattr(host, "_fx_prev", None)
@@ -305,7 +315,17 @@ def update_dot_locked(host, frame, hit):
     if rr is not None and host._dot_asc >= 0.6:
         rx, ry, plat = rr
         # ★ W5: 一维位置校验（同格保持 / 越界推边界 / 突变重锚），只动 x
-        rx = stabilize_x(host, rx)
+        _dirn = None
+        try:
+            _prim = getattr(host, "prim", None)
+            if _prim is not None and hasattr(_prim, "held_dir"):
+                _dirn = _prim.held_dir()
+            if _dirn is None:
+                _navp = getattr(host, "nav", None)
+                _dirn = getattr(_navp, "last_dir", None) if _navp is not None else None
+        except Exception:                              # noqa: BLE001
+            _dirn = None
+        rx = stabilize_x(host, rx, now=_now, dirn=_dirn)
         host._dot_rx, host._dot_ry = rx, ry
         # 原样位置: 离平台不清空 (nav 落地等待要用)
         host._dot_route = (rx, ry)

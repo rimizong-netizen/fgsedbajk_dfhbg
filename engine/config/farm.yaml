@@ -599,6 +599,7 @@ world:
   calibrate: true         # W4: 启动时用官方 foothold 校准 route 平台 y(只改内存)
   calibrate_max_px: 12.0  # 中位偏移超过它就放弃校准(说明底图/矩形不对)
   stabilize: true         # W5: 一维位置校验(同格保持/越界推边界/突变重锚)
+  kalman: true            # 完整 Kalman(InputAwareHorizontalKalman) 替代死区稳定器
   cell_px: 1.0            # 一个量化格 = 多少路线 px(1 canvas px ~ 16 世界 px)
   reanchor_px: 3.75       # 超过该位移视为传送/坠落 -> 重锚
   attr: true              # W6: 平台归属用官方台沿判定（经验容差兜底）
