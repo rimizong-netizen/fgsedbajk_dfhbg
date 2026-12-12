@@ -144,7 +144,7 @@ class KingsmanUI(ParamsMixin, RouteEditorMixin, PreviewMixin,
         self.shell = _Shell(self.root, [
             ("\u2302", "控制中心"), ("\u25a4", "挂机状态监视"),
             ("\u25a6", "游戏画面预览"),
-            ("\u25c8", "地图路径规划"), ("\u25c7", "地图诊断"),
+            ("\u25c8", "路线编辑(平台/绳索)"), ("\u25c7", "地图诊断"),
             ("\u2726", "怪物模板"), ("\u2694", "战斗参数"),
             ("\u2699", "高级参数"),
             ("\u25ce", "UM 桥接"),

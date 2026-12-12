@@ -28,9 +28,22 @@ class RouteEditorMixin:
         self.v_rt_stat.set(f"吸附={self.rt_map.snap}px  连接容差={self.rt_map.walk_tol}px")
 
     def _rt_content_size(self):
+        # 路线坐标空间（官方图导入后 = 250x99）优先；底图尺寸只在"和坐标空间一致"时采用
+        cs = None
+        try:
+            cs = getattr(self.rt_map, "coord_size", None) if self.rt_map is not None else None
+        except Exception:                              # noqa: BLE001
+            cs = None
         if self.rt_base is not None:
             h, w = self.rt_base.shape[:2]
-            return w, h
+            if not cs:
+                return w, h
+            if abs(int(w) - int(cs[0])) <= 2 and abs(int(h) - int(cs[1])) <= 2:
+                return w, h
+            # 底图与坐标空间不一致（如导入了官方图）-> 以坐标空间为准
+            return int(cs[0]), int(cs[1])
+        if cs:
+            return int(cs[0]), int(cs[1])
         return 640, 400                      # 空白网格模式
 
     def _rt_c2l(self, ev):
@@ -353,7 +366,7 @@ class RouteEditorMixin:
             rm.ladders.append(Ladder(len(rm.ladders), lx, min(y0, y1), max(y0, y1), up, dn))
             n_lad += 1
 
-        for _fn in ("_rt_counts", "_rt_redraw"):
+        for _fn in ("_rt_zoom_fit", "_rt_counts", "_rt_redraw"):
             try:
                 getattr(self, _fn)()
             except Exception:                          # noqa: BLE001

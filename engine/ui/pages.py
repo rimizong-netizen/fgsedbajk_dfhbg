@@ -115,7 +115,7 @@ class PagesMixin:
     NAV_PAGES = ("控制中心", "挂机状态监视", "运行预览", "路线", "地图诊断",
                   "怪物模板", "战斗参数", "高级参数",
                   "UM 桥接", "过测谎", "挂机运行日志", "设置")
-    NAV_NAMES = ("控制中心", "挂机状态监视", "游戏画面预览", "地图路径规划",
+    NAV_NAMES = ("控制中心", "挂机状态监视", "游戏画面预览", "路线编辑(平台/绳索)",
                   "地图诊断", "怪物模板", "战斗参数", "高级参数",
                   "UM 桥接", "过测谎", "挂机运行日志", "设置")
 
@@ -457,6 +457,14 @@ class PagesMixin:
         # 左: 绘制工具
         f1 = ttk.LabelFrame(fr, text="绘制工具", padding=8)
         f1.grid(row=0, column=0, sticky="nsw", padx=6, pady=5)
+
+        # ★ 显眼入口：平台/绳索从官方图导入（不必手绘）
+        _imp = tk.Frame(f1)
+        _imp.pack(fill="x", pady=(0, 6))
+        ttk.Button(_imp, text="① 从官方图导入平台/绳索",
+                   command=self._rt_import_official).pack(fill="x")
+        ttk.Label(f1, text="① 导入平台/绳索 → ② 手动画连接/起跳/下跳/绳梯/站桩 → ③ 保存",
+                  wraplength=170, foreground="#666").pack(anchor="w", pady=(0, 4))
         self.v_rt_tool = tk.StringVar(value="选择")
         for name in RT_TOOLS:
             ttk.Radiobutton(f1, text=name, value=name, variable=self.v_rt_tool,
@@ -565,7 +573,7 @@ class PagesMixin:
             side="left", expand=True, fill="x", padx=4)
         ttk.Separator(f3).pack(fill="x", pady=4)
         ttk.Label(f3, text="② 底图 (小地图)", foreground="#555").pack(anchor="w")
-        ttk.Button(f3, text="从官方图导入平台/绳索",
+        ttk.Button(f3, text="重新从官方图导入(等价左栏①)",
                    command=self._rt_import_official).pack(fill="x", pady=2)
         ttk.Button(f3, text="按 ROI 截取",
                    command=self._rt_from_preview).pack(fill="x", pady=2)
