@@ -24,8 +24,9 @@ from newmap.topology import Topology
 from newmap.route import NewRoute
 from newmap.plan import RoutePlanner, Kalman1D
 
-TOOLS = ("选择", "走", "跳", "下跳", "绳索", "巡逻")
-TOOL_KIND = {"走": "walk", "跳": "jump", "下跳": "drop"}
+TOOLS = ("选择", "走", "跳", "下跳", "传送", "瞬移", "绳索", "巡逻", "站桩")
+TOOL_KIND = {"走": "walk", "跳": "jump", "下跳": "drop",
+             "传送": "portal", "瞬移": "teleport"}
 
 
 class NewMapPageMixin:
@@ -122,9 +123,8 @@ class NewMapPageMixin:
                   bg=T.BG_CARD, fg=T.TEXT, relief="flat").pack(side="left", padx=(10, 0))
         tk.Button(bar2, text="清空", command=self._nm_clear,
                   bg=T.BG_CARD, fg=T.TEXT, relief="flat").pack(side="left", padx=(4, 0))
-        tk.Label(bar2, text="（滚轮=缩放；先「走/跳/下跳」点两次平台画连接；"
-                            "「绳索」点青线；「巡逻」依次点平台）",
-                 bg=T.BG_APP, fg=T.TEXT_MUTED).pack(side="left", padx=10)
+        tk.Label(bar2, text="（滚轮缩放；两次点击画连接；绳索点青线；巡逻排顺序；站桩点平台）",
+                 bg=T.BG_APP, fg=T.TEXT_MUTED).pack(side="left", padx=8)
 
         # ---------- 主体 ----------
         body = tk.Frame(fr, bg=T.BG_APP)
@@ -721,6 +721,60 @@ class NewMapPageMixin:
                 self._nm_log(f"选中平台 p{sid}  x=[{plat.cx0:.0f},{plat.cx1:.0f}] y={plat.cy:.1f}")
             self._nm_draw()
             return
+        if tool == "站桩":
+            near = None
+            for st in list(route.stations or []):
+                if int(st.get("platform", -1)) == int(plat.id) and \
+                        abs(float(st.get("x", 0.0)) - cx) <= 5.0:
+                    near = st
+                    break
+            self._nm_push_undo()
+            if near is not None:
+                route.del_station(int(near["id"]))
+                self._nm_after_edit(f"移除站桩点 S{near['id']} (p{plat.id}@{near['x']})")
+                return
+            try:
+                st = route.add_station(int(plat.id), cx)
+                self._nm_after_edit(f"新增站桩点 S{st['id']} p{st['platform']}@{st['x']} "
+                                    f"y={st['y']}")
+            except Exception as e:                  # noqa: BLE001
+                self._nm["undo"].pop()
+                self._nm_log(f"加站桩点失败: {e!r}")
+            return
+
+        if tool in ("传送", "瞬移"):
+            kind = "portal" if tool == "传送" else "teleport"
+            if kind == "portal":
+                best = None
+                for pt in topo.portals:
+                    d = ((cx - pt.cx) ** 2 + (cy - pt.cy) ** 2) ** 0.5
+                    if d <= 6.0 and (best is None or d < best[0]):
+                        best = (d, pt)
+                if best is not None:
+                    pt = best[1]
+                    pp = topo.nearest_platform(pt.cx, pt.cy, y_tol=10.0)
+                    if pp is not None:
+                        plat, cx = pp, pt.cx
+                        self._nm_log(f"吸附到官方传送门 #{pt.id} @({pt.cx:.0f},{pt.cy:.0f}) "
+                                     f"→ 平台 p{pp.id}")
+            pend = self._nm["pend"]
+            if pend is None:
+                self._nm["pend"] = (plat.id, cx)
+                self._nm_log(f"{tool} 起点 p{plat.id} @x={cx:.0f}，再点目标平台")
+                self._nm_draw()
+                return
+            a, ax = pend
+            b = plat.id
+            self._nm["pend"] = None
+            self._nm_push_undo()
+            try:
+                lk = route.add_link(kind, a, ax, b, cx)
+                self._nm_after_edit(f"连接 #{lk['id']} {kind}: p{a}@{lk['ax']} → p{b}@{lk['bx']}")
+            except Exception as e:                  # noqa: BLE001
+                self._nm["undo"].pop()
+                self._nm_log(f"画{tool}失败: {e!r}")
+            return
+
         if tool == "巡逻":
             self._nm["undo"].append(route.to_dict())
             if plat.id in route.patrol:
@@ -767,6 +821,13 @@ class NewMapPageMixin:
         topo, route = self._nm["topo"], self._nm["route"]
         if topo is None or route is None:
             return None
+        # 0) 手绘站桩点（菱形标记，半径 5px）
+        for st in (route.stations or []):
+            p = topo.plat(st.get("platform"))
+            if p is None:
+                continue
+            if abs(cx - float(st.get("x", 0.0))) <= 3.5 and abs(cy - float(p.cy)) <= 3.5:
+                return ("st", int(st.get("id", -1)))
         # 1) 连接：点到线段距离
         best = None
         for lk in route.links:
@@ -859,6 +920,9 @@ class NewMapPageMixin:
             elif kind == "rope":
                 ok = route.del_rope(int(sid))
                 self._nm_after_edit(f"移除绳索 R{sid}: {'成功' if ok else '不在路线里'}")
+            elif kind == "st":
+                ok = route.del_station(int(sid))
+                self._nm_after_edit(f"删除站桩点 S{sid}: {'成功' if ok else '不存在'}")
             elif kind == "plat":
                 ok = route.del_platform(int(sid), cascade=True)
                 self._nm_after_edit(f"移除平台 p{sid}(含关联边/巡逻): {'成功' if ok else '不在路线里'}")
@@ -901,6 +965,8 @@ class NewMapPageMixin:
                               command=self._nm_delete_selected)
                 m.add_command(label="把 ax/bx 吸附到平台边沿",
                               command=lambda: self._nm_link_snap_edges(sel[1]))
+            elif sel[0] == "st":
+                m.add_command(label=f"删除站桩点 S{sel[1]}", command=self._nm_delete_selected)
             elif sel[0] == "rope":
                 m.add_command(label=f"移除此绳索 R{sel[1]}（p 绑定保留在官方图）",
                               command=self._nm_delete_selected)
@@ -1049,8 +1115,23 @@ class NewMapPageMixin:
             if pa is None or pb is None:
                 continue
             kind = lk["kind"]
-            col = {"walk": "#8ab4f8", "jump": "#facc15", "drop": "#fb923c"}.get(kind, "#ccc")
-            cv.create_line(*P(lk["ax"], pa.cy), *P(lk["bx"], pb.cy), fill=col, width=2)
+            col = {"walk": "#8ab4f8", "jump": "#facc15", "drop": "#fb923c",
+                   "portal": "#f472b6", "teleport": "#a855f7"}.get(kind, "#ccc")
+            dash = (3, 2) if kind in ("portal", "teleport") else None
+            cv.create_line(*P(lk["ax"], pa.cy), *P(lk["bx"], pb.cy), fill=col,
+                           width=2, dash=dash,
+                           arrow=None if kind == "walk" else "last")
+        # 站桩点（青绿菱形 + S 编号）
+        for st in (route.stations or []):
+            p = topo.plat(st.get("platform"))
+            if p is None:
+                continue
+            x, y = P(float(st.get("x", 0.0)), float(p.cy))
+            cv.create_polygon(x, y - 5, x + 5, y, x, y + 5, x - 5, y,
+                              fill="#2dd4bf", outline="#0b0e12")
+            cv.create_text(x, y - 12, text=f"S{st.get('id')}", fill="#2dd4bf",
+                           font=("Consolas", 8, "bold"))
+
         # 巡逻
         if route.patrol:
             pts = []
@@ -1098,6 +1179,14 @@ class NewMapPageMixin:
                                        outline="#ffffff", width=2)
                         cv.create_text(x, y - 12, text=tag, fill="#ffffff",
                                        font=("Consolas", 8, "bold"))
+        elif isinstance(sel, tuple) and sel[0] == "st":
+            st = next((x for x in (route.stations or []) if int(x["id"]) == int(sel[1])), None)
+            if st:
+                p = topo.plat(st.get("platform"))
+                if p:
+                    x, y = P(float(st["x"]), float(p.cy))
+                    cv.create_polygon(x, y - 7, x + 7, y, x, y + 7, x - 7, y,
+                                      outline="#ffffff", width=2)
         elif isinstance(sel, tuple) and sel[0] == "rope":
             r = next((x for x in topo.ropes if x.id == int(sel[1])), None)
             if r:
@@ -1135,7 +1224,8 @@ class NewMapPageMixin:
         hud = [f"地图 {md.map_id}   canvas {md.canvas_w}x{md.canvas_h}",
                f"平台 {len(topo.platforms)} 绳索 {len(topo.ropes)} 门 {len(topo.portals)}",
                f"路线: 平台 {len(route.platforms)} 连接 {len(route.links)} "
-               f"绳索 {len(route.ropes)} 巡逻 {len(route.patrol)}"]
+               f"绳索 {len(route.ropes)} 巡逻 {len(route.patrol)} "
+               f"站桩 {len(getattr(route, 'stations', []) or [])}"]
         if wc:
             w = md.to_world(wc[0], wc[1])
             hud.append(f"黄点 canvas=({wc[0]:.0f},{wc[1]:.0f})  world="
@@ -1160,6 +1250,10 @@ class NewMapPageMixin:
                 info.append(f"选中: 连接 #{sid} {lk['kind'] if lk else '?'} "
                             f"p{lk['a']}@{lk['ax']}→p{lk['b']}@{lk['bx']}" if lk
                             else f"选中: 连接 #{sid}(已不存在)")
+            elif k == "st":
+                st = next((x for x in (route.stations or []) if int(x["id"]) == int(sid)), None)
+                info.append(f"选中: 站桩 S{sid} p{st['platform']}@{st['x']}" if st
+                            else f"选中: 站桩 S{sid}(已不存在)")
             elif k == "rope":
                 info.append(f"选中: 绳索 R{sid}")
             else:
@@ -1171,9 +1265,11 @@ class NewMapPageMixin:
                 self._nm["path"] = path
                 info.append("规划: " + pl.describe(path))
             info.append("")
-            for lk in route.links[:14]:
-                info.append(f"  #{lk['id']} {lk['kind']:5s} p{lk['a']}@{lk['ax']} → "
+            for lk in route.links[:16]:
+                info.append(f"  #{lk['id']} {lk['kind']:8s} p{lk['a']}@{lk['ax']} → "
                             f"p{lk['b']}@{lk['bx']}")
+            for st in (route.stations or [])[:8]:
+                info.append(f"  S{st['id']} p{st['platform']}@{st['x']} y={st['y']}")
         for r in route.ropes[:8]:
             info.append(f"  R{r['rid']}  p{r['up']}↔p{r['down']}")
         try:

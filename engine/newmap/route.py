@@ -29,8 +29,10 @@ class NewRoute:
         self.ropes: list[dict] = []                    # {"rid","up","down"}
         self.links: list[dict] = []                    # {"id","kind","a","ax","b","bx"}
         self.patrol: list[int] = []
+        self.stations: list[dict] = []       # 手绘站桩点 {"id","platform","x","y"}
         self.profile: str = self.DEFAULT_PROFILE
         self._next = 0
+        self._next_st = 0
 
     # ---------------- 元素 ----------------
     def add_platform(self, gid: int):
@@ -50,7 +52,11 @@ class NewRoute:
             self.ropes.append({"rid": rid, "up": r.up, "down": r.down})
         return rid
 
+    LINK_KINDS = ("walk", "jump", "drop", "portal", "teleport")
+
     def add_link(self, kind: str, a: int, ax: float, b: int, bx: float):
+        if str(kind) not in self.LINK_KINDS:
+            raise ValueError(f"未知连接类型: {kind}（可用 {self.LINK_KINDS}）")
         if int(a) == int(b):
             raise ValueError("两端是同一平台 —— 平台内直走不用画连接")
         if self.topo.plat(a) is None or self.topo.plat(b) is None:
@@ -80,6 +86,7 @@ class NewRoute:
             self.ropes = [r for r in self.ropes
                           if int(r.get("up") if r.get("up") is not None else -1) != gid
                           and int(r.get("down") if r.get("down") is not None else -1) != gid]
+            self.stations = [x for x in self.stations if int(x.get("platform", -1)) != gid]
         return removed
 
     def update_link(self, lid: int, ax: float | None = None, bx: float | None = None,
@@ -107,6 +114,26 @@ class NewRoute:
         if bx is not None:
             lk["bx"] = _clamp(bx, lk["b"])
         return dict(lk)
+
+    def add_station(self, pid: int, x: float) -> dict:
+        """在平台上加一个站桩点：x 夹紧到平台范围，y 取平台表面"""
+        pid = int(pid)
+        p = self.topo.plat(pid)
+        if p is None:
+            raise ValueError(f"平台 p{pid} 不在官方拓扑里")
+        if pid not in self.platforms:
+            self.platforms.append(pid)
+        xx = round(min(max(float(x), float(p.cx0)), float(p.cx1)), 1)
+        yy = round(float(p.surface_y(xx)), 1)
+        st = {"id": self._next_st, "platform": pid, "x": xx, "y": yy}
+        self._next_st += 1
+        self.stations.append(st)
+        return dict(st)
+
+    def del_station(self, sid: int) -> bool:
+        n = len(self.stations)
+        self.stations = [x for x in self.stations if int(x["id"]) != int(sid)]
+        return len(self.stations) != n
 
     def del_link(self, lid: int) -> bool:
         n = len(self.links)
@@ -146,7 +173,7 @@ class NewRoute:
                 "canvas": self.canvas,
                 "platforms": [{"id": p} for p in self.platforms],
                 "ropes": list(self.ropes), "links": list(self.links),
-                "patrol": list(self.patrol)}
+                "patrol": list(self.patrol), "stations": list(self.stations)}
 
     @classmethod
     def from_dict(cls, topo: Topology, d: dict) -> "NewRoute":
@@ -157,6 +184,8 @@ class NewRoute:
         r.ropes = [dict(x) for x in (d.get("ropes") or [])]
         r.links = [dict(x) for x in (d.get("links") or [])]
         r.patrol = [int(x) for x in (d.get("patrol") or [])]
+        r.stations = [dict(x) for x in (d.get("stations") or [])]
+        r._next_st = max([int(x.get("id", 0)) for x in r.stations] + [-1]) + 1
         r._next = max([int(x.get("id", 0)) for x in r.links] + [-1]) + 1
         return r
 

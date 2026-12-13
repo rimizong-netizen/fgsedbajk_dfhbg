@@ -13,7 +13,8 @@ import heapq
 import math
 
 WALK_S_PER_PX = 1.0 / 7.8      # canvas px -> 秒
-COST = {"walk": 0.0, "jump": 0.7, "drop": 0.4, "rope_up": 2.2, "rope_down": 1.4}
+COST = {"walk": 0.0, "jump": 0.7, "drop": 0.4, "rope_up": 2.2, "rope_down": 1.4,
+        "portal": 0.6, "teleport": 0.7}
 
 
 class RoutePlanner:
@@ -69,7 +70,8 @@ class RoutePlanner:
         parts = []
         for a, b, kind, _x in path:
             k = {"walk": "走", "jump": "跳", "drop": "下跳",
-                 "rope_up": "爬梯↑", "rope_down": "爬梯↓"}.get(kind, kind)
+                 "rope_up": "爬梯↑", "rope_down": "爬梯↓",
+                 "portal": "传送门", "teleport": "瞬移"}.get(kind, kind)
             parts.append(f"{k} p{a}→p{b}")
         return " | ".join(parts)
 

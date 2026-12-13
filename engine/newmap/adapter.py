@@ -44,6 +44,10 @@ def to_route_map(route, *, snap: int = 10, walk_tol: int = 14,
     for pid in route.patrol:
         if pid not in need:
             need.append(pid)
+    for st in getattr(route, "stations", []) or []:
+        pid = int(st.get("platform", -1))
+        if pid >= 0 and pid not in need:
+            need.append(pid)
 
     for pid in need:
         p = topo.plat(pid)
@@ -84,7 +88,23 @@ def to_route_map(route, *, snap: int = 10, walk_tol: int = 14,
                              a, int(round(float(lk["ax"]))),
                              b, int(round(float(lk["bx"])))))
 
-    # ---- 站桩点：严格按巡逻顺序 ----
+    # ---- 站桩点：优先用户手绘 stations；为空才回退巡逻顺序 ----
+    hand = list(getattr(route, "stations", []) or [])
+    if hand:
+        for s in hand:
+            pid = int(s.get("platform", -1))
+            if pid not in have:
+                log(f"[newmap] 站桩点 S{s.get('id')} 的平台 p{pid} 不在本路线里，已跳过")
+                continue
+            p = rm.platform(pid)
+            if p is None:
+                continue
+            x = float(s.get("x", (p.x0 + p.x1) / 2.0))
+            y = float(s.get("y", p.y))
+            rm.stations.append(Station(int(s.get("id", len(rm.stations))), pid,
+                                       int(round(x)), int(round(y))))
+        return rm
+
     for k, pid in enumerate(route.patrol):
         if pid not in have:
             log(f"[newmap] 巡逻平台 p{pid} 不在本路线里，已跳过")
