@@ -81,6 +81,9 @@ class CenterPageMixin:
         right.pack(side="right", anchor="ne")
         FieldRow(right, "地图路线", self.v_rt_name, "", width=18).pack(anchor="w", pady=2)
         FieldRow(right, "路线来源", self.v_rt_src, "", width=24).pack(anchor="w", pady=2)
+        tk.Label(right, text="路线体检 / 坐标校准 → 「地图与路线」页",
+                 bg=T.BG_CARD, fg=T.TEXT_MUTED, anchor="w",
+                 font=("Microsoft YaHei UI", 8)).pack(anchor="w", pady=(0, 2))
         FieldRow(right, "运行状态", self.v_state, "", width=18).pack(anchor="w", pady=2)
         # 授权状态 (P1): 一眼看到是月卡/永久/到期
         self.v_lic = tk.StringVar(value="—")

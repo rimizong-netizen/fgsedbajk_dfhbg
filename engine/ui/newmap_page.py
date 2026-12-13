@@ -203,7 +203,7 @@ class NewMapPageMixin:
         lbar.grid(row=4, column=0, sticky="ew", pady=(6, 2))
         tk.Label(lbar, text="③ 诊断日志", bg=T.BG_APP, fg=T.TEXT_MUTED).pack(side="left")
         for txt, fn in (("清空", self._nm_log_clear), ("保存", self._nm_log_save),
-                        ("自检", self._nm_selftest)):
+                        ("体检", self._nm_selftest), ("校准…", self._nm_calib)):
             tk.Button(lbar, text=txt, command=fn, bg=T.BG_CARD, fg=T.TEXT,
                       relief="flat").pack(side="right", padx=(4, 0))
         self.nm_log = tk.Text(right, width=46, height=16, wrap="none",
@@ -226,6 +226,7 @@ class NewMapPageMixin:
                     "pan_x": 0.0, "pan_y": 0.0, "pan_drag": None,
                     "kf_t": 0.0, "kf_pos": None, "kf_sess": None,
                     "tick_id": None, "last_live": None, "frame": None,
+                    "findings": [], "flash_id": None,
                     "live_draws": 0, "static_draws": 0, "skips": 0}
         try:
             fr.bind("<Map>", self._nm_on_show)          # 切回本页 -> 立即刷新一次
@@ -1630,9 +1631,35 @@ class NewMapPageMixin:
                 info.append(f"  S{st['id']} p{st['platform']}@{st['x']} y={st['y']}")
         for r in route.ropes[:8]:
             info.append(f"  R{r['rid']}  p{r['up']}↔p{r['down']}")
+        fs = self._nm.get("findings") or []
+        if fs:
+            info.append("")
+            n_err = sum(1 for f in fs if f["level"] == "err")
+            n_warn = sum(1 for f in fs if f["level"] == "warn")
+            n_ok = sum(1 for f in fs if f["level"] == "ok")
+            info.append(f"体检: 错误{n_err} 警告{n_warn} 通过{n_ok}（点击行可定位）")
+            for f in fs:
+                mark = {"err": "\u274c", "warn": "\u26a0", "ok": "\u2705"}.get(
+                    f["level"], "·")
+                info.append(f"{mark} {f['text']}")
         try:
             self.nm_info.delete("1.0", "end")
-            self.nm_info.insert("1.0", "\n".join(info))
+            find_start = None
+            for j, ln in enumerate(info):
+                self.nm_info.insert("end", ln + "\n", (f"ln{j}",))
+                if find_start is None and ln.startswith("体检:"):
+                    find_start = j + 1
+            if fs and find_start is not None:
+                for k, f in enumerate(fs):
+                    tag = f"ln{find_start + k}"
+                    color = {"err": "#ef4444", "warn": "#f59e0b",
+                             "ok": "#7fe0a8"}.get(f["level"], "#d8dee7")
+                    self.nm_info.tag_configure(tag, foreground=color)
+                    if f.get("sel"):
+                        self.nm_info.tag_bind(
+                            tag, "<Button-1>",
+                            lambda _e, _s=f["sel"]: self._nm_focus_sel(_s))
+                        self.nm_info.tag_configure(tag, underline=True)
         except Exception:                              # noqa: BLE001
             pass
 
@@ -1708,10 +1735,338 @@ class NewMapPageMixin:
         except Exception:                              # noqa: BLE001
             pass
 
+    # =============================================================== 体检（P2-11）
+    def _nm_audit(self) -> list:
+        """完整体检：拓扑连通 / 孤立平台 / 特殊节点 / 配置一致性
+
+        返回 [{"level":"err|warn|ok","text":...,"sel":("plat|link|st|rope", id)|None}]
+        """
+        out = []
+        md, topo, route = self._nm.get("md"), self._nm.get("topo"), self._nm.get("route")
+        if md is None or topo is None or route is None:
+            return [{"level": "err", "text": "未载入官方图：先点「载入官方图」", "sel": None}]
+
+        # 1) 拓扑连通：整圈规划
+        res = self._nm_recompute_plan()
+        segs = res.get("segments") or []
+        broken = res.get("broken") or []
+        if len(route.patrol or []) < 2:
+            out.append({"level": "warn", "text": "巡逻点不足 2 个：无法形成闭环（工具=巡逻 点平台）",
+                        "sel": None})
+        elif broken:
+            for a, b in broken:
+                out.append({"level": "err",
+                            "text": f"断路：p{a}→p{b} 无路（缺连接/绳索/传送门）",
+                            "sel": ("plat", int(a))})
+        else:
+            out.append({"level": "ok",
+                        "text": f"拓扑连通：整圈 {len(segs)} 段全部可达", "sel": None})
+
+        # 2) 孤立平台（路线里既无连接也无绳索）
+        adj = {}
+        for lk in route.links:
+            adj.setdefault(int(lk["a"]), set()).add(int(lk["b"]))
+            adj.setdefault(int(lk["b"]), set()).add(int(lk["a"]))
+        for r in route.ropes:
+            if r.get("up") is not None and r.get("down") is not None:
+                adj.setdefault(int(r["up"]), set()).add(int(r["down"]))
+                adj.setdefault(int(r["down"]), set()).add(int(r["up"]))
+        lonely = [int(p) for p in route.platforms if not adj.get(int(p))]
+        if lonely:
+            for pid in lonely[:8]:
+                out.append({"level": "warn", "text": f"孤立平台：p{pid} 没有任何连接/绳索",
+                            "sel": ("plat", pid)})
+        else:
+            out.append({"level": "ok", "text": "无孤立平台", "sel": None})
+
+        # 3) 不可达巡逻点（与第一个巡逻点不连通）
+        if route.patrol:
+            start = int(route.patrol[0])
+            seen, stack = {start}, [start]
+            want = {int(x) for x in route.patrol}
+            while stack:
+                cur = stack.pop()
+                for nb in adj.get(cur, ()):
+                    if nb not in seen:
+                        seen.add(nb)
+                        stack.append(nb)
+            miss = [p for p in want if p not in seen]
+            if miss:
+                for pid in miss[:6]:
+                    out.append({"level": "err",
+                                "text": f"不可达巡逻点：p{pid} 与 p{start} 不连通",
+                                "sel": ("plat", pid)})
+            else:
+                out.append({"level": "ok", "text": f"巡逻点全部连通（{len(want)} 个）",
+                            "sel": None})
+
+        # 4) 站桩点合法性
+        bad_st = 0
+        for st in (route.stations or []):
+            pid = int(st.get("platform", -1))
+            p = topo.plat(pid)
+            if p is None:
+                bad_st += 1
+                out.append({"level": "err",
+                            "text": f"站桩 S{st.get('id')} 引用了不存在的平台 p{pid}",
+                            "sel": ("st", int(st.get("id", -1)))})
+                continue
+            x = float(st.get("x", 0.0))
+            if x < float(p.cx0) - 1 or x > float(p.cx1) + 1:
+                bad_st += 1
+                out.append({"level": "warn",
+                            "text": f"站桩 S{st.get('id')} 的 x={x:.1f} 超出平台 "
+                                    f"p{pid}[{p.cx0:.0f},{p.cx1:.0f}]",
+                            "sel": ("st", int(st.get("id", -1)))})
+        if not bad_st:
+            out.append({"level": "ok",
+                        "text": f"站桩点合法（{len(route.stations or [])} 个）", "sel": None})
+
+        # 5) 传送门/瞬移/跳落 边合法性
+        bad_edge = 0
+        for lk in route.links:
+            kind = lk["kind"]
+            pa, pb = topo.plat(lk["a"]), topo.plat(lk["b"])
+            if pa is None or pb is None:
+                bad_edge += 1
+                out.append({"level": "err",
+                            "text": f"连接 #{lk['id']} {kind} 引用了不存在的平台 "
+                                    f"p{lk['a']}→p{lk['b']}",
+                            "sel": ("link", int(lk["id"]))})
+                continue
+            if kind in ("portal", "teleport", "jump", "drop"):
+                for pid, p, x in (("a", pa, float(lk["ax"])), ("b", pb, float(lk["bx"]))):
+                    if x < float(p.cx0) - 2 or x > float(p.cx1) + 2:
+                        bad_edge += 1
+                        out.append({"level": "warn",
+                                    "text": f"连接 #{lk['id']} {kind} 的端点 "
+                                            f"{pid} x={x:.1f} 略超出平台范围",
+                                    "sel": ("link", int(lk["id"]))})
+        for r in route.ropes:
+            if r.get("up") is None or r.get("down") is None:
+                bad_edge += 1
+                out.append({"level": "warn",
+                            "text": f"绳索 R{r['rid']} 缺少上下平台绑定（会被运行期跳过）",
+                            "sel": ("rope", int(r["rid"]))})
+        if not bad_edge:
+            out.append({"level": "ok", "text": "特殊节点/边（门/瞬移/站桩/绳索）合法",
+                        "sel": None})
+
+        # 6) 配置一致性
+        mid = str(md.map_id)
+        prof = self.v_nm_profile.get() or "default"
+        try:
+            from newmap.route import NewRoute as _NR
+            path = os.path.join(_NR.dir_path(), f"{_NR.profile_filename(mid, prof)}.json")
+            exists = os.path.exists(path)
+        except Exception:                              # noqa: BLE001
+            path, exists = "", False
+        if not exists:
+            out.append({"level": "err",
+                        "text": f"当前方案未保存：{os.path.basename(path) or prof}"
+                                f"（点「保存路线」后再启动挂机）", "sel": None})
+        elif self._nm_dirty():
+            out.append({"level": "warn",
+                        "text": "当前方案有未保存改动：先「保存路线」才会写进挂机配置",
+                        "sel": None})
+        else:
+            out.append({"level": "ok", "text": f"方案已保存：{os.path.basename(path)}",
+                        "sel": None})
+        try:
+            import yaml as _y
+            d = _y.safe_load(open(self._nm_cfg_path(), encoding="utf-8")) or {}
+            w = d.get("world") or {}
+            rt = d.get("route") or {}
+            same_map = str(w.get("map_id") or "") == mid
+            src = str(rt.get("source") or "auto").lower()
+            cfg_prof = str(rt.get("newmap_profile") or "default")
+            if not same_map:
+                out.append({"level": "warn",
+                            "text": f"farm.yaml 的 world.map_id={w.get('map_id')!r} 与当前 "
+                                    f"{mid} 不同（点「应用为当前挂机路线」同步）", "sel": None})
+            elif cfg_prof != prof:
+                out.append({"level": "warn",
+                            "text": f"farm.yaml 生效方案={cfg_prof} 与当前 {prof} 不同",
+                            "sel": None})
+            elif src == "legacy":
+                out.append({"level": "warn",
+                            "text": "farm.yaml route.source=legacy：挂机仍在用旧路线",
+                            "sel": None})
+            else:
+                out.append({"level": "ok",
+                            "text": f"配置一致：world.map_id={mid} / 方案 {prof} / source={src}",
+                            "sel": None})
+        except Exception as e:                          # noqa: BLE001
+            out.append({"level": "warn", "text": f"读 farm.yaml 失败: {e!r}", "sel": None})
+        try:
+            if bool(self._session_live()):
+                out.append({"level": "warn",
+                            "text": "挂机运行中：体检/校准的改动需 F5 保存 + F1 重启后生效",
+                            "sel": None})
+        except Exception:                              # noqa: BLE001
+            pass
+        return out
+
+    def _nm_focus_sel(self, sel) -> None:
+        """把视图居中到某元素并闪烁高亮"""
+        md, topo, route = self._nm.get("md"), self._nm.get("topo"), self._nm.get("route")
+        if md is None or topo is None or sel is None:
+            return
+        kind, sid = sel
+        cx = cy = None
+        if kind == "plat":
+            p = topo.plat(sid)
+            if p:
+                cx, cy = (p.cx0 + p.cx1) / 2.0, p.cy
+        elif kind == "link":
+            lk = next((x for x in route.links if int(x["id"]) == int(sid)), None)
+            pa, pb = (topo.plat(lk["a"]), topo.plat(lk["b"])) if lk else (None, None)
+            if pa and pb:
+                cx, cy = (float(lk["ax"]) + float(lk["bx"])) / 2.0, (pa.cy + pb.cy) / 2.0
+        elif kind == "st":
+            st = next((x for x in (route.stations or []) if int(x["id"]) == int(sid)), None)
+            p = topo.plat(st.get("platform")) if st else None
+            if st and p:
+                cx, cy = float(st["x"]), p.cy
+        elif kind == "rope":
+            r = next((x for x in topo.ropes if int(x.id) == int(sid)), None)
+            if r:
+                cx, cy = r.cx, (r.cy_top + r.cy_bot) / 2.0
+        if cx is None or cy is None:
+            return
+        try:
+            s = float(self._nm.get("scale") or 2.0)
+            W = float(self.nm_cv.winfo_width())
+            H = float(self.nm_cv.winfo_height())
+            self._nm["pan_x"] = W / 2.0 - cx * s - (W - md.canvas_w * s) / 2.0
+            self._nm["pan_y"] = H / 2.0 - cy * s - (H - md.canvas_h * s) / 2.0
+        except Exception:                              # noqa: BLE001
+            pass
+        self._nm_set_sel((kind, int(sid)))
+        self._nm_draw()
+        # 闪烁一次：画个红圈，600ms 后删掉
+        try:
+            ox, oy, sc = self._nm_origin()
+            x, y = ox + cx * sc, oy + cy * sc
+            self.nm_cv.delete("nm_flash")
+            self.nm_cv.create_oval(x - 12, y - 12, x + 12, y + 12, outline="#ef4444",
+                                   width=3, tags=("nm_flash",))
+            old = self._nm.get("flash_id")
+            if old is not None:
+                try:
+                    self.root.after_cancel(old)
+                except Exception:                      # noqa: BLE001
+                    pass
+            self._nm["flash_id"] = self.root.after(
+                600, lambda: self.nm_cv.delete("nm_flash"))
+        except Exception:                              # noqa: BLE001
+            pass
+        self._nm_log(f"已定位到 {kind} #{sid}")
+
+    def _nm_audit_show(self) -> list:
+        """体检并把结果写进右侧 ② 面板（可点击定位）+ 日志"""
+        fs = self._nm_audit()
+        self._nm["findings"] = fs
+        n_err = sum(1 for f in fs if f["level"] == "err")
+        n_warn = sum(1 for f in fs if f["level"] == "warn")
+        n_ok = sum(1 for f in fs if f["level"] == "ok")
+        try:
+            self.lbl_nm_loop.config(text=f"体检: 错误{n_err} 警告{n_warn}")
+            self._nm_refresh_panels()          # 体检结果常驻面板（颜色 + 点击定位）
+        except Exception as e:                          # noqa: BLE001
+            self._nm_log(f"体检结果渲染失败: {e!r}")
+        for f in fs:
+            self._nm_log(f"[体检][{f['level']}] {f['text']}")
+        return fs
+
+    # =============================================================== 校准（P2-11）
+    def _nm_calib(self) -> None:
+        """坐标/小地图校准：改 world 段（foot_offset / gate / calibrate / kalman…）并写回"""
+        from tkinter import messagebox, simpledialog
+        md = self._nm.get("md")
+        if md is None:
+            messagebox.showwarning("校准", "先载入官方图", parent=self.root)
+            return
+        try:
+            import yaml as _y
+            d = _y.safe_load(open(self._nm_cfg_path(), encoding="utf-8")) or {}
+            w = d.get("world") or {}
+        except Exception as e:                          # noqa: BLE001
+            self._nm_log(f"读配置失败: {e!r}")
+            return
+        cur = float(w.get("foot_offset", 45.0) or 45.0)
+        ans = simpledialog.askstring(
+            "坐标/小地图校准",
+            "台沿表面 → 角色中心的竖直偏移 foot_offset（px，默认 45）\n"
+            f"当前 {cur:g}；直接回车保持不变：",
+            initialvalue=f"{cur:g}", parent=self.root)
+        if ans is None:
+            return
+        try:
+            off = float(str(ans).strip() or cur)
+        except ValueError:
+            self._nm_log("校准取消：输入不是数字")
+            return
+        keys = {"foot_offset": off}
+        try:
+            gt = simpledialog.askstring(
+                "坐标/小地图校准",
+                f"门禁容差 gate_tol（px，当前 {w.get('gate_tol', 60)}）；回车保持不变：",
+                initialvalue=str(w.get("gate_tol", 60)), parent=self.root)
+            if gt not in (None, ""):
+                keys["gate_tol"] = float(gt)
+        except Exception:                              # noqa: BLE001
+            pass
+        try:
+            self._nm_write_world_cfg(keys)
+        except Exception as e:                          # noqa: BLE001
+            self._nm_log(f"写回校准失败: {e!r}")
+            return
+        self._nm_log(f"校准已写回 farm.yaml: {keys}")
+        # 立刻刷新静态层与动态层（不用重启界面）
+        try:
+            live = getattr(getattr(self, "session", None), "loop", None)
+            if live is not None:
+                live._world_cal_done = False           # 让运行期下次重新校准
+                live._world_foot = keys.get("foot_offset", getattr(live, "_world_foot", 45.0))
+                if "gate_tol" in keys:
+                    live._world_gate_tol = keys["gate_tol"]
+            self._nm_draw()
+            self._nm_draw_live()
+            self._nm_refresh_panels()
+        except Exception as e:                          # noqa: BLE001
+            self._nm_log(f"刷新失败: {e!r}")
+        try:
+            if bool(self._session_live()):
+                self._nm_log("⚠ 挂机运行中：校准已保存，请 F5 保存参数 + F1 重启使主循环生效")
+        except Exception:                              # noqa: BLE001
+            pass
+
+    def _nm_write_world_cfg(self, keys: dict) -> str:
+        """把 world 段的若干键原子写回 farm.yaml（保留注释）"""
+        from ruamel.yaml import YAML
+        from core.configio import dump_yaml_atomic
+        p = self._nm_cfg_path()
+        y = YAML()
+        y.width = 4096
+        y.preserve_quotes = True
+        with open(p, encoding="utf-8") as f:
+            data = y.load(f)
+        if data is None:
+            data = {}
+        w = data.setdefault("world", {})
+        for k, v in keys.items():
+            w[k] = v
+        dump_yaml_atomic(p, data, y)
+        return p
+
     def _nm_selftest(self) -> None:
+        """「体检」按钮：跑完整分级体检（保留旧日志明细）"""
         md, topo, route = self._nm["md"], self._nm["topo"], self._nm["route"]
         if md is None:
             return
+        self._nm_audit_show()
+        return
         ok, nodes = route.closed_loop()
         res = self._nm_recompute_plan()
         self._nm_draw()
