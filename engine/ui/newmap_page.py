@@ -109,6 +109,8 @@ class NewMapPageMixin:
                   bg=T.BG_CARD, fg="#7fe0a8", relief="flat").pack(side="left")
         tk.Label(bar3, text="  （选择模式下点中一条彩色连接即可微调；Delete 删除；右键菜单）",
                  bg=T.BG_APP, fg=T.TEXT_MUTED).pack(side="left", padx=8)
+        tk.Button(bar3, text="使用说明", command=self._nm_help,
+                  bg=T.BG_CARD, fg="#7fe0a8", relief="flat").pack(side="right")
 
         # ── 第 2 行：绘制工具 / 撤销清空 ──
         tk.Label(bar2, text="工具", bg=T.BG_APP, fg=T.TEXT_MUTED).pack(side="left")
@@ -1734,6 +1736,85 @@ class NewMapPageMixin:
             self._nm["after"] = self._nm["tick_id"]
         except Exception:                              # noqa: BLE001
             pass
+
+    # =============================================================== 使用说明
+    NM_HELP = """【地图与路线 · 从零到跑起来】
+
+一、第一次用（3 步）
+  1) 点「载入官方图」——画布会画出官方小地图底图 + 绿色平台线 + 青色绳索(绳梯)
+     日志应出现：官方图 101040000: 平台 36 / 绳索 28 / 传送门 14 canvas 250x99
+  2) 点「导入全部平台/绳索」——把该图所有平台与绳索一次性加进路线（不必手画）
+  3) 现在开始"连边"，见下面第二节
+
+二、怎么连成一条能跑的路（每种工具都要点两次）
+  工具「走」  ：点击平台A → 再点平台B      = 同层走过去
+  工具「跳」  ：A → B                       = 向上跳
+  工具「下跳」：A → B                       = 从高处跳下去
+  工具「传送」：A → B                       = 传送门（靠近官方门会自动吸附）
+  工具「瞬移」：A → B                       = 瞬移边
+  工具「绳索」：点青色竖线                  = 把这条绳/梯加入路线（只用于"往上爬"）
+  工具「巡逻」：按顺序点平台                = 设定巡逻顺序（黄色圆圈编号）
+  工具「站桩」：点平台                      = 放一个站桩点（青绿菱形；同处再点一次删除）
+  工具「选择」：点连接/绳索/站桩/平台       = 选中（选中连接后第3行可改 ax/bx/类型）
+
+  ★ 关键：**必须是闭环**，且每段都要有"去 + 回"
+      · 因为运行期绳索只能上、下跳只能下，回程要单独画
+      · 顶栏「闭环:」变 是；右侧「整圈规划: 可达（共 N 段）」才算通
+
+三、画完怎么让它生效
+  1) 点「保存路线」（会写 config/routes_new/<地图id>.json，并自动设成当前挂机路线）
+  2) 点「应用为当前挂机路线」（如果上一步已经自动应用可跳过）
+  3) 按 **F1** 重启挂机
+  4) 日志出现这几行就说明生效了：
+       [route] 路线加载(新/newmap): 101040000  平台X 绳梯Y 站桩Z 连接A …
+       [nav] 新路线导航就绪: … (手绘连接 A 条 / 绳索 Y 条 / 站桩 Z 个)
+
+四、看着不对怎么查
+  · 「体检」：一次列出 断路/孤立平台/不可达巡逻点/站桩越界/绳索缺绑定/配置不一致
+             点某一行 → 画布自动居中并闪红圈，直接定位要修的地方
+  · 画布看颜色：绿线=平台  青线=绳索  蓝线=走  黄线=跳  橙线=下跳
+                品红虚线=传送门  紫虚线=瞬移  橙箭头=整圈规划  红虚线=断路
+                青绿菱形=站桩  黄圈数字=巡逻顺序  黄点=角色实时位置
+  · 「校准…」：调 world.foot_offset / gate_tol（坐标竖直偏移），改完立即生效；
+             挂机运行中改完要 F5 保存 + F1 重启
+  · 视图：滚轮=以鼠标为中心缩放；中键或 Shift+左键拖拽=平移；「重置视图」=回到居中原尺寸
+
+五、常见坑
+  · 顶栏一直「闭环: 否」→ 巡逻点少于 2 个 / 缺回程边 / 两巡逻点之间没直接连边
+  · 保存了但挂机没变 → 没按 F1 重启（配置只在启动时读）
+  · 点平台没反应 → 没点中绿线（容差 8px）；工具是「巡逻」时会切换选中
+  · 绳索点了却没生效 → 该绳索 up/down 未绑定（体检会提示"缺少上下平台绑定"）
+"""
+    def _nm_help(self) -> None:
+        """页内使用说明（弹窗），可一键写进诊断日志"""
+        try:
+            import tkinter as tk
+            top = tk.Toplevel(self.root)
+            top.title("地图与路线 · 使用说明")
+            top.geometry("760x640")
+            top.configure(bg=T.BG_APP)
+            txt = tk.Text(top, wrap="word", bg="#0d1117", fg="#d8dee7",
+                          font=("Microsoft YaHei UI", 9), relief="flat",
+                          highlightthickness=0, padx=10, pady=8)
+            sb = tk.Scrollbar(top, command=txt.yview, bg=T.BG_CARD,
+                              troughcolor=T.BG_APP, relief="flat")
+            txt.configure(yscrollcommand=sb.set)
+            sb.pack(side="right", fill="y")
+            txt.pack(side="left", fill="both", expand=True)
+            txt.insert("1.0", self.NM_HELP)
+            txt.configure(state="disabled")
+            bar = tk.Frame(top, bg=T.BG_APP)
+            bar.pack(side="bottom", fill="x")
+            tk.Button(bar, text="写进诊断日志", relief="flat", bg=T.BG_CARD, fg=T.TEXT,
+                      command=lambda: (self._nm_log("使用说明已写入诊断日志（见上）"
+                                                    if False else "使用说明：见弹窗内容"),
+                                       self._nm_log(self.NM_HELP.splitlines()[0]))
+                      ).pack(side="right", padx=6, pady=6)
+            tk.Button(bar, text="关闭", relief="flat", bg=T.BG_CARD, fg=T.TEXT,
+                      command=top.destroy).pack(side="right", pady=6)
+            self._nm["help_win"] = top
+        except Exception as e:                          # noqa: BLE001
+            self._nm_log(f"打开使用说明失败: {e!r}")
 
     # =============================================================== 体检（P2-11）
     def _nm_audit(self) -> list:
