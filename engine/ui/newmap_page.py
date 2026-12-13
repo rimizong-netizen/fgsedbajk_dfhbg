@@ -216,7 +216,7 @@ class NewMapPageMixin:
         self.nm_log.configure(yscrollcommand=_sb2.set)
 
         # ---------- 状态 ----------
-        self._nm = {"md": None, "topo": None, "route": None, "planner": None,
+        self._nm = {"frame": fr, "md": None, "topo": None, "route": None, "planner": None,
                     "kf": Kalman1D(), "sel": None, "pend": None, "undo": [],
                     "path": None, "scale": 2.0, "after": None, "log": [],
                     "last_visible": False, "saved_snap": None,
@@ -224,7 +224,13 @@ class NewMapPageMixin:
                     "bg_key": None, "bg_tk": None,
                     "plan_segs": [], "broken": [], "plan_ok": False,
                     "pan_x": 0.0, "pan_y": 0.0, "pan_drag": None,
-                    "kf_t": 0.0, "kf_pos": None, "kf_sess": None}
+                    "kf_t": 0.0, "kf_pos": None, "kf_sess": None,
+                    "tick_id": None, "last_live": None, "frame": None,
+                    "live_draws": 0, "static_draws": 0, "skips": 0}
+        try:
+            fr.bind("<Map>", self._nm_on_show)          # 切回本页 -> 立即刷新一次
+        except Exception:                              # noqa: BLE001
+            pass
         self._nm_log("新页面就绪：先点「载入官方图」，再用工具画路线")
         try:
             self._nm_load_map()
@@ -1125,6 +1131,60 @@ class NewMapPageMixin:
         lk = next((x for x in self._nm["route"].links if int(x["id"]) == int(lid)), None)
         self._nm_after_edit(f"连接 #{lid} {which} 拖拽到 {lk[which] if lk else '?'}")
 
+    # =============================================================== 可见性（P2-10）
+    def _nm_visible(self) -> bool:
+        """本页是否真的在前台：PageStack 当前页 == 本页帧，且画布已映射"""
+        try:
+            fr = self._nm.get("frame")
+            nb = getattr(self, "nb", None)
+            if nb is not None and fr is not None:
+                items = getattr(nb, "_items", None)
+                if isinstance(items, (list, tuple)):
+                    for k, it in enumerate(items):
+                        w = it[1] if isinstance(it, (list, tuple)) and len(it) > 1 else it
+                        if w is fr:
+                            sel = nb.select()
+                            if isinstance(sel, int) and sel != k:
+                                return False
+                            break
+            return bool(self.nm_cv.winfo_ismapped())
+        except Exception:                              # noqa: BLE001
+            try:
+                return bool(self.nm_cv.winfo_ismapped())
+            except Exception:                          # noqa: BLE001
+                return False
+
+    def _nm_on_show(self, _ev=None) -> None:
+        """切回「地图与路线」：立刻全量重绘 + 刷面板（不等 400ms 定时器）"""
+        try:
+            self._nm_fit()
+            self._nm_draw()
+            self._nm_refresh_panels()
+            self._nm["last_live"] = None               # 强制下一次 tick 更新动态层
+        except Exception as e:                          # noqa: BLE001
+            try:
+                self._nm_log(f"切回刷新失败: {e!r}")
+            except Exception:                          # noqa: BLE001
+                pass
+
+    # =============================================================== 动态层（P2-10）
+    def _nm_draw_live(self) -> None:
+        """只重画角色黄点 + 实时标注（tag nm_live），不动静态层"""
+        cv = self.nm_cv
+        md = self._nm.get("md")
+        if md is None:
+            return
+        cv.delete("nm_live")
+        pos = self._nm_live_pos()
+        if pos is None:
+            return
+        ox, oy, s = self._nm_origin()
+        x = ox + float(pos[0]) * s
+        y = oy + float(pos[1]) * s
+        cv.create_oval(x - 5, y - 5, x + 5, y + 5, fill="#fde047", outline="#111",
+                       tags=("nm_live",))
+        self._nm["live_draws"] = int(self._nm.get("live_draws", 0)) + 1
+
     # =============================================================== 视图（P2-8）
     def _nm_origin(self, w: int | None = None, h: int | None = None):
         """统一的视图原点：返回 (ox, oy, scale)；画布/拾取/底图全部共用"""
@@ -1407,12 +1467,9 @@ class NewMapPageMixin:
             if p:
                 cv.create_oval(*P(ax - 3, p.cy - 3), *P(ax + 3, p.cy + 3),
                                outline="#fde047", width=2)
-        # 角色（运行期）
-        pos = self._nm_live_pos()
-        if pos is not None:
-            x, y = P(pos[0], pos[1])
-            cv.create_oval(x - 5, y - 5, x + 5, y + 5, fill="#fde047", outline="#111")
-
+        # 角色（运行期）放在动态层，全量重绘后也保证在最顶层
+        self._nm["static_draws"] = int(self._nm.get("static_draws", 0)) + 1
+        self._nm_draw_live()
         self._nm_refresh_panels()
 
     def _nm_live_pos(self):
@@ -1580,10 +1637,25 @@ class NewMapPageMixin:
             pass
 
     # =============================================================== 定时
+    def _nm_live_sig(self):
+        """动态状态快照：位置 + Kalman 关键值 + 运行状态（用于"无变化不刷"）"""
+        pos = self._nm_live_pos()
+        if pos is not None:
+            pos = (round(float(pos[0]), 2), round(float(pos[1]), 2))
+        sig_kf = None
+        try:
+            src, kx, kvx, kh, kf_, ka, _n = self._nm_kf_snapshot(pos)
+            sig_kf = (src, None if kx is None else round(float(kx), 2),
+                      round(float(kvx), 2), kh, kf_, ka)
+        except Exception:                              # noqa: BLE001
+            pass
+        loop = getattr(getattr(self, "session", None), "loop", None)
+        return (pos, sig_kf, loop is not None, self._nm_visible())
+
     def _nm_tick(self) -> None:
         # 从别的页切回来时，把输入框对齐到"当前生效地图"（仅当当前输入不是用户刚改的草稿）
         try:
-            vis = bool(self.nm_cv.winfo_ismapped())
+            vis = self._nm_visible()
             if vis and not self._nm.get("last_visible"):
                 self._nm["last_visible"] = True
                 try:
@@ -1600,12 +1672,39 @@ class NewMapPageMixin:
                 self._nm["last_visible"] = False
         except Exception:                          # noqa: BLE001
             pass
+        # ★ 不在本页 -> 什么都不画，拉长到 1200ms 再看
+        if not vis:
+            self._nm["skips"] = int(self._nm.get("skips", 0)) + 1
+            self._nm_schedule(1200)
+            return
+        # ★ 状态没变 -> 跳过动态层与面板（零空刷）
         try:
-            self._nm_draw()
+            sig = self._nm_live_sig()
+        except Exception:                              # noqa: BLE001
+            sig = None
+        if sig is not None and sig == self._nm.get("last_live"):
+            self._nm["skips"] = int(self._nm.get("skips", 0)) + 1
+            self._nm_schedule(300)
+            return
+        self._nm["last_live"] = sig
+        try:
+            self._nm_draw_live()
+            self._nm_refresh_panels()
         except Exception as e:                          # noqa: BLE001
-            self._nm_log(f"绘制失败: {e!r}")
+            self._nm_log(f"动态层刷新失败: {e!r}")
+        self._nm_schedule(200)
+
+    def _nm_schedule(self, ms: int) -> None:
+        """单实例定时器：先取消旧的再排新的，避免重复挂起堆叠"""
         try:
-            self._nm["after"] = self.root.after(400, self._nm_tick)
+            old = self._nm.get("tick_id")
+            if old is not None:
+                try:
+                    self.root.after_cancel(old)
+                except Exception:                      # noqa: BLE001
+                    pass
+            self._nm["tick_id"] = self.root.after(int(ms), self._nm_tick)
+            self._nm["after"] = self._nm["tick_id"]
         except Exception:                              # noqa: BLE001
             pass
 
