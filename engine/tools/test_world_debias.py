@@ -97,14 +97,15 @@ sh._world_view = {"matched": False, "box": None, "scale": 1.0, "score": 0.1}
 ok = FarmLoop._world_geom(sh)
 print(f"[7] 未匹配时 _world_geom: ok={ok} pad={sh._world_pad} "
       f"scale={tuple(round(x,4) for x in sh._world_scale)}（应 pad=(6,6)）")
-assert sh._world_pad == (6, 6)
+assert sh._world_pad == (6, 6)          # 未匹配 -> 回退配置 pad
 
 sh = _mk_shim()
 sh._world_view = dict(vB)
 sh._frame = frB
 ok = FarmLoop._world_geom(sh)
 print(f"[8] 实测视口(0,66) 时 _world_geom: pad={sh._world_pad} "
-      f"scale={tuple(round(x,4) for x in sh._world_scale)}（pad 应=(0,6) 实测）")
+      f"scale={tuple(round(x,4) for x in sh._world_scale)}（pad 应=(0,0)=6+δ）")
+assert sh._world_pad == (0, 0), sh._world_pad
 print(f"    locked={getattr(sh, '_world_pad_locked', None)}")
 
 # ---------- 静止也喂 Kalman ----------

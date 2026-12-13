@@ -867,9 +867,10 @@ class FarmLoop:
             fr = getattr(self, "_frame", None)
             view = locate_view_by_canvas(fr, omap.canvas) if fr is not None else {}
             self._world_view = view
-            self._world_pad_locked = bool((view or {}).get("matched"))
-            if not self._world_pad_locked:
-                self._world_pad = None            # 等有画面后补测再算
+            self._world_view_matched = bool((view or {}).get("matched"))
+            self._world_pad = None                # 初始化后一律重算（避免沿用旧值）
+            self._world_pad_locked = False
+            if not self._world_view_matched:
                 print("[world] 视口暂未匹配：等首帧就绪后自动补测（pad 将按实测重算）")
             base = getattr(self, "route_base", None)
             rs = ((base.shape[1], base.shape[0]) if base is not None
@@ -930,14 +931,18 @@ class FarmLoop:
         if not view.get("matched") or not box:
             return None, None
         cfg_pad = int(getattr(self, "_mm_pad", 0) or 0)
-        mx = int(rect[0]) - int(box[0])           # 真实裁剪原点偏差
-        my = int(rect[1]) - int(box[1])
-        if abs(mx - cfg_pad) <= 2 and abs(my - cfg_pad) <= 2:
-            pad = (cfg_pad, cfg_pad)              # 与配置一致 -> 用配置，避免抖动
-            src = "配置"
+        # δ = 视口在画面上的真实起点 - 我们记录的矩形起点
+        # 真实 pad = 配置 pad + δ（crop_origin=rect-cfg，canvas=(frame-box)*k）
+        dx = int(box[0]) - int(rect[0])
+        dy = int(box[1]) - int(rect[1])
+        if abs(dx) <= 2 and abs(dy) <= 2:
+            pad = (cfg_pad, cfg_pad)              # 视口与矩形对齐 -> 用配置 pad
+            src = "配置(视口对齐)"
         else:
-            pad = (max(-8, min(16, mx)), max(-8, min(16, my)))
-            src = "实测"
+            pad = (max(-8, min(16, cfg_pad + dx)),
+                   max(-8, min(16, cfg_pad + dy)))
+            src = f"配置{cfg_pad}+实测delta=({dx},{dy})"
+        mx, my = int(rect[0]) - int(box[0]), int(rect[1]) - int(box[1])
         scale = None
         bw, bh = float(box[2]), float(box[3])
         vw, vh = float(rect[2]), float(rect[3])
@@ -951,9 +956,22 @@ class FarmLoop:
         return pad, (scale, src, (mx, my), (bw, bh))
 
     def _world_geom(self) -> bool:
-        """算出 pad 与缩放：裁剪内容 -> 官方 canvas。"""
+        """算出 pad 与缩放：裁剪内容 -> 官方 canvas。
+
+        只有"已按实测锁定"才早退；否则至少每 1s 允许重算一次，
+        以便拿到视口定位后把配置 pad 升级成实测 pad。
+        """
+        try:
+            import time as _t
+            _now = _t.monotonic()
+        except Exception:                              # noqa: BLE001
+            _now = 0.0
         if self._world_pad is not None:
-            return True
+            if getattr(self, "_world_pad_locked", False):
+                return True
+            if (_now - float(getattr(self, "_world_geom_t", 0.0))) < 1.0:
+                return True
+        self._world_geom_t = _now
         try:
             omap = self._world_omap
             rect = self.route_map.minimap_rect if self.route_map is not None else None
@@ -970,8 +988,9 @@ class FarmLoop:
                 vw, vh = float(rect[2]), float(rect[3])
                 self._world_scale = (_scale_pack
                                      or (omap.canvas_w / vw, omap.canvas_h / vh))
-                if not getattr(self, "_world_chain_logged", False):
-                    self._world_chain_logged = True
+                _sig = (self._world_pad, tuple(round(v, 4) for v in self._world_scale))
+                if getattr(self, "_world_chain_sig", None) != _sig:
+                    self._world_chain_sig = _sig
                     print(f"[world] 坐标链: pad={self._world_pad}({_src}) "
                           f"scale=({self._world_scale[0]:.4f},{self._world_scale[1]:.4f}) "
                           f"view={int(vw)}x{int(vh)} canvas={omap.canvas_w}x{omap.canvas_h} "
