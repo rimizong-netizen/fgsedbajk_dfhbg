@@ -940,6 +940,8 @@ class FarmLoop:
         st["wx"], st["wy"] = r["world"]
         st["wsnap"] = r["snapped"]
         st["wfh"] = r["foothold"]
+        # ★ P2-9: 画布坐标（已含 pad 偏移与 view->canvas 缩放），供 UI 画黄点
+        st["wc"] = r["canvas"]
         self._world_n += 1
         try:
             import time as _t

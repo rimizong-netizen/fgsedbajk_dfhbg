@@ -223,7 +223,8 @@ class NewMapPageMixin:
                     "drag": None, "menu": None,
                     "bg_key": None, "bg_tk": None,
                     "plan_segs": [], "broken": [], "plan_ok": False,
-                    "pan_x": 0.0, "pan_y": 0.0, "pan_drag": None}
+                    "pan_x": 0.0, "pan_y": 0.0, "pan_drag": None,
+                    "kf_t": 0.0, "kf_pos": None, "kf_sess": None}
         self._nm_log("新页面就绪：先点「载入官方图」，再用工具画路线")
         try:
             self._nm_load_map()
@@ -1415,11 +1416,77 @@ class NewMapPageMixin:
         self._nm_refresh_panels()
 
     def _nm_live_pos(self):
+        """运行期角色画布坐标：st["wc"] -> 单源 _dot_route -> 世界坐标反算 -> None"""
         loop = getattr(getattr(self, "session", None), "loop", None)
         if loop is None:
             return None
-        wc = (getattr(loop, "st", {}) or {}).get("wc")
-        return (float(wc[0]), float(wc[1])) if wc else None
+        st = getattr(loop, "st", {}) or {}
+        wc = st.get("wc")
+        if wc:
+            try:
+                return (float(wc[0]), float(wc[1]))
+            except Exception:                          # noqa: BLE001
+                pass
+        dr = getattr(loop, "_dot_route", None)
+        if dr and len(dr) >= 2 and dr[0] is not None and dr[1] is not None:
+            try:
+                # 单源/新路线模式下 _dot_route 本身就是 canvas 坐标
+                if float(dr[1]) <= float(getattr(self._nm.get("md"), "canvas_h", 999) or 999):
+                    return (float(dr[0]), float(dr[1]))
+            except Exception:                          # noqa: BLE001
+                pass
+        wx, wy = st.get("wx"), st.get("wy")
+        md = self._nm.get("md")
+        if wx is not None and wy is not None and md is not None:
+            c = md.to_canvas(float(wx), float(wy))
+            if c is not None:
+                return (float(c[0]), float(c[1]))
+        return None
+
+    def _nm_kf_snapshot(self, pos):
+        """返回 (来源, x, vx, holds, fixes, anchors, 说明)"""
+        loop = getattr(getattr(self, "session", None), "loop", None)
+        kf = getattr(loop, "_kf", None) if loop is not None else None
+        if kf is not None:
+            try:
+                return ("运行期", float(kf.x) if kf.x is not None else None,
+                        float(getattr(kf, "vx", 0.0) or 0.0),
+                        int(getattr(kf, "holds", 0) or 0),
+                        int(getattr(kf, "updated", 0) or 0),
+                        int(getattr(kf, "anchors", 0) or 0),
+                        "InputAwareHorizontalKalman(主循环 30Hz)")
+            except Exception:                          # noqa: BLE001
+                pass
+        # 兜底：UI 侧 Kalman1D
+        sess = id(loop) if loop is not None else None
+        if sess != self._nm.get("kf_sess"):
+            self._nm["kf"] = Kalman1D()
+            self._nm["kf_sess"] = sess
+            self._nm["kf_pos"] = None
+        kf2 = self._nm["kf"]
+        dirn = None
+        try:
+            pr = getattr(loop, "prim", None) if loop is not None else None
+            if pr is not None and hasattr(pr, "held_dir"):
+                dirn = pr.held_dir()
+            if not dirn:
+                nav = getattr(loop, "nav", None) if loop is not None else None
+                dirn = getattr(nav, "last_dir", None) if nav is not None else None
+        except Exception:                              # noqa: BLE001
+            dirn = None
+        if pos is not None:
+            import time as _t
+            now = _t.monotonic()
+            if pos != self._nm.get("kf_pos") or (now - float(self._nm.get("kf_t") or 0)) > 0.12:
+                try:
+                    kf2.update(pos[0], now, dirn)
+                except Exception:                      # noqa: BLE001
+                    pass
+                self._nm["kf_pos"] = pos
+                self._nm["kf_t"] = now
+        return ("UI兜底",
+                kf2.x, kf2.vx, kf2.holds, kf2.fixes, kf2.anchors,
+                "页面自建 Kalman1D（未拿到 loop._kf）")
 
     def _nm_refresh_panels(self) -> None:
         md, topo, route = self._nm["md"], self._nm["topo"], self._nm["route"]
@@ -1434,14 +1501,27 @@ class NewMapPageMixin:
                f"路线: 平台 {len(route.platforms)} 连接 {len(route.links)} "
                f"绳索 {len(route.ropes)} 巡逻 {len(route.patrol)} "
                f"站桩 {len(getattr(route, 'stations', []) or [])}"]
+        live = self._nm_live_pos()
         if wc:
             w = md.to_world(wc[0], wc[1])
             hud.append(f"黄点 canvas=({wc[0]:.0f},{wc[1]:.0f})  world="
                        f"({w[0]:.0f},{w[1]:.0f})" if w else f"黄点 canvas=({wc[0]:.0f},{wc[1]:.0f})")
+        elif live is not None:
+            hud.append(f"黄点 canvas=({live[0]:.0f},{live[1]:.0f})")
         if wsnap:
             hud.append(f"台沿吸附 ({wsnap[0]:.0f},{wsnap[1]:.0f})")
-        hud.append(f"Kalman x={kf.x if kf.x is None else round(kf.x,1)} vx={kf.vx:+.2f} "
-                   f"保持{kf.holds} 校正{kf.fixes} 重锚{kf.anchors}")
+        if loop is None:
+            hud.append("未启动挂机")
+        elif live is None:
+            hud.append("黄点未就绪（检查小地图裁剪/黄点识别，或 world.enabled / 单源模式）")
+        try:
+            src, kx, kvx, kh, kf_, ka, note = self._nm_kf_snapshot(live)
+            xs = "None" if kx is None else f"{kx:.1f}"
+            hud.append(f"Kalman[{src}] x={xs} vx={kvx:+.2f} 保持{kh} 校正{kf_} 重锚{ka}")
+            hud.append(f"       {note}")
+        except Exception:                              # noqa: BLE001
+            hud.append(f"Kalman x={kf.x if kf.x is None else round(kf.x,1)} vx={kf.vx:+.2f} "
+                       f"保持{kf.holds} 校正{kf.fixes} 重锚{kf.anchors}")
         try:
             self.nm_hud.config(text="\n".join(hud))
         except Exception:                              # noqa: BLE001

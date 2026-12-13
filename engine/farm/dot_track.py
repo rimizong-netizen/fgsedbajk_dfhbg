@@ -308,9 +308,29 @@ def update_dot_locked(host, frame, hit):
                 _rn = getattr(host, "_route_plat_nearest", None)
                 if callable(_rn):
                     plat = _rn(rx, ry)
+            # ★ P2-9: 单源/新路线也走输入感知 Kalman（方向来自按键或导航意图）
+            try:
+                _dirn = None
+                _pr = getattr(host, "prim", None)
+                if _pr is not None and hasattr(_pr, "held_dir"):
+                    _dirn = _pr.held_dir()
+                if not _dirn:
+                    _navd = getattr(host, "nav", None)
+                    _dirn = getattr(_navd, "last_dir", None) if _navd is not None else None
+                if _dirn:
+                    rx = stabilize_x(host, rx, dirn=_dirn)
+            except Exception:                      # noqa: BLE001
+                pass
             host._dot_asc = 1.0
             host._dot_rx, host._dot_ry = rx, ry
             host._dot_route = (rx, ry)
+            # ★ P2-9: 没开 world.enabled 时，用单源坐标给 st["wc"] 兜底（新页画布要能看到黄点）
+            try:
+                _st = getattr(host, "st", None)
+                if isinstance(_st, dict) and not _st.get("wc"):
+                    _st["wc"] = (float(rx), float(ry))
+            except Exception:                      # noqa: BLE001
+                pass
             _nav2 = getattr(host, "nav", None)
             _air2 = bool(_nav2 is not None and
                          (getattr(_nav2, "mid_air", False)
