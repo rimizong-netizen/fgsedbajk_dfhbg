@@ -274,18 +274,11 @@ class NewRoute:
                 n0 = len(self.links)
                 ok = self._materialize(src, dst)
                 if not ok:
-                    fa = self._pair_kind(src, dst)
-                    ax, bx = self._takeoff_land(src, dst)
-                    if fa == "walk" and ax is not None:
-                        _pr = ((float(self.topo.plat(dst).cx0)
-                                + float(self.topo.plat(dst).cx1)) / 2.0
-                               >= (float(self.topo.plat(src).cx0)
-                                   + float(self.topo.plat(src).cx1)) / 2.0)
-                        _ps, _pd = self.topo.plat(src), self.topo.plat(dst)
-                        ax = (float(_ps.cx1) - 1.5) if _pr else (float(_ps.cx0) + 1.5)
-                        bx = (float(_pd.cx0) + 2.0) if _pr else (float(_pd.cx1) - 2.0)
-                    self.add_link(fa, src, ax, dst, bx)
-                    self.unreachable.append((int(src), int(dst)))
+                    # 拓扑串不通：只记录不可达，**不补假边**
+                    # （补了假边会让画布"标红不可达"和"规划箭头指过去"互相矛盾）
+                    _pair = (int(src), int(dst))
+                    if _pair not in self.unreachable:
+                        self.unreachable.append(_pair)
                 added += max(1, len(self.links) - n0)
         self._last_auto_added = added
         return added
@@ -353,8 +346,8 @@ class NewRoute:
             raise KeyError(f"连接 #{lid} 不存在")
         if kind is not None:
             k = str(kind)
-            if k not in ("walk", "jump", "drop"):
-                raise ValueError(f"未知连接类型: {k}")
+            if k not in self.LINK_KINDS:
+                raise ValueError(f"未知连接类型: {k}（可用 {self.LINK_KINDS}）")
             lk["kind"] = k
 
         def _clamp(v, pid):

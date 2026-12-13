@@ -78,7 +78,8 @@ class NewMapPageMixin:
         tk.Label(bar3, text="  类型", bg=T.BG_APP, fg=T.TEXT_MUTED).pack(side="left")
         self.v_nm_lk_kind = tk.StringVar(value="walk")
         self.cb_nm_lk_kind = ttk.Combobox(bar3, textvariable=self.v_nm_lk_kind,
-                                          values=["walk", "jump", "drop"], width=6,
+                                          values=["walk", "jump", "drop",
+                                                  "portal", "teleport"], width=10,
                                           state="readonly")
         self.cb_nm_lk_kind.pack(side="left", padx=(2, 6))
         tk.Label(bar3, text="ax", bg=T.BG_APP, fg=T.TEXT_MUTED).pack(side="left")
@@ -229,7 +230,7 @@ class NewMapPageMixin:
                     "plan_segs": [], "broken": [], "plan_ok": False,
                     "pan_x": 0.0, "pan_y": 0.0, "pan_drag": None,
                     "kf_t": 0.0, "kf_pos": None, "kf_sess": None,
-                    "tick_id": None, "last_live": None, "frame": None,
+                    "tick_id": None, "last_live": None,
                     "findings": [], "flash_id": None,
                     "live_draws": 0, "static_draws": 0, "skips": 0}
         try:
@@ -1669,7 +1670,7 @@ class NewMapPageMixin:
 
         info = []
         ok, nodes = route.closed_loop()
-        _lit = len(route.platforms or [])
+        _lit = len(getattr(route, "lit_platforms", []) or [])
         _auto = bool(getattr(route, "patrol_auto", True))
         info.append(f"闭环: {'是' if ok else '否'}   巡逻点 {route.patrol}"
                     f"{'（自动：点亮即入）' if _auto else '（手动）'}")
@@ -1946,7 +1947,7 @@ class NewMapPageMixin:
         segs = res.get("segments") or []
         broken = res.get("broken") or []
         if len(route.patrol or []) < 2:
-            if len(route.platforms or []) == 1:
+            if len(getattr(route, "lit_platforms", []) or []) == 1:
                 out.append({"level": "ok",
                             "text": "单平台挂机（只点亮 1 个平台，无需闭环）", "sel": None})
             else:
