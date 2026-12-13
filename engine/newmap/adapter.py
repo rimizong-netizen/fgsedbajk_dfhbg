@@ -105,7 +105,8 @@ def to_route_map(route, *, snap: int = 10, walk_tol: int = 14,
                                        int(round(x)), int(round(y))))
         return rm
 
-    for k, pid in enumerate(route.patrol):
+    _order = list(route.patrol) or list(route.platforms)   # 空则用点亮平台（单平台可挂机）
+    for k, pid in enumerate(_order):
         if pid not in have:
             log(f"[newmap] 巡逻平台 p{pid} 不在本路线里，已跳过")
             continue

@@ -29,6 +29,7 @@ class NewRoute:
         self.ropes: list[dict] = []                    # {"rid","up","down"}
         self.links: list[dict] = []                    # {"id","kind","a","ax","b","bx"}
         self.patrol: list[int] = []
+        self.patrol_auto: bool = True     # True=点亮平台即入巡逻；False=用户手排过
         self.stations: list[dict] = []       # 手绘站桩点 {"id","platform","x","y"}
         self.profile: str = self.DEFAULT_PROFILE
         self._next = 0
@@ -36,12 +37,78 @@ class NewRoute:
 
     # ---------------- 元素 ----------------
     def add_platform(self, gid: int):
+        """点亮一个平台（加入路线平台池）；patrol_auto 时同时进入巡逻顺序"""
         gid = int(gid)
         if self.topo.plat(gid) is None:
             raise ValueError(f"官方平台 {gid} 不存在")
         if gid not in self.platforms:
             self.platforms.append(gid)
+        if self.patrol_auto and gid not in self.patrol:
+            self.patrol.append(gid)
         return gid
+
+    def toggle_platform(self, gid: int) -> bool:
+        """点亮/熄灭平台；返回操作后是否仍在路线里（自动模式下顺手补往返边）"""
+        gid = int(gid)
+        if gid in self.platforms:
+            self.del_platform(gid, cascade=True)
+            return False
+        self.add_platform(gid)
+        if self.patrol_auto:
+            self.auto_link(closed=True)
+        return True
+
+    def _pair_kind(self, a: int, b: int) -> str:
+        pa, pb = self.topo.plat(a), self.topo.plat(b)
+        if pa is None or pb is None:
+            return "walk"
+        dy = float(pb.cy) - float(pa.cy)          # >0: b 更低
+        if abs(dy) <= 2.0:
+            return "walk"
+        return "jump" if dy < 0 else "drop"
+
+    def _has_edge(self, a: int, b: int) -> bool:
+        for lk in self.links:
+            if int(lk["a"]) == int(a) and int(lk["b"]) == int(b):
+                return True
+        for r in self.ropes:
+            if int(r.get("up") or -1) in (int(a), int(b)) and \
+                    int(r.get("down") or -1) in (int(a), int(b)):
+                return True
+        return False
+
+    def auto_link(self, closed: bool = True) -> int:
+        """按巡逻顺序给相邻平台补往返连接（点亮即能跑）；返回新增边数"""
+        pts = [int(x) for x in (self.patrol or []) if self.topo.plat(x) is not None]
+        if len(pts) < 2:
+            return 0
+        pairs = [(pts[i], pts[i + 1]) for i in range(len(pts) - 1)]
+        if closed and len(pts) >= 2:
+            pairs.append((pts[-1], pts[0]))
+
+        def mx(pid):
+            p = self.topo.plat(pid)
+            return (float(p.cx0) + float(p.cx1)) / 2.0
+
+        added = 0
+        for a, b in pairs:
+            if a == b:
+                continue
+            for src, dst in ((a, b), (b, a)):
+                if self._has_edge(src, dst):
+                    continue
+                kind = self._pair_kind(src, dst)
+                self.add_link(kind, src, mx(src), dst, mx(dst))
+                added += 1
+        return added
+
+    def set_patrol_manual(self, order) -> None:
+        """用户手排巡逻顺序（关闭自动），并保证这些平台都在路线里"""
+        self.patrol_auto = False
+        self.patrol = [int(x) for x in (order or [])]
+        for pid in self.patrol:
+            if pid not in self.platforms:
+                self.platforms.append(pid)
 
     def add_rope(self, rid: int):
         rid = int(rid)
@@ -173,7 +240,8 @@ class NewRoute:
                 "canvas": self.canvas,
                 "platforms": [{"id": p} for p in self.platforms],
                 "ropes": list(self.ropes), "links": list(self.links),
-                "patrol": list(self.patrol), "stations": list(self.stations)}
+                "patrol": list(self.patrol), "stations": list(self.stations),
+                "patrol_auto": bool(self.patrol_auto)}
 
     @classmethod
     def from_dict(cls, topo: Topology, d: dict) -> "NewRoute":
@@ -185,6 +253,7 @@ class NewRoute:
         r.links = [dict(x) for x in (d.get("links") or [])]
         r.patrol = [int(x) for x in (d.get("patrol") or [])]
         r.stations = [dict(x) for x in (d.get("stations") or [])]
+        r.patrol_auto = bool(d.get("patrol_auto", not r.patrol))
         r._next_st = max([int(x.get("id", 0)) for x in r.stations] + [-1]) + 1
         r._next = max([int(x.get("id", 0)) for x in r.links] + [-1]) + 1
         return r

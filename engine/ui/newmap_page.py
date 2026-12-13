@@ -24,7 +24,7 @@ from newmap.topology import Topology
 from newmap.route import NewRoute
 from newmap.plan import RoutePlanner, Kalman1D
 
-TOOLS = ("选择", "走", "跳", "下跳", "传送", "瞬移", "绳索", "巡逻", "站桩")
+TOOLS = ("选择", "平台", "走", "跳", "下跳", "传送", "瞬移", "绳索", "巡逻", "站桩")
 TOOL_KIND = {"走": "walk", "跳": "jump", "下跳": "drop",
              "传送": "portal", "瞬移": "teleport"}
 
@@ -778,6 +778,21 @@ class NewMapPageMixin:
                 self._nm_log(f"选中平台 p{sid}  x=[{plat.cx0:.0f},{plat.cx1:.0f}] y={plat.cy:.1f}")
             self._nm_draw()
             return
+        if tool == "平台":
+            self._nm["undo"].append(route.to_dict())
+            try:
+                on = route.toggle_platform(int(plat.id))
+                if on:
+                    self._nm_after_edit(
+                        f"点亮平台 p{plat.id}（已自动并入巡逻；当前 {len(route.platforms)} 个）")
+                else:
+                    self._nm_after_edit(
+                        f"熄灭平台 p{plat.id}（其连接/巡逻点一并移除；当前 {len(route.platforms)} 个）")
+            except Exception as e:                  # noqa: BLE001
+                self._nm["undo"].pop()
+                self._nm_log(f"点亮/熄灭平台失败: {e!r}")
+            return
+
         if tool == "站桩":
             near = None
             for st in list(route.stations or []):
@@ -834,10 +849,12 @@ class NewMapPageMixin:
 
         if tool == "巡逻":
             self._nm["undo"].append(route.to_dict())
-            if plat.id in route.patrol:
-                route.patrol.remove(plat.id)
+            order = list(route.patrol)
+            if plat.id in order:
+                order.remove(plat.id)
             else:
-                route.patrol.append(plat.id)
+                order.append(plat.id)
+            route.set_patrol_manual(order)          # 手排过 -> patrol_auto=False
             ok, nodes = route.closed_loop()
             self.lbl_nm_loop.config(text=f"闭环: {'是' if ok else '否'} ({len(nodes)} 点)")
             self._nm_log(f"巡逻点: {route.patrol}  闭环={'是' if ok else '否'}")
@@ -1345,7 +1362,7 @@ class NewMapPageMixin:
         in_route = set(route.platforms)
         # 平台
         for p in topo.platforms:
-            col = "#3ddc84" if p.id in in_route else "#1f6b46"
+            col = "#5ef0a0" if p.id in in_route else "#1f6b46"
             for x1, y1, x2, y2 in p.lines:
                 cv.create_line(*P(x1, y1), *P(x2, y2), fill=col, width=2)
             mx, my = P((p.cx0 + p.cx1) / 2, p.cy)
@@ -1589,7 +1606,12 @@ class NewMapPageMixin:
 
         info = []
         ok, nodes = route.closed_loop()
-        info.append(f"闭环: {'是' if ok else '否'}   巡逻点 {route.patrol}")
+        _lit = len(route.platforms or [])
+        _auto = bool(getattr(route, "patrol_auto", True))
+        info.append(f"闭环: {'是' if ok else '否'}   巡逻点 {route.patrol}"
+                    f"{'（自动：点亮即入）' if _auto else '（手动）'}")
+        if _lit <= 1 and _lit >= 0:
+            info.append("单平台挂机：只点亮 1 个平台即可，不需要连边/闭环")
         sel = self._nm.get("sel")
         if isinstance(sel, tuple):
             k, sid = sel
@@ -1747,6 +1769,8 @@ class NewMapPageMixin:
   3) 现在开始"连边"，见下面第二节
 
 二、怎么连成一条能跑的路（每种工具都要点两次）
+  工具「平台」：点一下平台                  = 点亮（等价旧版手绘平台；再点=熄灭）
+                                            点亮会自动并入巡逻；只点亮 1 个 = 单平台挂机
   工具「走」  ：点击平台A → 再点平台B      = 同层走过去
   工具「跳」  ：A → B                       = 向上跳
   工具「下跳」：A → B                       = 从高处跳下去
@@ -1757,7 +1781,8 @@ class NewMapPageMixin:
   工具「站桩」：点平台                      = 放一个站桩点（青绿菱形；同处再点一次删除）
   工具「选择」：点连接/绳索/站桩/平台       = 选中（选中连接后第3行可改 ax/bx/类型）
 
-  ★ 关键：**必须是闭环**，且每段都要有"去 + 回"
+  ★ 关键：**要走多平台就必须是闭环**，且每段都要有"去 + 回"
+     （只点亮 1 个平台时不用闭环，直接单平台挂机）
       · 因为运行期绳索只能上、下跳只能下，回程要单独画
       · 顶栏「闭环:」变 是；右侧「整圈规划: 可达（共 N 段）」才算通
 
@@ -1832,8 +1857,13 @@ class NewMapPageMixin:
         segs = res.get("segments") or []
         broken = res.get("broken") or []
         if len(route.patrol or []) < 2:
-            out.append({"level": "warn", "text": "巡逻点不足 2 个：无法形成闭环（工具=巡逻 点平台）",
-                        "sel": None})
+            if len(route.platforms or []) == 1:
+                out.append({"level": "ok",
+                            "text": "单平台挂机（只点亮 1 个平台，无需闭环）", "sel": None})
+            else:
+                out.append({"level": "warn",
+                            "text": "巡逻点不足 2 个：用工具「平台」点亮平台即可"
+                                    "（点亮会自动并入巡逻）", "sel": None})
         elif broken:
             for a, b in broken:
                 out.append({"level": "err",
