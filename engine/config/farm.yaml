@@ -317,6 +317,9 @@ route:
   newmap_profile: "default" # 可选：方案名（default=默认方案 <map_id>.json；其它=<map_id>__<方案>.json）
   file: 勇士部落东部入口
   snap_dist: 10
+  ladder_trigger_px: 2.5   # 离梯口多近才准按↑/跳抓（canvas px，越小越安全）
+  ladder_jump_range: 3.0   # 离梯子多近才跳抓（canvas px，实测 2~3 最稳）
+  climb_rise_px: 4.5       # 判定"真在上升"的最小位移（防普通跳跃弧线被当成挂上）
   portal_key: up
   teleport_key: teleport
   walk_tol: 14

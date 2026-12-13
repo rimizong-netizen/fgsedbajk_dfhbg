@@ -24,7 +24,7 @@ from newmap.topology import Topology
 from newmap.route import NewRoute
 from newmap.plan import RoutePlanner, Kalman1D
 
-TOOLS = ("选择", "平台", "走", "跳", "下跳", "传送", "瞬移", "绳索", "巡逻", "站桩")
+TOOLS = ("选择", "平台", "走", "跳", "下跳", "传送", "瞬移", "绳索", "巡逻", "站桩", "禁↑")
 TOOL_KIND = {"走": "walk", "跳": "jump", "下跳": "drop",
              "传送": "portal", "瞬移": "teleport"}
 
@@ -124,6 +124,8 @@ class NewMapPageMixin:
                            command=self._nm_tool_changed).pack(side="left")
         tk.Button(bar2, text="撤销", command=self._nm_undo,
                   bg=T.BG_CARD, fg=T.TEXT, relief="flat").pack(side="left", padx=(10, 0))
+        tk.Button(bar2, text="清空禁↑", command=self._nm_no_up_clear,
+                  bg=T.BG_CARD, fg="#f87171", relief="flat").pack(side="left", padx=(6, 0))
         tk.Button(bar2, text="清空点亮", command=self._nm_lit_clear,
                   bg=T.BG_CARD, fg="#fbbf24", relief="flat").pack(side="left", padx=(6, 0))
         tk.Button(bar2, text="清空", command=self._nm_clear,
@@ -793,6 +795,25 @@ class NewMapPageMixin:
                 self._nm_log(f"选中平台 p{sid}  x=[{plat.cx0:.0f},{plat.cx1:.0f}] y={plat.cy:.1f}")
             self._nm_draw()
             return
+        if tool == "禁↑":
+            self._nm["undo"].append(route.to_dict())
+            hit = None
+            for i, z in enumerate(route.no_up_zones):
+                if (abs(cx - float(z.get("x", 0))) <= float(z.get("rx", 5))
+                        and abs(cy - float(z.get("y", 0))) <= float(z.get("ry", 4))):
+                    hit = i
+                    break
+            if hit is not None:
+                route.del_no_up_zone(hit)
+                self._nm_draw()
+                self._nm_log(f"移除禁↑区 #{hit}（现在 {len(route.no_up_zones)} 个）")
+            else:
+                z = route.add_no_up_zone(cx, cy)
+                self._nm_draw()
+                self._nm_log(f"新增禁↑区：({z['x']},{z['y']}) 半径 "
+                             f"{z['rx']}x{z['ry']} canvas px —— 该范围内不会按 ↑")
+            return
+
         if tool == "平台":
             self._nm["undo"].append(route.to_dict())
             try:
@@ -1169,6 +1190,16 @@ class NewMapPageMixin:
         lk = next((x for x in self._nm["route"].links if int(x["id"]) == int(lid)), None)
         self._nm_after_edit(f"连接 #{lid} {which} 拖拽到 {lk[which] if lk else '?'}")
 
+    # =============================================================== 禁↑避让区（隐藏传送门）
+    def _nm_no_up_clear(self) -> None:
+        route = self._nm.get("route")
+        if route is None:
+            return
+        self._nm["undo"].append(route.to_dict())
+        route.clear_no_up_zones()
+        self._nm_draw()
+        self._nm_log("已清空禁↑区")
+
     # =============================================================== 点亮平台（快捷配图）
     def _nm_lit_clear(self) -> None:
         route = self._nm.get("route")
@@ -1433,6 +1464,18 @@ class NewMapPageMixin:
             cv.create_line(*P(lk["ax"], pa.cy), *P(lk["bx"], pb.cy), fill=col,
                            width=2, dash=dash,
                            arrow=None if kind == "walk" else "last")
+        # 禁↑避让区（隐藏传送门）：半透明红框 + 🚫↑
+        for z in (getattr(route, "no_up_zones", []) or []):
+            x0, y0 = P(float(z.get("x", 0)) - float(z.get("rx", 5)),
+                       float(z.get("y", 0)) - float(z.get("ry", 4)))
+            x1, y1 = P(float(z.get("x", 0)) + float(z.get("rx", 5)),
+                       float(z.get("y", 0)) + float(z.get("ry", 4)))
+            cv.create_rectangle(x0, y0, x1, y1, outline="#ef4444", width=2,
+                                fill="#ef4444", stipple="gray25",
+                                tags=("nm_no_up",))
+            cv.create_text((x0 + x1) / 2, (y0 + y1) / 2, text="🚫↑", fill="#fecaca",
+                           font=("Segoe UI Emoji", 9), tags=("nm_no_up",))
+
         # 点亮平台串联预览（灰色虚线，按点击顺序 -> 回起点）
         if len(lit_ids) >= 2:
             pts = []
@@ -1845,6 +1888,9 @@ class NewMapPageMixin:
   工具「绳索」：点青色竖线                  = 把这条绳/梯加入路线（只用于"往上爬"）
   工具「巡逻」：按顺序点平台                = 设定巡逻顺序（黄色圆圈编号）
   工具「站桩」：点平台                      = 放一个站桩点（青绿菱形；同处再点一次删除）
+  工具「禁↑」：点地图上的位置                = 标记"禁按↑"避让区（隐藏传送门/易误触处）
+                                            红框内不会按 ↑（爬梯/传送门前会被拦下），
+                                            再点同一处=移除；「清空禁↑」一键清空
   工具「选择」：点连接/绳索/站桩/平台       = 选中（选中连接后第3行可改 ax/bx/类型）
 
   ★ 关键：**要走多平台就必须是闭环**，且每段都要有"去 + 回"

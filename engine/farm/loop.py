@@ -377,6 +377,11 @@ class FarmLoop:
         # 地图身份门禁 (借鉴麦嘟嘟"地图匹配"): 有模板即校验, 无模板静默跳过
         self.mapgate = None
         self._mm_miss = 0
+        self._nav_freeze_until = 0.0     # 意外切图兜底: 冻结导航到该时刻
+        self._map_guard_miss = 0         # 连续可疑帧
+        self._map_guard_sig = None       # 小地图尺寸基线
+        self._dot_prev_y = None          # 上一帧黄点 canvas y
+        self._map_guard_log_t = 0.0
         mm = cfg.get("minimap") or {}
         if mm.get("enabled", True):
             from vision.minimap import MapGate
@@ -2130,6 +2135,16 @@ class FarmLoop:
                     self.st = {"conf": 0.0, "gate": False, "state": "CAP_STALE",
                                "hp": None, "mp": None, "exp": None}
                     self._frame = None
+                # ★ 意外切图兜底（隐藏传送门）：尺寸变化/置信度骤降/黄点瞬移
+                _guard_hit = False
+                try:
+                    _guard_hit = self._tick_map_guard(now, frame)
+                except Exception:                  # noqa: BLE001
+                    _guard_hit = False
+                if _guard_hit:
+                    self.st["state"] = "MAP_GUARD"
+                    self.st["gate"] = False
+
                 # 地图身份门禁: 连续3次低分 -> 暂停注入; enforce -> 中止运行
                 if self.mapgate is not None and fresh and self.dec.box is not None:
                     sc = self.mapgate.score(frame, self.dec)
@@ -2483,6 +2498,13 @@ class FarmLoop:
                         else:
                             if getattr(self, "_onav_on", False):
                                 ok = self._onav_tick(now)
+                            elif now < float(getattr(self, "_nav_freeze_until", 0.0) or 0.0):
+                                # 意外切图兜底冻结期：不发任何导航输入
+                                try:
+                                    self.nav._release_walk()
+                                except Exception:      # noqa: BLE001
+                                    pass
+                                ok = None
                             else:
                                 ok = self.nav.tick(now, self._dot_route, self._dot_plat)
                     except Exception as e:  # noqa: BLE001 — 导航单点 bug 不该让整场挂机停掉
@@ -2683,6 +2705,83 @@ class FarmLoop:
         return bool(d.allow_move)
 
     # ---- 掉线自动检测 + 自动登录 ----
+    def _tick_map_guard(self, now: float, frame) -> bool:
+        """意外切图兜底。返回 True = 判定为"可能已换图"，调用方应跳过导航。
+
+        判据（连续 2 次才动作，避免单帧抖动）：
+          1) 小地图矩形尺寸变化 > 2px
+          2) 地图模板置信度骤降（st["map"] < 0.35，且比上一帧低 0.15 以上）
+          3) 黄点纵向瞬移 > 12 canvas px（非空中/爬梯时）
+        """
+        try:
+            # 1) 小地图尺寸
+            sig = None
+            pp = getattr(self, "ppoint", None)
+            if pp is not None:
+                try:
+                    _r = pp.map_rect_info()
+                    sig = (int(_r[2]), int(_r[3]))
+                except Exception:                  # noqa: BLE001
+                    sig = None
+            base = getattr(self, "_map_guard_sig", None)
+            if base is None and sig is not None:
+                self._map_guard_sig = sig
+                base = sig
+            size_bad = bool(base and sig and (abs(sig[0] - base[0]) > 2
+                                              or abs(sig[1] - base[1]) > 2))
+
+            # 2) 地图置信度骤降
+            sc = float((self.st or {}).get("map") or -1.0)
+            conf_bad = bool(0.0 <= sc < 0.35)
+
+            # 3) 黄点纵向瞬移
+            dy_bad = False
+            pos = (self.st or {}).get("wc") or getattr(self, "_dot_route", None)
+            if pos:
+                y = float(pos[1])
+                prev = getattr(self, "_dot_prev_y", None)
+                nav = getattr(self, "nav", None)
+                airborne = bool(nav is not None and (
+                    getattr(nav, "mid_air", False) or getattr(nav, "airborne", False)
+                    or getattr(nav, "_climb_mounted", False)))
+                if prev is not None and not airborne and abs(y - prev) > 12.0:
+                    dy_bad = True
+                self._dot_prev_y = y
+
+            if size_bad or conf_bad or dy_bad:
+                # 黄点纵向瞬移是"一次性事件"（第二帧垂直位移已恢复 0），不能等连续两帧
+                self._map_guard_miss = int(getattr(self, "_map_guard_miss", 0)) + (
+                    2 if dy_bad else 1)
+            else:
+                self._map_guard_miss = 0
+            if int(getattr(self, "_map_guard_miss", 0)) < 2:
+                return False
+
+            # ---- 触发：松掉所有按键 + 冻结导航 ----
+            self._map_guard_miss = 0
+            try:
+                if getattr(self, "prim", None) is not None:
+                    self.prim.release_all()
+                elif getattr(self, "inj", None) is not None:
+                    self.inj.hard_release_all()
+            except Exception:                      # noqa: BLE001
+                pass
+            self._nav_freeze_until = now + 6.0
+            if now - float(getattr(self, "_map_guard_log_t", 0.0) or 0.0) > 20.0:
+                self._map_guard_log_t = now
+                why = []
+                if size_bad:
+                    why.append(f"小地图尺寸 {base}->{sig}")
+                if conf_bad:
+                    why.append(f"地图置信度 {sc:.2f}")
+                if dy_bad:
+                    why.append("黄点纵向瞬移>12px")
+                print(f"[guard] 疑似被传送到其它地图（{' / '.join(why)}）"
+                      f" -> 已松开所有按键, 冻结导航 6s（可能是隐藏传送门）")
+            return True
+        except Exception:                          # noqa: BLE001
+            return False
+
     def _tick_disconnect(self, frame, now: float):
         """委托 reconnect.tick（Step 8b；掉线三层检测状态机已搬出）。"""
         from farm.reconnect import tick as _impl

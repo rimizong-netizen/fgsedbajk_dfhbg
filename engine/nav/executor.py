@@ -44,7 +44,7 @@ _LADDER_ALIGN_TOL = 3  # 梯位对齐容差 (对齐麦嘟嘟 LADDER_TRIGGER_TOLE
 # route.ladder_trigger_px: 离梯口多近就"边走边跳抓" (路线 px, 默认 9)
 # 2026-10-27 用户要求连贯: 平台行走时方向键按住, 路过梯口直接跳+抓,
 # 不要停下来左右找位置 (那种对位既呆又经常对不上)
-_LADDER_TRIGGER_PX = 4.0
+_LADDER_TRIGGER_PX = 2.5
                         # 5px 时 x=206 对梯子 x=203 也算"到位", 抓梯抓空)
 _LADDER_REGRAB_MAX = 2      # 爬梯无进展 -> 脱离重抓上限 (麦嘟嘟 DETACH_REGRAB)
 _LADDER_CLIMB_PER_PX_MS = 12.0   # (仅段式回退路径使用; 正常路径见下)
@@ -59,14 +59,14 @@ _CLIMB_TICK_S = 0.2          # 单次 tick 内轮询上限: 到时交回主循�
 _CLIMB_MOUNT_INTERVAL = 0.30  # 抓梯尝试间隔: 一次"对位"或一次"按住↑"算一次
 _CLIMB_MOUNT_MAX = 6          # 抓梯尝试上限 (站定 2 + 跳抓 4, 超过 -> 脱离重抓)
 _CLIMB_STAND_TRIES = 1        # 只站定试 1 次 (正对时), 不行立刻跳抓
-_CLIMB_JUMP_RANGE = 8.0       # 离梯子这么近就直接跳抓 (不需要精确站位; 路线 px)
+_CLIMB_JUMP_RANGE = 3.0       # 离梯子这么近就直接跳抓 (不需要精确站位; 路线 px)
 _CLIMB_JUMP_FORCE = 4         # 走到第几次还没靠近也强跳 (只走不跳 = 死循环)
 _CLIMB_JUMP_HOLD_MS = 300.0   # 跳抓时跳键按住时长 (95ms 短跳只升 1px, 够不到绳梯)
                               # 2026-10-25 按麦嘟嘟反编译重写: `_execute_climb` 全程
                               # 只 key_down(↑/↓)+0.04s 轮询, **没有任何跳抓**; 我们之前
                               # 7 次站定扫描+4 次跳抓会把人越带越偏 (日志 x=119→132)
 _CLIMB_MOUNT_PX = 6          # "挂上了"的位移判据(px): 黄点 y 本身抖 ±2~3px, 4px 会把
-_CLIMB_RISE_PX = 2.0         # 有 2px 向上位移就先按住 ↑ 等确认 (别再跳)
+_CLIMB_RISE_PX = 4.5         # 有 2px 向上位移就先按住 ↑ 等确认 (别再跳)
 _CLIMB_TAKEOFF_OFFSET = 6.0  # 正对梯子时先退到一侧 6px 再朝它跳 (原地跳挂不上)
 _CLIMB_MOUNT_HOLD_S = 0.35   # 挂上判定要"保持"这么久: 跳抓的弧线会让黄点瞬间上移几 px,
                              # 1 帧就认"已挂上" -> 松手/把已挂上的自己踢下来/假到达
@@ -180,12 +180,18 @@ class Navigator:
             self.ladder_trigger_px = _LADDER_TRIGGER_PX
         self._climb_mom = None           # 连贯跳抓: 当前按住的方向 (跳完即清)
         try:
-            # route.ladder_jump_range: 离梯子多近就直接跳抓 (路线 px, 默认 8)
+            # route.ladder_jump_range: 离梯子多近就直接跳抓 (路线 px, 默认 3)
             self.climb_jump_range = float(
                 rt.get("ladder_jump_range", _CLIMB_JUMP_RANGE)
                 or _CLIMB_JUMP_RANGE)
         except (TypeError, ValueError):
             self.climb_jump_range = _CLIMB_JUMP_RANGE
+        try:
+            # route.climb_rise_px: 判定"真的在上升"的最小位移 (默认 4.5)
+            self.climb_rise_px = float(
+                rt.get("climb_rise_px", _CLIMB_RISE_PX) or _CLIMB_RISE_PX)
+        except (TypeError, ValueError):
+            self.climb_rise_px = _CLIMB_RISE_PX
         try:
             self.climb_jump_offset = float(
                 rt.get('ladder_jump_offset', _CLIMB_TAKEOFF_OFFSET)
@@ -752,6 +758,24 @@ class Navigator:
 
 
     # ---- 传送门: 走到 from_x -> 按上键 -> 目标平台确认 ----
+    def _zone_block_up(self, dot) -> bool:
+        """当前是否处在"禁↑避让区"（隐藏传送门）：是则拒绝按 ↑ / 爬梯
+
+        读取 route_map.params["no_up_zones"]（canvas 坐标，来自 NewRoute.no_up_zones）
+        """
+        try:
+            zones = (self.map.params or {}).get("no_up_zones") or []
+            if not zones or dot is None:
+                return False
+            x, y = float(dot[0]), float(dot[1])
+            for z in zones:
+                if (abs(x - float(z.get("x", 0.0))) <= float(z.get("rx", 5.0))
+                        and abs(y - float(z.get("y", 0.0))) <= float(z.get("ry", 4.0))):
+                    return True
+        except Exception:                              # noqa: BLE001
+            return False
+        return False
+
     def _exec_portal(self, now, dot, plat):
         return self._exec_action_edge(now, dot, plat, self.portal_key, "传送门")
 
@@ -760,8 +784,21 @@ class Navigator:
         return self._exec_action_edge(now, dot, plat, self.teleport_key, "瞬移")
 
     def _exec_action_edge(self, now, dot, plat, key, label):
-        """传送门/瞬移通用: TO_X 走到 from_x -> ACT 按键 -> WAIT 目标平台确认"""
+        """传送门/瞬移通用: TO_X 走到 from_x -> ACT 按键 -> WAIT 目标平台确认
+
+        禁↑避让区（隐藏传送门）内：若本次要按的是"上键"，直接拦掉并判该步失败，
+        避免在隐藏门位置误触 ↑ 被传送到别的地图。
+        """
         s = self.steps[self.si]
+        try:
+            if (self.phase == TO_X and str(key).lower() in ("up", "8")
+                    and self._zone_block_up(dot)):
+                self._release_walk()
+                return self._fail_step(now, dot, plat,
+                                       f"{label}在禁↑区，跳过按↑（防误触隐藏门）",
+                                       count=True)
+        except Exception:                              # noqa: BLE001
+            pass
         x = dot[0]
         if self.phase == TO_X:
             # 2026-10-24 审查修 P1-6: 站在错的平台上按传送键就是空放 (还可能误记边失败)

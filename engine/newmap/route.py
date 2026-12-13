@@ -32,6 +32,8 @@ class NewRoute:
         self.patrol_auto: bool = True     # True=点亮平台即入巡逻；False=用户手排过
         self.lit_platforms: list[str] = []   # 点亮的平台（按点击顺序，字符串 ID）
         self.unreachable: list[tuple] = []   # [(a,b)] 自动串联失败的目标对
+        # 禁↑避让区（隐藏传送门等）：[{"x","y","rx","ry"}]，canvas 坐标
+        self.no_up_zones: list[dict] = []
         self._last_auto_added = 0
         self.stations: list[dict] = []       # 手绘站桩点 {"id","platform","x","y"}
         self.profile: str = self.DEFAULT_PROFILE
@@ -115,6 +117,34 @@ class NewRoute:
 
     def lit_toggle(self, gid: int) -> bool:
         return self.lit_remove(gid) if str(gid) in self.lit_platforms else self.lit_add(gid)
+
+    # ---------------- 禁↑区（隐藏传送门避让）----------------
+    def add_no_up_zone(self, x: float, y: float, rx: float = 5.0,
+                       ry: float = 4.0) -> dict:
+        z = {"x": round(float(x), 1), "y": round(float(y), 1),
+             "rx": round(float(rx), 1), "ry": round(float(ry), 1)}
+        self.no_up_zones.append(z)
+        return dict(z)
+
+    def del_no_up_zone(self, idx: int) -> bool:
+        if 0 <= int(idx) < len(self.no_up_zones):
+            self.no_up_zones.pop(int(idx))
+            return True
+        return False
+
+    def clear_no_up_zones(self) -> None:
+        self.no_up_zones = []
+
+    def in_no_up_zone(self, x: float, y: float):
+        """命中返回该区 dict，否则 None"""
+        for z in self.no_up_zones:
+            try:
+                if (abs(float(x) - float(z["x"])) <= float(z.get("rx", 5.0))
+                        and abs(float(y) - float(z["y"])) <= float(z.get("ry", 4.0))):
+                    return z
+            except Exception:                      # noqa: BLE001
+                continue
+        return None
 
     def lit_mode(self) -> str:
         n = len(self.lit_platforms)
@@ -426,7 +456,8 @@ class NewRoute:
                 "ropes": list(self.ropes), "links": list(self.links),
                 "patrol": list(self.patrol), "stations": list(self.stations),
                 "patrol_auto": bool(self.patrol_auto),
-                "lit_platforms": [str(x) for x in self.lit_platforms]}
+                "lit_platforms": [str(x) for x in self.lit_platforms],
+                "no_up_zones": list(self.no_up_zones)}
 
     @classmethod
     def from_dict(cls, topo: Topology, d: dict) -> "NewRoute":
@@ -439,6 +470,7 @@ class NewRoute:
         r.patrol = [int(x) for x in (d.get("patrol") or [])]
         r.stations = [dict(x) for x in (d.get("stations") or [])]
         r.patrol_auto = bool(d.get("patrol_auto", not r.patrol))
+        r.no_up_zones = [dict(z) for z in (d.get("no_up_zones") or [])]
         lit = d.get("lit_platforms")
         if lit is not None:
             r.lit_platforms = [str(x) for x in lit]

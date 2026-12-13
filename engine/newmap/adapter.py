@@ -27,6 +27,9 @@ def to_route_map(route, *, snap: int = 10, walk_tol: int = 14,
                   coord_size=tuple(int(v) for v in route.canvas))
     rm.params["auto_reverse"] = bool(auto_reverse)
     rm.params["walk_link_upgrade"] = False      # 连接只负责走路，别自动升级成跳
+    # 禁↑避让区（隐藏传送门等）：执行层读 map.params["no_up_zones"]
+    rm.params["no_up_zones"] = [dict(z) for z in
+                                (getattr(route, "no_up_zones", []) or [])]
 
     # ---- 需要出现在 RouteMap 里的平台集合 ----
     need = []

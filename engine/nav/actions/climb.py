@@ -255,7 +255,7 @@ def exec_ladder(nav, now, dot, plat):
     # 0.3s 后又跳一次 -> 把刚挂上的自己踹下来, 表现就是"只跳不爬"。
     # 现在: 只要有 2px 的向上位移就先按住 ↑ 等确认 (不再跳), 间隔也拉长到
     # air + 确认时间 + 余量。
-    if _d0 >= _CLIMB_RISE_PX:
+    if _d0 >= float(getattr(nav, 'climb_rise_px', _CLIMB_RISE_PX) or _CLIMB_RISE_PX):
         if not nav._climb_up_t:
             nav._climb_up_t = now
     else:
@@ -265,10 +265,12 @@ def exec_ladder(nav, now, dot, plat):
         nav._climb_mounted = True
         nav._climb_mounts = 0                  # 已挂上: 重置跳抓预算
         if nav._climb_dir != dirn or nav.prim.held_climb != dirn:
+            if dirn == "up" and _blocked_up(nav, x, y):
+                return None                    # 禁↑区：不按 ↑
             nav.prim.climb_start(dirn)         # 挂上后: 按住升降 (门禁松手则重按)
             nav._climb_dir = dirn
         nav._climb_last_y = y
-    elif _d0 >= _CLIMB_RISE_PX:
+    elif _d0 >= float(getattr(nav, 'climb_rise_px', _CLIMB_RISE_PX) or _CLIMB_RISE_PX):
         # 正在上升 (可能已挂上, 还没确认): **继续按住等确认, 绝不跳**
         if nav.prim.held_climb != dirn:
             nav.prim.climb_start(dirn)
@@ -302,6 +304,8 @@ def exec_ladder(nav, now, dot, plat):
                                       hold_ms=nav.climb_jump_hold_ms,
                                       jitter=0)
             except TypeError:      # 兼容老签名 (测试桩)
+                if dirn == "up" and _blocked_up(nav, x, y):
+                    return None
                 try:
                     nav.prim.climb_mount(_jd, nav.air_ms, climb_key=dirn,
                                           hold_ms=nav.climb_jump_hold_ms)
@@ -314,6 +318,8 @@ def exec_ladder(nav, now, dot, plat):
         elif _dz <= 1.0 and nav._climb_mounts <= _CLIMB_STAND_TRIES:
             # ① 正对梯子: 站定按住 ↑ 试一次 (有的梯子直接挂)
             nav._release_walk()
+            if dirn == "up" and _blocked_up(nav, x, y):
+                return None
             nav.prim.climb_start(dirn)
             nav._gap = 0.55
             print(f"[nav] 爬梯站定按{dirn} #{nav._climb_mounts}/"
@@ -432,7 +438,7 @@ def exec_ladder(nav, now, dot, plat):
             # 2026-10-26 "只跳不爬": 判据从 mount_px(4~6px) 降到 2px ——
             # 刚挂上的头 0.3s 只爬 1~2px, 用 6px 判会判不到, 然后在间隔到点时
             # 又跳一次, 把已经挂上的人踹下来。
-            if _delta >= _CLIMB_RISE_PX:
+            if _delta >= float(getattr(nav, 'climb_rise_px', _CLIMB_RISE_PX) or _CLIMB_RISE_PX):
                 if not nav._climb_up_t:
                     nav._climb_up_t = time.monotonic()
                 if time.monotonic() - nav._climb_up_t >= _CLIMB_MOUNT_HOLD_S:
@@ -511,6 +517,22 @@ def exec_ladder(nav, now, dot, plat):
     nav.last_dir = None
     nav._t_next = time.monotonic() + 0.02    # 保持按住/继续跳抓, 下一 tick 继续
     return None
+
+
+def _blocked_up(nav, x, y) -> bool:
+    """当前坐标是否落在"禁↑避让区"（隐藏传送门），是则不允许按 ↑"""
+    try:
+        zones = (getattr(nav, "map", None) and getattr(nav.map, "params", {}) or {}
+                 ).get("no_up_zones") or []
+        if not zones:
+            return False
+        for z in zones:
+            if (abs(float(x) - float(z.get("x", 0.0))) <= float(z.get("rx", 5.0))
+                    and abs(float(y) - float(z.get("y", 0.0))) <= float(z.get("ry", 4.0))):
+                return True
+    except Exception:                                  # noqa: BLE001
+        return False
+    return False
 
 
 def climb_release(nav):
