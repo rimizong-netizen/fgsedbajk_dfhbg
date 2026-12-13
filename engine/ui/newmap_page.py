@@ -141,7 +141,9 @@ class NewMapPageMixin:
         self.lbl_nm_bg_alpha = tk.Label(bar2, text="0.45", width=4, bg=T.BG_APP,
                                         fg="#7fe0a8")
         self.lbl_nm_bg_alpha.pack(side="left")
-        tk.Label(bar2, text="  （滚轮缩放；两次点击画连线）",
+        tk.Button(bar2, text="重置视图", command=self._nm_view_reset,
+                  bg=T.BG_CARD, fg=T.TEXT, relief="flat").pack(side="left", padx=(8, 0))
+        tk.Label(bar2, text="  （滚轮缩放；中键或 Shift+左键拖拽平移）",
                  bg=T.BG_APP, fg=T.TEXT_MUTED).pack(side="left", padx=(6, 0))
 
         # ---------- 主体 ----------
@@ -158,6 +160,13 @@ class NewMapPageMixin:
         self.nm_cv.bind("<Configure>", self._nm_on_configure)
         self.nm_cv.bind("<MouseWheel>", self._nm_wheel)
         self.nm_cv.bind("<Button-3>", self._nm_right_click)
+        # 平移：中键 / Shift+左键（避开左键点击、端点拖拽与右键菜单）
+        self.nm_cv.bind("<Button-2>", self._nm_pan_begin)
+        self.nm_cv.bind("<B2-Motion>", self._nm_pan_motion)
+        self.nm_cv.bind("<ButtonRelease-2>", self._nm_pan_end)
+        self.nm_cv.bind("<Shift-Button-1>", self._nm_pan_begin)
+        self.nm_cv.bind("<Shift-B1-Motion>", self._nm_pan_motion)
+        self.nm_cv.bind("<Shift-ButtonRelease-1>", self._nm_pan_end)
         self.nm_cv.bind("<B1-Motion>", self._nm_drag_motion)
         self.nm_cv.bind("<ButtonRelease-1>", self._nm_drag_end)
         for _k in ("<Delete>", "<BackSpace>"):
@@ -213,7 +222,8 @@ class NewMapPageMixin:
                     "last_visible": False, "saved_snap": None,
                     "drag": None, "menu": None,
                     "bg_key": None, "bg_tk": None,
-                    "plan_segs": [], "broken": [], "plan_ok": False}
+                    "plan_segs": [], "broken": [], "plan_ok": False,
+                    "pan_x": 0.0, "pan_y": 0.0, "pan_drag": None}
         self._nm_log("新页面就绪：先点「载入官方图」，再用工具画路线")
         try:
             self._nm_load_map()
@@ -658,6 +668,8 @@ class NewMapPageMixin:
         w = max(200, self.nm_cv.winfo_width() - 16)
         h = max(160, self.nm_cv.winfo_height() - 16)
         self._nm["scale"] = max(0.5, min(12.0, min(w / md.canvas_w, h / md.canvas_h)))
+        self._nm["pan_x"] = 0.0
+        self._nm["pan_y"] = 0.0
 
     def _nm_on_configure(self, ev=None) -> None:
         """画布尺寸变化 -> 重新按窗口适配缩放并重绘（首次显示也走这里）"""
@@ -674,7 +686,20 @@ class NewMapPageMixin:
         self._nm_draw()
 
     def _nm_wheel(self, ev) -> None:
-        self._nm["scale"] = max(0.5, min(16.0, self._nm["scale"] * (1.1 if ev.delta > 0 else 0.9)))
+        """以鼠标位置为锚点缩放：缩放后让鼠标下的那个点仍停在鼠标下"""
+        md = self._nm.get("md")
+        if md is None:
+            return
+        cx, cy = self._nm_xy(ev)                    # 缩放前鼠标下的 canvas 坐标
+        old = float(self._nm.get("scale") or 2.0)
+        new = max(0.5, min(16.0, old * (1.1 if ev.delta > 0 else 0.9)))
+        if abs(new - old) < 1e-6:
+            return
+        self._nm["scale"] = new
+        W = float(self.nm_cv.winfo_width())
+        H = float(self.nm_cv.winfo_height())
+        self._nm["pan_x"] = float(ev.x) - cx * new - (W - md.canvas_w * new) / 2.0
+        self._nm["pan_y"] = float(ev.y) - cy * new - (H - md.canvas_h * new) / 2.0
         self._nm_draw()
 
     # =============================================================== 交互
@@ -683,15 +708,16 @@ class NewMapPageMixin:
         md = self._nm["md"]
         if md is None:
             return 0.0, 0.0
-        s = self._nm["scale"]
-        w = self.nm_cv.winfo_width()
-        h = self.nm_cv.winfo_height()
-        ox = (w - md.canvas_w * s) / 2
-        oy = (h - md.canvas_h * s) / 2
+        ox, oy, s = self._nm_origin()
         return (ev.x - ox) / s, (ev.y - oy) / s
 
     def _nm_press(self, ev) -> None:
-        """选择模式下先试端点拖拽（不移动画布其余行为）"""
+        """选择模式下先试端点拖拽；Shift+左键交给平移，不做点击"""
+        try:
+            if int(getattr(ev, "state", 0)) & 0x0001:      # Shift
+                return
+        except Exception:                              # noqa: BLE001
+            pass
         try:
             if self.v_nm_tool.get() == "选择":
                 cx, cy = self._nm_xy(ev)
@@ -1098,6 +1124,51 @@ class NewMapPageMixin:
         lk = next((x for x in self._nm["route"].links if int(x["id"]) == int(lid)), None)
         self._nm_after_edit(f"连接 #{lid} {which} 拖拽到 {lk[which] if lk else '?'}")
 
+    # =============================================================== 视图（P2-8）
+    def _nm_origin(self, w: int | None = None, h: int | None = None):
+        """统一的视图原点：返回 (ox, oy, scale)；画布/拾取/底图全部共用"""
+        md = self._nm.get("md")
+        s = float(self._nm.get("scale") or 2.0)
+        W = float(w if w is not None else self.nm_cv.winfo_width())
+        H = float(h if h is not None else self.nm_cv.winfo_height())
+        cw = float(getattr(md, "canvas_w", 0) or 0)
+        ch = float(getattr(md, "canvas_h", 0) or 0)
+        ox = (W - cw * s) / 2.0 + float(self._nm.get("pan_x", 0.0) or 0.0)
+        oy = (H - ch * s) / 2.0 + float(self._nm.get("pan_y", 0.0) or 0.0)
+        return ox, oy, s
+
+    def _nm_view_reset(self) -> None:
+        self._nm["pan_x"] = 0.0
+        self._nm["pan_y"] = 0.0
+        self._nm_fit()
+        self._nm_draw()
+        self._nm_log("视图已重置（居中适配全图）")
+
+    def _nm_pan_begin(self, ev) -> None:
+        try:
+            self._nm["pan_drag"] = (ev.x, ev.y,
+                                    float(self._nm.get("pan_x", 0.0) or 0.0),
+                                    float(self._nm.get("pan_y", 0.0) or 0.0))
+            self.nm_cv.configure(cursor="fleur")
+        except Exception:                              # noqa: BLE001
+            self._nm["pan_drag"] = None
+
+    def _nm_pan_motion(self, ev) -> None:
+        d = self._nm.get("pan_drag")
+        if not d:
+            return
+        x0, y0, px0, py0 = d
+        self._nm["pan_x"] = px0 + (ev.x - x0)
+        self._nm["pan_y"] = py0 + (ev.y - y0)
+        self._nm_draw()
+
+    def _nm_pan_end(self, _ev=None) -> None:
+        self._nm["pan_drag"] = None
+        try:
+            self.nm_cv.configure(cursor="")
+        except Exception:                              # noqa: BLE001
+            pass
+
     # =============================================================== 整圈规划（P1-7）
     def _nm_recompute_plan(self) -> dict:
         """重算整圈闭环规划（含末点回首点），结果缓存到 _nm 里"""
@@ -1185,10 +1256,8 @@ class NewMapPageMixin:
         if md is None or topo is None:
             cv.create_text(200, 80, fill="#888", text="未载入官方图")
             return
-        s = self._nm["scale"]
+        ox, oy, s = self._nm_origin()
         W, H = cv.winfo_width(), cv.winfo_height()
-        ox = (W - md.canvas_w * s) / 2
-        oy = (H - md.canvas_h * s) / 2
 
         def P(x, y):
             return (ox + x * s, oy + y * s)
