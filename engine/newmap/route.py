@@ -29,6 +29,7 @@ class NewRoute:
         self.ropes: list[dict] = []                    # {"rid","up","down"}
         self.links: list[dict] = []                    # {"id","kind","a","ax","b","bx"}
         self.patrol: list[int] = []
+        self.profile: str = self.DEFAULT_PROFILE
         self._next = 0
 
     # ---------------- 元素 ----------------
@@ -94,7 +95,8 @@ class NewRoute:
 
     # ---------------- 序列化 ----------------
     def to_dict(self) -> dict:
-        return {"map_id": self.map_id, "canvas": self.canvas,
+        return {"map_id": self.map_id, "profile": self.profile,
+                "canvas": self.canvas,
                 "platforms": [{"id": p} for p in self.platforms],
                 "ropes": list(self.ropes), "links": list(self.links),
                 "patrol": list(self.patrol)}
@@ -102,6 +104,7 @@ class NewRoute:
     @classmethod
     def from_dict(cls, topo: Topology, d: dict) -> "NewRoute":
         r = cls(topo, d.get("map_id"))
+        r.profile = str(d.get("profile") or cls.DEFAULT_PROFILE)
         r.canvas = d.get("canvas") or r.canvas
         r.platforms = [int(x["id"]) for x in (d.get("platforms") or [])]
         r.ropes = [dict(x) for x in (d.get("ropes") or [])]
@@ -109,6 +112,88 @@ class NewRoute:
         r.patrol = [int(x) for x in (d.get("patrol") or [])]
         r._next = max([int(x.get("id", 0)) for x in r.links] + [-1]) + 1
         return r
+
+    # ---------------- 多方案（P0-3）----------------
+    PROFILE_SEP = "__"
+    DEFAULT_PROFILE = "default"
+    _BAD_CHARS = set('/\\:*?"<>|' + chr(9) + chr(13) + chr(10))
+
+    @staticmethod
+    def _safe_profile(profile: str) -> str:
+        """过滤文件名非法字符，空白/非法 -> default"""
+        t = "".join(("_" if ch in NewRoute._BAD_CHARS else ch)
+                    for ch in str(profile or "")).strip()
+        t = t.replace("..", "_").strip(" .")
+        return t or NewRoute.DEFAULT_PROFILE
+
+    @classmethod
+    def profile_filename(cls, map_id: str, profile: str | None = None) -> str:
+        """(map_id, profile) -> 保存/读取用的 name（不含 .json）
+
+        profile 为空 / default / 默认  ->  <map_id>        （兼容旧单文件）
+        其它                          ->  <map_id>__<profile>
+        """
+        mid = str(map_id or "").strip()
+        pf = str(profile or "").strip()
+        if pf in ("", cls.DEFAULT_PROFILE, "默认", "默认方案"):
+            return mid
+        return f"{mid}{cls.PROFILE_SEP}{cls._safe_profile(pf)}"
+
+    @classmethod
+    def split_name(cls, name: str) -> tuple[str, str]:
+        """name -> (map_id, profile)，用于 UI 回显"""
+        n = str(name or "").strip()
+        if cls.PROFILE_SEP in n:
+            a, b = n.split(cls.PROFILE_SEP, 1)
+            return a, (b or cls.DEFAULT_PROFILE)
+        return n, cls.DEFAULT_PROFILE
+
+    @classmethod
+    def list_profiles(cls, map_id: str) -> list[str]:
+        """列出该 map 下所有方案（含兼容的 <map_id>.json，显示为 default）"""
+        mid = str(map_id or "").strip()
+        out = []
+        try:
+            d = cls.dir_path()
+            for fn in os.listdir(d):
+                if not fn.endswith(".json"):
+                    continue
+                base = fn[:-5]
+                if base == mid:
+                    out.append(cls.DEFAULT_PROFILE)
+                elif base.startswith(f"{mid}{cls.PROFILE_SEP}"):
+                    out.append(base[len(mid) + len(cls.PROFILE_SEP):])
+        except OSError:
+            return []
+        uniq = []
+        for x in out:
+            if x and x not in uniq:
+                uniq.append(x)
+        uniq.sort(key=lambda x: (x != cls.DEFAULT_PROFILE, x))
+        return uniq
+
+    def save_profile(self, profile: str | None = None) -> str:
+        """按方案名保存（返回绝对路径）"""
+        pf = str(profile or self.profile or self.DEFAULT_PROFILE).strip()
+        self.profile = pf
+        return self.save(self.profile_filename(self.map_id, pf))
+
+    @classmethod
+    def load_profile(cls, topo, map_id: str, profile: str | None = None):
+        """按方案名加载；不存在抛 FileNotFoundError（调用方负责回退）"""
+        return cls.load(topo, cls.profile_filename(map_id, profile))
+
+    @classmethod
+    def delete_profile(cls, map_id: str, profile: str | None = None) -> bool:
+        """删除某方案文件（防路径穿越；只允许删除 dir_path 下的 .json）"""
+        root = os.path.realpath(cls.dir_path())
+        p = os.path.realpath(os.path.join(root, f"{cls.profile_filename(map_id, profile)}.json"))
+        if os.path.dirname(p) != root:
+            raise ValueError(f"拒绝删除不在路线目录内的文件: {p}")
+        if not os.path.exists(p):
+            return False
+        os.remove(p)
+        return True
 
     # ---------------- 文件 ----------------
     @staticmethod

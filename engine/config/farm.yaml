@@ -313,7 +313,8 @@ route_point:
 route:
   enabled: true
   source: auto          # auto|newmap|legacy：auto=有 config/routes_new/<map_id>.json 就用新路线
-  newmap_file: ""      # 可选：routes_new 下的方案名(不含 .json)，空则用 world.map_id
+  newmap_file: ""      # 可选：routes_new 下的文件名(不含 .json)，空则用 world.map_id
+  newmap_profile: ""   # 可选：方案名（default=默认方案 <map_id>.json；其它=<map_id>__<方案>.json）
   file: 勇士部落东部入口
   snap_dist: 10
   portal_key: up

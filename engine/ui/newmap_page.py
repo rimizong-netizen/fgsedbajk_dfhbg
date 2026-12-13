@@ -16,6 +16,7 @@ from __future__ import annotations
 import os
 import time
 import tkinter as tk
+from tkinter import ttk
 
 from ui import theme as T
 from newmap.mapdata import MapData
@@ -36,35 +37,54 @@ class NewMapPageMixin:
         # ---------- 工具条 ----------
         bar = tk.Frame(fr, bg=T.BG_APP)
         bar.grid(row=0, column=0, sticky="ew", padx=10, pady=(8, 4))
-        self.v_nm_map = tk.StringVar(value=self._nm_default_map())
-        tk.Label(bar, text="地图", bg=T.BG_APP, fg=T.TEXT_MUTED).pack(side="left")
-        tk.Entry(bar, textvariable=self.v_nm_map, width=12).pack(side="left", padx=(2, 8))
-        tk.Button(bar, text="载入官方图", command=self._nm_load_map,
-                  bg=T.BG_CARD, fg=T.TEXT, relief="flat").pack(side="left")
-        tk.Button(bar, text="导入全部平台/绳索", command=self._nm_import_all,
-                  bg=T.BG_CARD, fg=T.TEXT, relief="flat").pack(side="left", padx=(6, 0))
+        bar1 = tk.Frame(bar, bg=T.BG_APP)
+        bar1.pack(fill="x")
+        bar2 = tk.Frame(bar, bg=T.BG_APP)
+        bar2.pack(fill="x", pady=(4, 0))
 
-        tk.Label(bar, text="  工具", bg=T.BG_APP, fg=T.TEXT_MUTED).pack(side="left")
+        # ── 第 1 行：地图 / 方案 / 文件操作 ──
+        self.v_nm_map = tk.StringVar(value=self._nm_default_map())
+        tk.Label(bar1, text="地图", bg=T.BG_APP, fg=T.TEXT_MUTED).pack(side="left")
+        tk.Entry(bar1, textvariable=self.v_nm_map, width=12).pack(side="left", padx=(2, 4))
+        tk.Label(bar1, text="方案", bg=T.BG_APP, fg=T.TEXT_MUTED).pack(side="left")
+        self.v_nm_profile = tk.StringVar(value="default")
+        self.cb_nm_profile = ttk.Combobox(bar1, textvariable=self.v_nm_profile,
+                                          values=["default"], width=12, state="readonly")
+        self.cb_nm_profile.pack(side="left", padx=(2, 4))
+        self.cb_nm_profile.bind("<<ComboboxSelected>>", self._nm_profile_switch)
+        tk.Button(bar1, text="另存为…", command=self._nm_profile_saveas,
+                  bg=T.BG_CARD, fg=T.TEXT, relief="flat").pack(side="left", padx=(0, 2))
+        tk.Button(bar1, text="删除方案", command=self._nm_profile_delete,
+                  bg=T.BG_CARD, fg=T.TEXT, relief="flat").pack(side="left", padx=(0, 8))
+        tk.Button(bar1, text="载入官方图", command=self._nm_load_map,
+                  bg=T.BG_CARD, fg=T.TEXT, relief="flat").pack(side="left")
+        tk.Button(bar1, text="导入全部平台/绳索", command=self._nm_import_all,
+                  bg=T.BG_CARD, fg=T.TEXT, relief="flat").pack(side="left", padx=(6, 0))
+        tk.Button(bar1, text="保存路线", command=self._nm_save,
+                  bg=T.BG_CARD, fg=T.TEXT, relief="flat").pack(side="left", padx=(8, 0))
+        tk.Button(bar1, text="载入路线", command=self._nm_load_route,
+                  bg=T.BG_CARD, fg=T.TEXT, relief="flat").pack(side="left", padx=(4, 0))
+        tk.Button(bar1, text="应用为当前挂机路线", command=self._nm_apply_active,
+                  bg=T.BG_CARD, fg="#7fe0a8", relief="flat").pack(side="left", padx=(8, 0))
+        self.lbl_nm_loop = tk.Label(bar1, text="闭环: 未检测", bg=T.BG_APP, fg=T.TEXT_MUTED)
+        self.lbl_nm_loop.pack(side="left", padx=10)
+
+        # ── 第 2 行：绘制工具 / 撤销清空 ──
+        tk.Label(bar2, text="工具", bg=T.BG_APP, fg=T.TEXT_MUTED).pack(side="left")
         self.v_nm_tool = tk.StringVar(value="选择")
         for t in TOOLS:
-            tk.Radiobutton(bar, text=t, value=t, variable=self.v_nm_tool,
+            tk.Radiobutton(bar2, text=t, value=t, variable=self.v_nm_tool,
                            bg=T.BG_APP, fg=T.TEXT, selectcolor=T.BG_CARD,
                            activebackground=T.BG_APP, activeforeground=T.TEXT,
                            highlightthickness=0,
                            command=self._nm_tool_changed).pack(side="left")
-
-        tk.Button(bar, text="撤销", command=self._nm_undo,
-                  bg=T.BG_CARD, fg=T.TEXT, relief="flat").pack(side="left", padx=(8, 0))
-        tk.Button(bar, text="清空", command=self._nm_clear,
+        tk.Button(bar2, text="撤销", command=self._nm_undo,
+                  bg=T.BG_CARD, fg=T.TEXT, relief="flat").pack(side="left", padx=(10, 0))
+        tk.Button(bar2, text="清空", command=self._nm_clear,
                   bg=T.BG_CARD, fg=T.TEXT, relief="flat").pack(side="left", padx=(4, 0))
-        tk.Button(bar, text="保存路线", command=self._nm_save,
-                  bg=T.BG_CARD, fg=T.TEXT, relief="flat").pack(side="left", padx=(8, 0))
-        tk.Button(bar, text="载入路线", command=self._nm_load_route,
-                  bg=T.BG_CARD, fg=T.TEXT, relief="flat").pack(side="left", padx=(4, 0))
-        tk.Button(bar, text="应用为当前挂机路线", command=self._nm_apply_active,
-                  bg=T.BG_CARD, fg="#7fe0a8", relief="flat").pack(side="left", padx=(8, 0))
-        self.lbl_nm_loop = tk.Label(bar, text="闭环: 未检测", bg=T.BG_APP, fg=T.TEXT_MUTED)
-        self.lbl_nm_loop.pack(side="left", padx=10)
+        tk.Label(bar2, text="（滚轮=缩放；先「走/跳/下跳」点两次平台画连接；"
+                            "「绳索」点青线；「巡逻」依次点平台）",
+                 bg=T.BG_APP, fg=T.TEXT_MUTED).pack(side="left", padx=10)
 
         # ---------- 主体 ----------
         body = tk.Frame(fr, bg=T.BG_APP)
@@ -124,7 +144,7 @@ class NewMapPageMixin:
         self._nm = {"md": None, "topo": None, "route": None, "planner": None,
                     "kf": Kalman1D(), "sel": None, "pend": None, "undo": [],
                     "path": None, "scale": 2.0, "after": None, "log": [],
-                    "last_visible": False}
+                    "last_visible": False, "saved_snap": None}
         self._nm_log("新页面就绪：先点「载入官方图」，再用工具画路线")
         try:
             self._nm_load_map()
@@ -181,7 +201,7 @@ class NewMapPageMixin:
         return os.path.join(root, "config", "routes_new")
 
     def _nm_write_cfg(self, map_id: str, route_name: str, source: str = "newmap",
-                      path: str | None = None) -> str:
+                      path: str | None = None, profile: str | None = None) -> str:
         """原子回写 farm.yaml 的 world.map_id / route.newmap_file / route.source（保留注释）"""
         from ruamel.yaml import YAML
         from core.configio import dump_yaml_atomic
@@ -197,6 +217,8 @@ class NewMapPageMixin:
         w["map_id"] = str(map_id)
         r = data.setdefault("route", {})
         r["newmap_file"] = str(route_name)
+        if profile is not None:
+            r["newmap_profile"] = str(profile)
         r["source"] = str(source)
         r["enabled"] = True
         dump_yaml_atomic(p, data, y)
@@ -205,11 +227,14 @@ class NewMapPageMixin:
     def _nm_apply_active(self) -> None:
         """点按钮：把当前页的地图/方案设为挂机生效目标（写盘）"""
         route = self._nm.get("route")
-        name = str(getattr(route, "map_id", "") or self.v_nm_map.get()).strip()
-        self._nm_sync_active(map_id=name, name=name, persist=True, announce=True)
+        mid = str(getattr(route, "map_id", "") or self.v_nm_map.get()).strip()
+        prof = self.v_nm_profile.get() or "default"
+        self._nm_sync_active(map_id=mid, name=self._nm_filename_of(prof),
+                             persist=True, announce=True, profile=prof)
 
     def _nm_sync_active(self, map_id: str | None = None, name: str | None = None,
-                        persist: bool = True, announce: bool = True) -> bool:
+                        persist: bool = True, announce: bool = True,
+                        profile: str | None = None) -> bool:
         """统一同步：内存 cfg / 输入框 / 顶部 chip / 控制中心徽标 /（可选）写盘"""
         mid = str(map_id or self.v_nm_map.get() or "").strip()
         nm = str(name or mid).strip()
@@ -229,6 +254,7 @@ class NewMapPageMixin:
                 cfg.setdefault("world", {})["map_id"] = mid
                 rt = cfg.setdefault("route", {})
                 rt["newmap_file"] = nm
+                rt["newmap_profile"] = str(profile or "default")
                 rt["source"] = "newmap"
                 rt["enabled"] = True
         except Exception:                              # noqa: BLE001
@@ -242,7 +268,7 @@ class NewMapPageMixin:
         saved_path = ""
         if persist:
             try:
-                saved_path = self._nm_write_cfg(mid, nm, "newmap")
+                saved_path = self._nm_write_cfg(mid, nm, "newmap", profile=profile)
             except Exception as e:                     # noqa: BLE001
                 self._nm_log(f"写 farm.yaml 失败: {e!r}")
         # 顶部 chip + 控制中心徽标
@@ -329,6 +355,130 @@ class NewMapPageMixin:
             self._nm_log(f"保存日志失败: {e!r}")
 
     # =============================================================== 地图/路线
+    # =============================================================== 方案（P0-3）
+    def _nm_refresh_profiles(self, keep: str | None = None) -> None:
+        """刷新当前 map_id 的方案下拉"""
+        mid = self.v_nm_map.get().strip() or "101040000"
+        try:
+            from newmap.route import NewRoute as _NR
+            profs = _NR.list_profiles(mid)
+        except Exception as e:                          # noqa: BLE001
+            self._nm_log(f"列方案失败: {e!r}")
+            profs = []
+        if not profs:
+            profs = ["default"]
+        try:
+            self.cb_nm_profile.configure(values=profs)
+        except Exception:                              # noqa: BLE001
+            pass
+        cur = keep if keep in profs else (self.v_nm_profile.get() or "default")
+        if cur not in profs:
+            cur = "default"
+        self.v_nm_profile.set(cur)
+        self._nm_log(f"方案列表({mid}): {profs}  当前={cur}")
+
+    def _nm_dirty(self) -> bool:
+        route = self._nm.get("route")
+        snap = self._nm.get("saved_snap")
+        if route is None:
+            return False
+        cur = route.to_dict()
+        if snap is None:
+            return bool(cur.get("links") or cur.get("patrol") or cur.get("ropes")
+                        or len(cur.get("platforms") or []) > 1)
+        return cur != snap
+
+    def _nm_profile_path(self, map_id: str, profile: str) -> str:
+        from newmap.route import NewRoute as _NR
+        d = _NR.dir_path()
+        return os.path.join(d, f"{_NR.profile_filename(map_id, profile)}.json")
+
+    def _nm_profile_pick(self, title: str, initial: str = "") -> str | None:
+        from tkinter import simpledialog
+        name = simpledialog.askstring(title, "方案名（中文/字母/数字/下划线）：",
+                                      initialvalue=initial, parent=self.root)
+        if name is None:
+            return None
+        name = str(name).strip()
+        return name or None
+
+    def _nm_profile_saveas(self) -> None:
+        route = self._nm.get("route")
+        if route is None:
+            return
+        name = self._nm_profile_pick("另存为方案", f"{self.v_nm_profile.get()}-副本"
+                                     if self.v_nm_profile.get() != "default" else "新方案")
+        if not name:
+            return
+        from newmap.route import NewRoute as _NR
+        path = self._nm_profile_path(route.map_id, name)
+        if os.path.exists(path):
+            from tkinter import messagebox
+            if not messagebox.askyesno("方案已存在", f"{os.path.basename(path)} 已存在，覆盖？",
+                                       parent=self.root):
+                return
+        self._nm["route"].profile = name
+        saved = self._nm["route"].save_profile(name)
+        self._nm["saved_snap"] = self._nm["route"].to_dict()
+        self._nm_log(f"另存为方案 {name}: {saved}")
+        self._nm_refresh_profiles(keep=name)
+        self._nm_sync_active(map_id=route.map_id, name=self._nm_filename_of(name),
+                             persist=True, announce=True)
+
+    def _nm_filename_of(self, profile: str) -> str:
+        from newmap.route import NewRoute as _NR
+        return _NR.profile_filename(self.v_nm_map.get().strip(), profile)
+
+    def _nm_profile_delete(self) -> None:
+        from tkinter import messagebox
+        mid = self.v_nm_map.get().strip()
+        prof = self.v_nm_profile.get() or "default"
+        path = self._nm_profile_path(mid, prof)
+        if not os.path.exists(path):
+            self._nm_log(f"方案不存在: {os.path.basename(path)}")
+            return
+        if not messagebox.askyesno("删除方案",
+                                   f"确定删除方案「{prof}」？\n{os.path.basename(path)}",
+                                   parent=self.root):
+            return
+        try:
+            from newmap.route import NewRoute as _NR
+            ok = _NR.delete_profile(mid, prof)
+            self._nm_log(f"删除方案 {prof}: {'成功' if ok else '文件不存在'}")
+        except Exception as e:                          # noqa: BLE001
+            self._nm_log(f"删除失败: {e!r}")
+            return
+        self._nm_refresh_profiles(keep="default")
+
+    def _nm_profile_switch(self, _ev=None) -> None:
+        """下拉切换：有未保存改动先确认，再载入该方案"""
+        from tkinter import messagebox
+        route = self._nm["route"]
+        if route is None:
+            return
+        prof = self.v_nm_profile.get() or "default"
+        if self._nm_dirty() and not messagebox.askyesno(
+                "未保存的改动", "当前方案有未保存的改动，切换会丢弃，继续？", parent=self.root):
+            try:
+                self.cb_nm_profile.set(getattr(route, "profile", "default"))
+            except Exception:                          # noqa: BLE001
+                pass
+            return
+        mid = self.v_nm_map.get().strip()
+        try:
+            from newmap.route import NewRoute as _NR
+            r = _NR.load_profile(self._nm["topo"], mid, prof)
+            self._nm["route"] = r
+            self._nm["planner"] = None
+            self._nm["saved_snap"] = r.to_dict()
+            self._nm_log(f"切换方案 → {prof}: 平台 {len(r.platforms)} 连接 {len(r.links)} "
+                         f"绳索 {len(r.ropes)} 巡逻 {len(r.patrol)}")
+            self._nm_draw()
+        except FileNotFoundError:
+            self._nm_log(f"方案 {prof} 文件不存在（可先保存）")
+        except Exception as e:                          # noqa: BLE001
+            self._nm_log(f"切换方案失败: {e!r}")
+
     def _nm_load_map(self) -> None:
         mid = self.v_nm_map.get().strip() or "101040000"
         try:
@@ -343,6 +493,17 @@ class NewMapPageMixin:
         self._nm_log(f"官方图 {mid}: 平台 {len(topo.platforms)} / 绳索 {len(topo.ropes)} "
                      f"/ 传送门 {len(topo.portals)} canvas {md.canvas_w}x{md.canvas_h}")
         self._nm_fit()
+        self._nm_refresh_profiles()
+        # 有默认方案就自动载入（省得用户每次点）
+        try:
+            from newmap.route import NewRoute as _NR
+            cur = self.v_nm_profile.get() or "default"
+            if os.path.exists(self._nm_profile_path(mid, cur)):
+                self._nm_profile_switch()
+            else:
+                self._nm["saved_snap"] = self._nm["route"].to_dict()
+        except Exception as e:                          # noqa: BLE001
+            self._nm_log(f"自动载入方案失败(忽略): {e!r}")
         self._nm_draw()
 
     def _nm_import_all(self) -> None:
@@ -364,13 +525,16 @@ class NewMapPageMixin:
         if route is None:
             return
         try:
-            p = route.save()
-            self._nm_log(f"路线已保存: {p}")
+            prof = self.v_nm_profile.get() or "default"
+            route.profile = prof
+            p = route.save_profile(prof)
+            self._nm["saved_snap"] = route.to_dict()
+            self._nm_log(f"路线已保存(方案 {prof}): {p}")
             self.lbl_nm_loop.config(text=f"已保存 {os.path.basename(p)}")
+            self._nm_refresh_profiles(keep=prof)
             # ★ P0-2: 保存即生效（写 farm.yaml + 顶部 chip + 控制中心），运行中给重启提示
-            _nm_name = os.path.splitext(os.path.basename(p))[0]
-            self._nm_sync_active(map_id=route.map_id, name=_nm_name,
-                                 persist=True, announce=True)
+            self._nm_sync_active(map_id=route.map_id, name=self._nm_filename_of(prof),
+                                 persist=True, announce=True, profile=prof)
         except Exception as e:                          # noqa: BLE001
             self._nm_log(f"保存失败: {e!r}")
 
@@ -379,11 +543,14 @@ class NewMapPageMixin:
         if topo is None:
             return
         try:
-            name = self.v_nm_map.get().strip()
+            prof = self.v_nm_profile.get() or "default"
+            name = self._nm_filename_of(prof)
             r = NewRoute.load(topo, name)
+            r.profile = prof
             self._nm["route"] = r
             self._nm["planner"] = None
-            self._nm_preview_only(f"载入路线 {name}")
+            self._nm["saved_snap"] = r.to_dict()
+            self._nm_preview_only(f"载入路线 {name}（方案 {prof}）")
             self._nm_log(f"路线已载入: 平台 {len(r.platforms)} 连接 {len(r.links)} "
                          f"绳索 {len(r.ropes)} 巡逻 {len(r.patrol)}")
             self._nm_draw()

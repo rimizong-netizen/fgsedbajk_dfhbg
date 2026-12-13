@@ -1048,15 +1048,30 @@ class FarmLoop:
             if src == "newmap":
                 print("[route] 已指定 source=newmap 但 world.map_id 为空 —— 未装配导航")
             return False
-        name = str(rt.get("newmap_file", "") or mid).strip()
         from newmap.route import NewRoute
         base = NewRoute.dir_path()
+        prof = str(rt.get("newmap_profile", "") or "").strip()
+        name = str(rt.get("newmap_file", "") or "").strip()
+        # 方案优先级：newmap_profile -> newmap_file(可能是方案文件名) -> 默认方案 <map_id>
+        if prof:
+            name = NewRoute.profile_filename(mid, prof)
+        elif not name:
+            name = NewRoute.profile_filename(mid, NewRoute.DEFAULT_PROFILE)
         path = os.path.join(base, f"{name}.json")
         if not os.path.exists(path):
-            if src == "newmap":
-                print(f"[route] 未找到新路线文件：{path} —— 未装配导航"
-                      f"（可在地图与路线页保存后再启动；或把 route.source 改为 auto/legacy）")
-            return False
+            # 回退：默认方案 <map_id>.json（若存在）
+            fb = NewRoute.profile_filename(mid, NewRoute.DEFAULT_PROFILE)
+            fb_path = os.path.join(base, f"{fb}.json")
+            if name != fb and os.path.exists(fb_path):
+                print(f"[route] 方案 {name}.json 不存在 —— 回退到默认方案 {fb}.json")
+                name, path = fb, fb_path
+            else:
+                if src == "newmap":
+                    print(f"[route] 未找到新路线文件：{path} —— 未装配导航"
+                          f"（可在地图与路线页保存后再启动；或把 route.source 改为 auto/legacy）")
+                return False
+        print(f"[route] 新路线方案: map={mid} profile={prof or NewRoute.DEFAULT_PROFILE} "
+              f"file={name}.json")
 
         from newmap.mapdata import MapData
         from newmap.topology import Topology
@@ -1065,6 +1080,7 @@ class FarmLoop:
         md = MapData(mid, getattr(self, "_world_dir", None) or "data/world")
         topo = Topology(md)
         nr = NewRoute.load(topo, name)
+        nr.profile = prof or NewRoute.DEFAULT_PROFILE
         rm = to_route_map(nr,
                           snap=int(rt.get("snap_dist", 10) or 10),
                           walk_tol=int(rt.get("walk_tol", 14) or 14),
