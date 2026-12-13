@@ -149,12 +149,16 @@ class NewRoute:
                     adj[a].append((b, "walk", c, None))
                     adj[b].append((a, "walk", c, None))
                 elif gap <= 4.0 and abs(dy) > 2.0:
+                    # 上跳能力：实测最高 ~7 canvas px（再高只能靠绳索）
+                    up_ok = abs(dy) <= 7.0
                     c = 0.7 + abs(dy) * 0.01
-                    if dy > 0:            # b 更低
+                    if dy > 0:            # b 更低：跳下去（不限落差）
                         adj[a].append((b, "drop", c, None))
-                        adj[b].append((a, "jump", c, None))
-                    else:                 # b 更高
-                        adj[a].append((b, "jump", c, None))
+                        if up_ok:
+                            adj[b].append((a, "jump", c, None))
+                    else:                 # b 更高：只有够得着才连
+                        if up_ok:
+                            adj[a].append((b, "jump", c, None))
                         adj[b].append((a, "drop", c, None))
         for r in self.topo.ropes:
             if r.up is None or r.down is None:
@@ -212,6 +216,12 @@ class NewRoute:
             self._ensure_lit(dst)
             ps, pd = self.topo.plat(src), self.topo.plat(dst)
             if kind == "ladder" and rope_id is not None:
+                # 运行期爬梯只上不下：向上 -> 记绳索；向下 -> 记一条下跳
+                if float(pd.cy) > float(ps.cy):        # 目标更低 = 下行
+                    if not self._has_edge(src, dst):
+                        self.add_link("drop", src, (ps.cx0 + ps.cx1) / 2,
+                                      dst, (pd.cx0 + pd.cx1) / 2)
+                    continue
                 if not any(int(r["rid"]) == int(rope_id) for r in self.ropes):
                     r = next((x for x in self.topo.ropes if x.id == int(rope_id)), None)
                     if r is not None:

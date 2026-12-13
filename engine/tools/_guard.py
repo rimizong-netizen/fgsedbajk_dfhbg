@@ -101,6 +101,22 @@ def restore() -> None:
     global _snap
     if _snap is None:
         return
+    # ★ 用户新保存的路线绝不覆盖（config/routes_new 现场版优先）
+    _live_keep = None
+    try:
+        _rn = os.path.join(_root, "config", "routes_new")
+        if os.path.isdir(_rn):
+            _live_keep = tempfile.mkdtemp(prefix="guard_routes_new_")
+            for fn in os.listdir(_rn):
+                p = os.path.join(_rn, fn)
+                if os.path.isfile(p):
+                    shutil.copy2(p, os.path.join(_live_keep, fn))
+            print(f"[guard] 保留现场 routes_new: {len(os.listdir(_live_keep))} 个文件"
+                  f"（不会被还原覆盖）")
+    except Exception as e:                          # noqa: BLE001
+        _live_keep = None
+        print(f"[guard] routes_new 保护失败（将按快照还原）: {type(e).__name__}: {e}")
+
     for rel in _ITEMS:
         src = os.path.join(_snap, rel)
         dst = os.path.join(_root, rel)
@@ -129,6 +145,24 @@ def restore() -> None:
                 except Exception:  # noqa: BLE001
                     pass
             _rm(tmp)
+    # ★ 把现场 routes_new 合并回去（快照里有、现场没有的也补上；现场版优先）
+    if _live_keep:
+        try:
+            _rn = os.path.join(_root, "config", "routes_new")
+            os.makedirs(_rn, exist_ok=True)
+            _snap_rn = os.path.join(_snap, "config", "routes_new") if _snap else ""
+            if _snap_rn and os.path.isdir(_snap_rn):
+                for fn in os.listdir(_snap_rn):
+                    t = os.path.join(_rn, fn)
+                    if not os.path.exists(t):
+                        shutil.copy2(os.path.join(_snap_rn, fn), t)
+            for fn in os.listdir(_live_keep):
+                shutil.copy2(os.path.join(_live_keep, fn), os.path.join(_rn, fn))
+            shutil.rmtree(_live_keep, ignore_errors=True)
+            print(f"[guard] routes_new 已保留/合并: {len(os.listdir(_rn))} 个文件")
+        except Exception as e:                      # noqa: BLE001
+            print(f"[guard] routes_new 合并失败: {type(e).__name__}: {e}")
+
     shutil.rmtree(_snap, ignore_errors=True)
     _snap = None
     print("[guard] 用户数据已还原")
