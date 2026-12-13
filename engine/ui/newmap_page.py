@@ -69,6 +69,46 @@ class NewMapPageMixin:
         self.lbl_nm_loop = tk.Label(bar1, text="闭环: 未检测", bg=T.BG_APP, fg=T.TEXT_MUTED)
         self.lbl_nm_loop.pack(side="left", padx=10)
 
+        # ── 第 3 行：选中连接微调（只在选中 link 时可用）──
+        bar3 = tk.Frame(bar, bg=T.BG_APP)
+        bar3.pack(fill="x", pady=(4, 0))
+        self.lbl_nm_fix = tk.Label(bar3, text="选中连接: —", bg=T.BG_APP, fg=T.TEXT_MUTED)
+        self.lbl_nm_fix.pack(side="left")
+        tk.Label(bar3, text="  类型", bg=T.BG_APP, fg=T.TEXT_MUTED).pack(side="left")
+        self.v_nm_lk_kind = tk.StringVar(value="walk")
+        self.cb_nm_lk_kind = ttk.Combobox(bar3, textvariable=self.v_nm_lk_kind,
+                                          values=["walk", "jump", "drop"], width=6,
+                                          state="readonly")
+        self.cb_nm_lk_kind.pack(side="left", padx=(2, 6))
+        tk.Label(bar3, text="ax", bg=T.BG_APP, fg=T.TEXT_MUTED).pack(side="left")
+        self.v_nm_ax = tk.StringVar(value="")
+        self.e_nm_ax = tk.Entry(bar3, textvariable=self.v_nm_ax, width=7)
+        self.e_nm_ax.pack(side="left", padx=(2, 2))
+        self.btn_nm_ax_m = tk.Button(bar3, text="−", width=2,
+                                     command=lambda: self._nm_nudge_link("ax", -1),
+                                     bg=T.BG_CARD, fg=T.TEXT, relief="flat")
+        self.btn_nm_ax_m.pack(side="left")
+        self.btn_nm_ax_p = tk.Button(bar3, text="+", width=2,
+                                     command=lambda: self._nm_nudge_link("ax", +1),
+                                     bg=T.BG_CARD, fg=T.TEXT, relief="flat")
+        self.btn_nm_ax_p.pack(side="left", padx=(0, 6))
+        tk.Label(bar3, text="bx", bg=T.BG_APP, fg=T.TEXT_MUTED).pack(side="left")
+        self.v_nm_bx = tk.StringVar(value="")
+        self.e_nm_bx = tk.Entry(bar3, textvariable=self.v_nm_bx, width=7)
+        self.e_nm_bx.pack(side="left", padx=(2, 2))
+        self.btn_nm_bx_m = tk.Button(bar3, text="−", width=2,
+                                     command=lambda: self._nm_nudge_link("bx", -1),
+                                     bg=T.BG_CARD, fg=T.TEXT, relief="flat")
+        self.btn_nm_bx_m.pack(side="left")
+        self.btn_nm_bx_p = tk.Button(bar3, text="+", width=2,
+                                     command=lambda: self._nm_nudge_link("bx", +1),
+                                     bg=T.BG_CARD, fg=T.TEXT, relief="flat")
+        self.btn_nm_bx_p.pack(side="left", padx=(0, 6))
+        tk.Button(bar3, text="应用微调", command=self._nm_apply_link_fix,
+                  bg=T.BG_CARD, fg="#7fe0a8", relief="flat").pack(side="left")
+        tk.Label(bar3, text="  （选择模式下点中一条彩色连接即可微调；Delete 删除；右键菜单）",
+                 bg=T.BG_APP, fg=T.TEXT_MUTED).pack(side="left", padx=8)
+
         # ── 第 2 行：绘制工具 / 撤销清空 ──
         tk.Label(bar2, text="工具", bg=T.BG_APP, fg=T.TEXT_MUTED).pack(side="left")
         self.v_nm_tool = tk.StringVar(value="选择")
@@ -96,9 +136,17 @@ class NewMapPageMixin:
         self.nm_cv = tk.Canvas(body, highlightthickness=0, bg="#0b0e12", bd=0,
                                width=900, height=560)
         self.nm_cv.grid(row=0, column=0, sticky="nsew", padx=(0, 8))
-        self.nm_cv.bind("<Button-1>", self._nm_click)
+        self.nm_cv.bind("<Button-1>", self._nm_press)
         self.nm_cv.bind("<Configure>", self._nm_on_configure)
         self.nm_cv.bind("<MouseWheel>", self._nm_wheel)
+        self.nm_cv.bind("<Button-3>", self._nm_right_click)
+        self.nm_cv.bind("<B1-Motion>", self._nm_drag_motion)
+        self.nm_cv.bind("<ButtonRelease-1>", self._nm_drag_end)
+        for _k in ("<Delete>", "<BackSpace>"):
+            try:
+                self.root.bind(_k, self._nm_key_delete)
+            except Exception:                          # noqa: BLE001
+                pass
 
         right = tk.Frame(body, bg=T.BG_APP)
         right.grid(row=0, column=1, sticky="nsew")
@@ -144,7 +192,8 @@ class NewMapPageMixin:
         self._nm = {"md": None, "topo": None, "route": None, "planner": None,
                     "kf": Kalman1D(), "sel": None, "pend": None, "undo": [],
                     "path": None, "scale": 2.0, "after": None, "log": [],
-                    "last_visible": False, "saved_snap": None}
+                    "last_visible": False, "saved_snap": None,
+                    "drag": None, "menu": None}
         self._nm_log("新页面就绪：先点「载入官方图」，再用工具画路线")
         try:
             self._nm_load_map()
@@ -620,6 +669,17 @@ class NewMapPageMixin:
         oy = (h - md.canvas_h * s) / 2
         return (ev.x - ox) / s, (ev.y - oy) / s
 
+    def _nm_press(self, ev) -> None:
+        """选择模式下先试端点拖拽（不移动画布其余行为）"""
+        try:
+            if self.v_nm_tool.get() == "选择":
+                cx, cy = self._nm_xy(ev)
+                if self._nm_drag_begin(cx, cy):
+                    return
+        except Exception:                              # noqa: BLE001
+            pass
+        self._nm_click(ev)
+
     def _nm_click(self, ev) -> None:
         md, topo, route = self._nm["md"], self._nm["topo"], self._nm["route"]
         if md is None or topo is None or route is None:
@@ -643,9 +703,22 @@ class NewMapPageMixin:
             self._nm_log(f"没点到平台 (canvas {cx:.0f},{cy:.0f})")
             return
         if tool == "选择":
-            self._nm["sel"] = plat.id
-            self._nm_log(f"选中平台 p{plat.id}  x=[{plat.cx0:.0f},{plat.cx1:.0f}] "
-                         f"y={plat.cy:.1f}")
+            sel = self._nm_pick(cx, cy)
+            if sel is None:
+                sel = ("plat", int(plat.id))
+            if sel != self._nm.get("sel"):
+                self._nm_set_sel(sel)
+            k, sid = sel
+            if k == "link":
+                lk = next((x for x in route.links if int(x["id"]) == int(sid)), None)
+                self._nm_log(f"选中连接 #{sid}: kind={lk['kind']} "
+                             f"p{lk['a']}@{lk['ax']} → p{lk['b']}@{lk['bx']}")
+            elif k == "rope":
+                r = next((x for x in topo.ropes if x.id == int(sid)), None)
+                self._nm_log(f"选中绳索 R{sid} x={r.cx:.1f} y=[{r.cy_top:.0f},{r.cy_bot:.0f}] "
+                             f"p{r.up}↔p{r.down}")
+            else:
+                self._nm_log(f"选中平台 p{sid}  x=[{plat.cx0:.0f},{plat.cx1:.0f}] y={plat.cy:.1f}")
             self._nm_draw()
             return
         if tool == "巡逻":
@@ -679,6 +752,258 @@ class NewMapPageMixin:
             self._nm_log(f"画连接失败: {e!r}")
         self._nm["planner"] = None
         self._nm_draw()
+
+    # =============================================================== 选中 / 删除 / 微调（P1-4）
+    @staticmethod
+    def _nm_dist_seg(px, py, x1, y1, x2, y2) -> float:
+        dx, dy = x2 - x1, y2 - y1
+        if abs(dx) < 1e-9 and abs(dy) < 1e-9:
+            return ((px - x1) ** 2 + (py - y1) ** 2) ** 0.5
+        t = max(0.0, min(1.0, ((px - x1) * dx + (py - y1) * dy) / (dx * dx + dy * dy)))
+        return ((px - (x1 + t * dx)) ** 2 + (py - (y1 + t * dy)) ** 2) ** 0.5
+
+    def _nm_pick(self, cx: float, cy: float):
+        """按 连接 -> 绳索 -> 平台 的优先级拾取；返回 ('link',id)/('rope',id)/('plat',id)/None"""
+        topo, route = self._nm["topo"], self._nm["route"]
+        if topo is None or route is None:
+            return None
+        # 1) 连接：点到线段距离
+        best = None
+        for lk in route.links:
+            pa, pb = topo.plat(lk["a"]), topo.plat(lk["b"])
+            if pa is None or pb is None:
+                continue
+            d = self._nm_dist_seg(cx, cy, float(lk["ax"]), pa.cy, float(lk["bx"]), pb.cy)
+            if d <= 4.0 and (best is None or d < best[0]):
+                best = (d, ("link", int(lk["id"])))
+        if best:
+            return best[1]
+        # 2) 已加入路线的绳索
+        rid_in = {int(r["rid"]) for r in route.ropes}
+        for r in topo.ropes:
+            if r.id not in rid_in:
+                continue
+            if abs(cx - r.cx) <= 3.0 and (r.cy_top - 4) <= cy <= (r.cy_bot + 4):
+                return ("rope", int(r.id))
+        # 3) 平台
+        p = topo.nearest_platform(cx, cy, y_tol=8.0)
+        return ("plat", int(p.id)) if p is not None else None
+
+    def _nm_set_sel(self, sel) -> None:
+        self._nm["sel"] = sel
+        self._nm_fix_row_sync()
+        self._nm_draw()
+
+    def _nm_fix_row_sync(self) -> None:
+        """把微调行与当前选中同步（只对 link 可用）"""
+        sel = self._nm.get("sel")
+        route = self._nm.get("route")
+        lk = None
+        if isinstance(sel, tuple) and sel[0] == "link" and route is not None:
+            lk = next((x for x in route.links if int(x["id"]) == int(sel[1])), None)
+        on = lk is not None
+        try:
+            self.lbl_nm_fix.config(
+                text=(f"选中连接 #{lk['id']}  p{lk['a']}→p{lk['b']}" if on else "选中连接: —"))
+        except Exception:                              # noqa: BLE001
+            pass
+        if on:
+            try:
+                self.v_nm_lk_kind.set(str(lk["kind"]))
+                self.v_nm_ax.set(f"{float(lk['ax']):.1f}")
+                self.v_nm_bx.set(f"{float(lk['bx']):.1f}")
+            except Exception:                          # noqa: BLE001
+                pass
+        for w in (getattr(self, "e_nm_ax", None), getattr(self, "e_nm_bx", None),
+                  getattr(self, "cb_nm_lk_kind", None),
+                  getattr(self, "btn_nm_ax_m", None), getattr(self, "btn_nm_ax_p", None),
+                  getattr(self, "btn_nm_bx_m", None), getattr(self, "btn_nm_bx_p", None)):
+            try:
+                if w is not None:
+                    w.configure(state=("normal" if on else "disabled"))
+            except Exception:                          # noqa: BLE001
+                pass
+
+    def _nm_push_undo(self) -> None:
+        route = self._nm.get("route")
+        if route is None:
+            return
+        self._nm["undo"].append(route.to_dict())
+        del self._nm["undo"][:-60]
+
+    def _nm_after_edit(self, msg: str = "") -> None:
+        self._nm["planner"] = None
+        self._nm["path"] = None
+        route = self._nm.get("route")
+        if route is not None:
+            try:
+                ok, nodes = route.closed_loop()
+                self.lbl_nm_loop.config(text=f"闭环: {'是' if ok else '否'} ({len(nodes)} 点)")
+            except Exception:                          # noqa: BLE001
+                pass
+        if msg:
+            self._nm_log(msg)
+        self._nm_draw()
+
+    def _nm_delete_selected(self) -> bool:
+        sel = self._nm.get("sel")
+        route = self._nm.get("route")
+        if not isinstance(sel, tuple) or route is None:
+            return False
+        self._nm_push_undo()
+        kind, sid = sel
+        try:
+            if kind == "link":
+                ok = route.del_link(int(sid))
+                self._nm_after_edit(f"删除连接 #{sid}: {'成功' if ok else '不存在'}")
+            elif kind == "rope":
+                ok = route.del_rope(int(sid))
+                self._nm_after_edit(f"移除绳索 R{sid}: {'成功' if ok else '不在路线里'}")
+            elif kind == "plat":
+                ok = route.del_platform(int(sid), cascade=True)
+                self._nm_after_edit(f"移除平台 p{sid}(含关联边/巡逻): {'成功' if ok else '不在路线里'}")
+            else:
+                self._nm["undo"].pop()
+                return False
+        except Exception as e:                          # noqa: BLE001
+            self._nm["undo"].pop()
+            self._nm_log(f"删除失败: {e!r}")
+            return False
+        self._nm["sel"] = None
+        self._nm_fix_row_sync()
+        self._nm_draw()
+        return True
+
+    def _nm_key_delete(self, _ev=None) -> None:
+        """Delete/BackSpace：焦点在输入框里就放行，否则删当前选中"""
+        try:
+            w = self.root.focus_get()
+            cls = w.__class__.__name__.lower() if w is not None else ""
+            if any(k in cls for k in ("entry", "text", "spinbox", "combobox")):
+                return
+        except Exception:                              # noqa: BLE001
+            pass
+        self._nm_delete_selected()
+
+    def _nm_right_click(self, ev) -> None:
+        try:
+            cx, cy = self._nm_xy(ev)
+            sel = self._nm_pick(cx, cy)
+            if sel is not None:
+                self._nm_set_sel(sel)
+            import tkinter as _tk
+            m = _tk.Menu(self.root, tearoff=0)
+            self._nm["menu"] = m
+            if sel is None:
+                m.add_command(label="（这里没有可操作元素）", state="disabled")
+            elif sel[0] == "link":
+                m.add_command(label=f"删除此连接 #{sel[1]}",
+                              command=self._nm_delete_selected)
+                m.add_command(label="把 ax/bx 吸附到平台边沿",
+                              command=lambda: self._nm_link_snap_edges(sel[1]))
+            elif sel[0] == "rope":
+                m.add_command(label=f"移除此绳索 R{sel[1]}（p 绑定保留在官方图）",
+                              command=self._nm_delete_selected)
+            else:
+                m.add_command(label=f"从路线移除平台 p{sel[1]}（含关联边/巡逻）",
+                              command=self._nm_delete_selected)
+            m.tk_popup(ev.x_root, ev.y_root)
+        except Exception as e:                          # noqa: BLE001
+            self._nm_log(f"右键菜单失败: {e!r}")
+
+    def _nm_link_snap_edges(self, lid: int) -> None:
+        route, topo = self._nm.get("route"), self._nm.get("topo")
+        lk = next((x for x in (route.links if route else []) if int(x["id"]) == int(lid)), None)
+        if lk is None:
+            return
+        pa, pb = topo.plat(lk["a"]), topo.plat(lk["b"])
+        if pa is None or pb is None:
+            return
+        self._nm_push_undo()
+        ax = pa.cx1 if (pb.cx0 + pb.cx1) >= (pa.cx0 + pa.cx1) else pa.cx0
+        bx = pb.cx0 if pb.cx0 >= pa.cx0 else pb.cx1
+        route.update_link(lid, ax=ax + (0.5 if ax == pa.cx1 else -0.5), bx=bx)
+        self._nm_after_edit(f"连接 #{lid} 端点已吸附到平台边沿 ax={ax:.1f} bx={bx:.1f}")
+
+    def _nm_apply_link_fix(self) -> None:
+        sel = self._nm.get("sel")
+        route = self._nm.get("route")
+        if not (isinstance(sel, tuple) and sel[0] == "link") or route is None:
+            self._nm_log("先在选择模式下点中一条连接")
+            return
+        lid = int(sel[1])
+        try:
+            ax = float(self.v_nm_ax.get())
+        except ValueError:
+            ax = None
+        try:
+            bx = float(self.v_nm_bx.get())
+        except ValueError:
+            bx = None
+        self._nm_push_undo()
+        try:
+            lk = route.update_link(lid, ax=ax, bx=bx, kind=self.v_nm_lk_kind.get())
+            self._nm_after_edit(f"连接 #{lid} 已更新: kind={lk['kind']} ax={lk['ax']} bx={lk['bx']}")
+            self._nm_fix_row_sync()
+        except Exception as e:                          # noqa: BLE001
+            self._nm["undo"].pop()
+            self._nm_log(f"微调失败: {e!r}")
+
+    def _nm_nudge_link(self, which: str, delta: float) -> None:
+        sel = self._nm.get("sel")
+        route = self._nm.get("route")
+        if not (isinstance(sel, tuple) and sel[0] == "link") or route is None:
+            return
+        lk = next((x for x in route.links if int(x["id"]) == int(sel[1])), None)
+        if lk is None:
+            return
+        cur = float(lk[which])
+        self._nm_push_undo()
+        try:
+            route.update_link(int(sel[1]), **{which: cur + delta})
+            self._nm_fix_row_sync()
+            self._nm_after_edit()
+        except Exception as e:                          # noqa: BLE001
+            self._nm["undo"].pop()
+            self._nm_log(f"微调失败: {e!r}")
+
+    # ---- 端点拖拽（选择模式下点住 ax/bx 端点沿平台水平拖动）----
+    def _nm_drag_begin(self, cx, cy):
+        sel = self._nm.get("sel")
+        route, topo = self._nm.get("route"), self._nm.get("topo")
+        if not (isinstance(sel, tuple) and sel[0] == "link") or route is None:
+            return False
+        lk = next((x for x in route.links if int(x["id"]) == int(sel[1])), None)
+        if lk is None:
+            return False
+        pa, pb = topo.plat(lk["a"]), topo.plat(lk["b"])
+        if pa is None or pb is None:
+            return False
+        for which, px, py in (("ax", float(lk["ax"]), pa.cy), ("bx", float(lk["bx"]), pb.cy)):
+            if abs(cx - px) <= 4.0 and abs(cy - py) <= 5.0:
+                self._nm_push_undo()
+                self._nm["drag"] = (int(sel[1]), which)
+                return True
+        return False
+
+    def _nm_drag_motion(self, ev) -> None:
+        if not self._nm.get("drag"):
+            return
+        cx, cy = self._nm_xy(ev)
+        lid, which = self._nm["drag"]
+        try:
+            self._nm["route"].update_link(lid, **{which: cx})
+        except Exception:                              # noqa: BLE001
+            pass
+        self._nm_draw()
+
+    def _nm_drag_end(self, _ev=None) -> None:
+        if not self._nm.get("drag"):
+            return
+        lid, which = self._nm["drag"]
+        self._nm["drag"] = None
+        lk = next((x for x in self._nm["route"].links if int(x["id"]) == int(lid)), None)
+        self._nm_after_edit(f"连接 #{lid} {which} 拖拽到 {lk[which] if lk else '?'}")
 
     # =============================================================== 绘制
     def _nm_draw(self) -> None:
@@ -753,12 +1078,31 @@ class NewMapPageMixin:
                           (pb.cx0 + pb.cx1) / 2)
                     cv.create_line(*P(ax, pa.cy), *P(bx, pb.cy),
                                    fill="#f97316", width=2, arrow="last")
-        # 选中/待画
-        if self._nm["sel"] is not None:
-            p = topo.plat(self._nm["sel"])
+        # 选中高亮（plat / link / rope 三种）
+        sel = self._nm.get("sel")
+        if isinstance(sel, tuple) and sel[0] == "plat":
+            p = topo.plat(sel[1])
             if p:
                 cv.create_rectangle(*P(p.cx0, p.cy), *P(p.cx1, p.cy),
                                     outline="#fff", width=2)
+        elif isinstance(sel, tuple) and sel[0] == "link":
+            lk = next((x for x in route.links if int(x["id"]) == int(sel[1])), None)
+            if lk:
+                pa, pb = topo.plat(lk["a"]), topo.plat(lk["b"])
+                if pa and pb:
+                    ax, ay = P(float(lk["ax"]), pa.cy)
+                    bx, by = P(float(lk["bx"]), pb.cy)
+                    cv.create_line(ax, ay, bx, by, fill="#ffffff", width=3)
+                    for (x, y), tag in (((ax, ay), "A"), ((bx, by), "B")):
+                        cv.create_oval(x - 5, y - 5, x + 5, y + 5,
+                                       outline="#ffffff", width=2)
+                        cv.create_text(x, y - 12, text=tag, fill="#ffffff",
+                                       font=("Consolas", 8, "bold"))
+        elif isinstance(sel, tuple) and sel[0] == "rope":
+            r = next((x for x in topo.ropes if x.id == int(sel[1])), None)
+            if r:
+                cv.create_line(*P(r.cx, r.cy_top), *P(r.cx, r.cy_bot),
+                               fill="#ffffff", width=3)
         if self._nm["pend"] is not None:
             a, ax = self._nm["pend"]
             p = topo.plat(a)
@@ -808,8 +1152,18 @@ class NewMapPageMixin:
         info = []
         ok, nodes = route.closed_loop()
         info.append(f"闭环: {'是' if ok else '否'}   巡逻点 {route.patrol}")
-        if self._nm["sel"] is not None:
-            info.append(f"选中: p{self._nm['sel']}")
+        sel = self._nm.get("sel")
+        if isinstance(sel, tuple):
+            k, sid = sel
+            if k == "link":
+                lk = next((x for x in route.links if int(x["id"]) == int(sid)), None)
+                info.append(f"选中: 连接 #{sid} {lk['kind'] if lk else '?'} "
+                            f"p{lk['a']}@{lk['ax']}→p{lk['b']}@{lk['bx']}" if lk
+                            else f"选中: 连接 #{sid}(已不存在)")
+            elif k == "rope":
+                info.append(f"选中: 绳索 R{sid}")
+            else:
+                info.append(f"选中: 平台 p{sid}")
         if route.patrol:
             pl = RoutePlanner(route)
             if len(route.patrol) >= 2:

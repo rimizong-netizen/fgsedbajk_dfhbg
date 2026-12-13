@@ -61,6 +61,53 @@ class NewRoute:
         self.links.append(lk)
         return lk
 
+    def del_rope(self, rid: int) -> bool:
+        """移除一条绳索（不动平台/连接），返回是否实际删除"""
+        n = len(self.ropes)
+        self.ropes = [r for r in self.ropes if int(r.get("rid", -1)) != int(rid)]
+        return len(self.ropes) != n
+
+    def del_platform(self, gid: int, cascade: bool = True) -> bool:
+        """移除平台；cascade=True 时同时清掉巡逻点与引用它的连接（避免悬空引用）"""
+        gid = int(gid)
+        n = len(self.platforms)
+        self.platforms = [p for p in self.platforms if int(p) != gid]
+        removed = len(self.platforms) != n
+        if cascade:
+            self.patrol = [p for p in self.patrol if int(p) != gid]
+            self.links = [lk for lk in self.links
+                          if int(lk["a"]) != gid and int(lk["b"]) != gid]
+            self.ropes = [r for r in self.ropes
+                          if int(r.get("up") if r.get("up") is not None else -1) != gid
+                          and int(r.get("down") if r.get("down") is not None else -1) != gid]
+        return removed
+
+    def update_link(self, lid: int, ax: float | None = None, bx: float | None = None,
+                    kind: str | None = None) -> dict:
+        """更新一条连接的起跳点/落点/类型；ax/bx 会夹紧到所属平台范围内"""
+        lid = int(lid)
+        lk = next((x for x in self.links if int(x["id"]) == lid), None)
+        if lk is None:
+            raise KeyError(f"连接 #{lid} 不存在")
+        if kind is not None:
+            k = str(kind)
+            if k not in ("walk", "jump", "drop"):
+                raise ValueError(f"未知连接类型: {k}")
+            lk["kind"] = k
+
+        def _clamp(v, pid):
+            p = self.topo.plat(pid)
+            if p is None:
+                return round(float(v), 1)
+            lo, hi = float(p.cx0), float(p.cx1)
+            return round(min(max(float(v), lo), hi), 1)
+
+        if ax is not None:
+            lk["ax"] = _clamp(ax, lk["a"])
+        if bx is not None:
+            lk["bx"] = _clamp(bx, lk["b"])
+        return dict(lk)
+
     def del_link(self, lid: int) -> bool:
         n = len(self.links)
         self.links = [x for x in self.links if x["id"] != int(lid)]
