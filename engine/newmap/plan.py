@@ -62,6 +62,41 @@ class RoutePlanner:
         out.reverse()
         return out
 
+    # ---------------- 整圈闭环规划（P1-7） ----------------
+    def plan_patrol(self, patrol, closed: bool = True) -> dict:
+        """按巡逻顺序规划整圈（含末点回首点）
+
+        返回 {"segments":[{a,b,path,ok}], "full_path":[...], "broken":[(a,b)],
+              "ok": bool}
+        """
+        pts = [int(x) for x in (patrol or [])]
+        res = {"segments": [], "full_path": [], "broken": [], "ok": False}
+        if len(pts) < 2:
+            return res
+        pairs = [(pts[i], pts[i + 1]) for i in range(len(pts) - 1)]
+        if closed:
+            pairs.append((pts[-1], pts[0]))
+        for a, b in pairs:
+            seg = [] if a == b else self.path(a, b)
+            ok = seg is not None
+            res["segments"].append({"a": a, "b": b, "path": seg, "ok": ok})
+            if ok:
+                res["full_path"].extend(seg)
+            else:
+                res["broken"].append((a, b))
+        res["ok"] = (not res["broken"]) and bool(res["segments"])
+        return res
+
+    def describe_patrol(self, res: dict) -> str:
+        """整圈摘要（一行）"""
+        if not res or not res.get("segments"):
+            return "整圈规划: 巡逻点不足（至少 2 个）"
+        if res.get("broken"):
+            first = res["broken"][0]
+            return (f"整圈规划: 存在 {len(res['broken'])} 处断点"
+                    f"（首个 p{first[0]}→p{first[1]}）")
+        return f"整圈规划: 可达（共 {len(res['segments'])} 段）"
+
     def describe(self, path) -> str:
         if path is None:
             return "无路（平台之间还没画连接/绳索）"

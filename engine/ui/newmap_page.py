@@ -212,7 +212,8 @@ class NewMapPageMixin:
                     "path": None, "scale": 2.0, "after": None, "log": [],
                     "last_visible": False, "saved_snap": None,
                     "drag": None, "menu": None,
-                    "bg_key": None, "bg_tk": None}
+                    "bg_key": None, "bg_tk": None,
+                    "plan_segs": [], "broken": [], "plan_ok": False}
         self._nm_log("新页面就绪：先点「载入官方图」，再用工具画路线")
         try:
             self._nm_load_map()
@@ -915,6 +916,12 @@ class NewMapPageMixin:
     def _nm_after_edit(self, msg: str = "") -> None:
         self._nm["planner"] = None
         self._nm["path"] = None
+        self._nm["plan_segs"] = []
+        self._nm["broken"] = []
+        try:
+            self._nm_recompute_plan()               # 立刻重算，画布不留一帧旧路径
+        except Exception:                           # noqa: BLE001
+            pass
         route = self._nm.get("route")
         if route is not None:
             try:
@@ -1091,6 +1098,34 @@ class NewMapPageMixin:
         lk = next((x for x in self._nm["route"].links if int(x["id"]) == int(lid)), None)
         self._nm_after_edit(f"连接 #{lid} {which} 拖拽到 {lk[which] if lk else '?'}")
 
+    # =============================================================== 整圈规划（P1-7）
+    def _nm_recompute_plan(self) -> dict:
+        """重算整圈闭环规划（含末点回首点），结果缓存到 _nm 里"""
+        route, topo = self._nm.get("route"), self._nm.get("topo")
+        res = {"segments": [], "full_path": [], "broken": [], "ok": False}
+        if route is not None and len(route.patrol or []) >= 2:
+            try:
+                pl = RoutePlanner(route)
+                res = pl.plan_patrol(route.patrol, closed=True)
+                self._nm["planner"] = pl
+            except Exception as e:                  # noqa: BLE001
+                self._nm_log(f"整圈规划失败: {e!r}")
+                self._nm["planner"] = None
+        else:
+            self._nm["planner"] = None
+        self._nm["path"] = res.get("full_path") or []
+        self._nm["plan_segs"] = res.get("segments") or []
+        self._nm["broken"] = res.get("broken") or []
+        self._nm["plan_ok"] = bool(res.get("ok"))
+        try:
+            if len(route.patrol or []) >= 2:
+                txt = ("闭环: 是" if res.get("ok") else
+                       f"闭环: 否（{len(self._nm['broken'])} 处断点）")
+                self.lbl_nm_loop.config(text=txt)
+        except Exception:                           # noqa: BLE001
+            pass
+        return res
+
     # =============================================================== 底图（P1-6）
     def _nm_bg_alpha_changed(self, _v=None) -> None:
         try:
@@ -1141,6 +1176,12 @@ class NewMapPageMixin:
         cv = self.nm_cv
         cv.delete("all")
         md, topo, route = self._nm["md"], self._nm["topo"], self._nm["route"]
+        # 规划缓存失效（编辑/换方案/换图都会把 planner 置 None）-> 先重算再画
+        if self._nm.get("planner") is None and route is not None:
+            try:
+                self._nm_recompute_plan()
+            except Exception:                       # noqa: BLE001
+                pass
         if md is None or topo is None:
             cv.create_text(200, 80, fill="#888", text="未载入官方图")
             return
@@ -1226,18 +1267,37 @@ class NewMapPageMixin:
                 cv.create_oval(x - 7, y - 7, x + 7, y + 7, outline="#f59e0b")
                 cv.create_text(x, y, text=str(k), fill="#f59e0b",
                                font=("Consolas", 8, "bold"))
-        # 规划路径
-        path = self._nm["path"]
-        if path:
-            for a, b, kind, x in path:
-                pa, pb = topo.plat(a), topo.plat(b)
-                if pa and pb:
-                    ax = (x.get("ax") if isinstance(x, dict) and "ax" in x else
-                          (pa.cx0 + pa.cx1) / 2)
-                    bx = (x.get("bx") if isinstance(x, dict) and "bx" in x else
-                          (pb.cx0 + pb.cx1) / 2)
-                    cv.create_line(*P(ax, pa.cy), *P(bx, pb.cy),
-                                   fill="#f97316", width=2, arrow="last")
+        # 整圈规划路径（橙）：逐段箭头；往返重叠时做 1.5px 垂直法向偏移
+        path = self._nm.get("path") or []
+        seen = {}
+        for a, b, kind, x in path:
+            pa, pb = topo.plat(a), topo.plat(b)
+            if pa is None or pb is None:
+                continue
+            ax = (x.get("ax") if isinstance(x, dict) and "ax" in x
+                  else (pa.cx0 + pa.cx1) / 2)
+            bx = (x.get("bx") if isinstance(x, dict) and "bx" in x
+                  else (pb.cx0 + pb.cx1) / 2)
+            key = (round(float(ax), 1), round(pa.cy, 1), round(float(bx), 1), round(pb.cy, 1))
+            n = seen.get(key, 0)
+            seen[key] = n + 1
+            off = 1.5 * (n % 2) * (1 if n else 0)          # 0 / +1.5 / -1.5 ...
+            p1x, p1y = P(ax, pa.cy + off)
+            p2x, p2y = P(bx, pb.cy + off)
+            cv.create_line(p1x, p1y, p2x, p2y, fill="#f97316", width=2, arrow="last")
+
+        # 断点（红色虚线箭头 + 中点标注）
+        for a, b in (self._nm.get("broken") or []):
+            pa, pb = topo.plat(a), topo.plat(b)
+            if pa is None or pb is None:
+                continue
+            x1, y1 = P((pa.cx0 + pa.cx1) / 2, pa.cy)
+            x2, y2 = P((pb.cx0 + pb.cx1) / 2, pb.cy)
+            cv.create_line(x1, y1, x2, y2, fill="#ef4444", width=2,
+                           dash=(5, 3), arrow="last")
+            mx, my = (x1 + x2) / 2, (y1 + y2) / 2
+            cv.create_text(mx, my - 9, text=f"断 p{a}→p{b}", fill="#ef4444",
+                           font=("Consolas", 8, "bold"))
         # 选中高亮（plat / link / rope 三种）
         sel = self._nm.get("sel")
         if isinstance(sel, tuple) and sel[0] == "plat":
@@ -1338,12 +1398,25 @@ class NewMapPageMixin:
             else:
                 info.append(f"选中: 平台 p{sid}")
         if route.patrol:
-            pl = RoutePlanner(route)
-            if len(route.patrol) >= 2:
-                path = pl.path(route.patrol[0], route.patrol[-1])
-                self._nm["path"] = path
-                info.append("规划: " + pl.describe(path))
+            if self._nm.get("planner") is None or not self._nm.get("plan_segs"):
+                try:
+                    self._nm_recompute_plan()
+                except Exception:                   # noqa: BLE001
+                    pass
+            pl = self._nm.get("planner")
+            segs = self._nm.get("plan_segs") or []
+            broken = self._nm.get("broken") or []
+            if pl is not None and segs:
+                info.append("整圈规划: " + pl.describe_patrol(
+                    {"segments": segs, "broken": broken, "ok": self._nm.get("plan_ok")}))
             info.append("")
+            if broken:
+                for a, b in broken[:6]:
+                    info.append(f"  ❌ p{a}→p{b}: 无路（缺连接/绳索/门）")
+            for i, sg in enumerate(segs, 1):
+                a, b, sp_ = sg["a"], sg["b"], sg.get("path")
+                desc = pl.describe(sp_) if (pl is not None and sp_ is not None) else "无路"
+                info.append(f"  [{i}] p{a}→p{b}: {desc}")
             for lk in route.links[:16]:
                 info.append(f"  #{lk['id']} {lk['kind']:8s} p{lk['a']}@{lk['ax']} → "
                             f"p{lk['b']}@{lk['bx']}")
@@ -1392,10 +1465,16 @@ class NewMapPageMixin:
         if md is None:
             return
         ok, nodes = route.closed_loop()
-        pl = RoutePlanner(route)
-        reach = []
-        for i in range(len(route.patrol) - 1):
-            p = pl.path(route.patrol[i], route.patrol[i + 1])
-            reach.append(f"p{route.patrol[i]}→p{route.patrol[i+1]}: "
-                         f"{'OK' if p else '无路'}")
-        self._nm_log(f"自检: 闭环={ok} 巡逻={route.patrol} " + "; ".join(reach[:6]))
+        res = self._nm_recompute_plan()
+        self._nm_draw()
+        broken = res.get("broken") or []
+        segs = res.get("segments") or []
+        self._nm_log(f"自检: 结构闭环={ok} 巡逻={route.patrol} "
+                     f"整圈段数={len(segs)} 可达={len(segs) - len(broken)} "
+                     f"断点={len(broken)}")
+        for a, b in broken:
+            self._nm_log(f"  断点: p{a}→p{b} 无路（补连接/绳索/传送门）")
+        for i, sg in enumerate(segs, 1):
+            sp_ = sg.get("path")
+            d = (RoutePlanner(route).describe(sp_) if sp_ is not None else "无路")
+            self._nm_log(f"  [{i}] p{sg['a']}→p{sg['b']}: {d}")
