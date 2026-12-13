@@ -240,10 +240,13 @@ class NewRoute:
                 continue
             if self._has_edge(src, dst):
                 continue
-            if kind in ("jump", "drop"):
-                ax, bx = self._takeoff_land(src, dst)
-            else:
-                ax, bx = (ps.cx0 + ps.cx1) / 2, (pd.cx0 + pd.cx1) / 2
+            ax, bx = self._takeoff_land(src, dst)
+            if kind == "walk" and ax is not None:
+                # 走也走边沿：从靠目标那侧起步（内缩 1.5px），落点进对方台面 2px
+                pa_right = ((float(pd.cx0) + float(pd.cx1)) / 2.0
+                            >= (float(ps.cx0) + float(ps.cx1)) / 2.0)
+                ax = (float(ps.cx1) - 1.5) if pa_right else (float(ps.cx0) + 1.5)
+                bx = (float(pd.cx0) + 2.0) if pa_right else (float(pd.cx1) - 2.0)
             self.add_link(kind, src, ax, dst, bx)
         return True
 
@@ -272,10 +275,15 @@ class NewRoute:
                 ok = self._materialize(src, dst)
                 if not ok:
                     fa = self._pair_kind(src, dst)
-                    if fa in ("jump", "drop"):
-                        ax, bx = self._takeoff_land(src, dst)
-                    else:
-                        ax, bx = mx(src), mx(dst)
+                    ax, bx = self._takeoff_land(src, dst)
+                    if fa == "walk" and ax is not None:
+                        _pr = ((float(self.topo.plat(dst).cx0)
+                                + float(self.topo.plat(dst).cx1)) / 2.0
+                               >= (float(self.topo.plat(src).cx0)
+                                   + float(self.topo.plat(src).cx1)) / 2.0)
+                        _ps, _pd = self.topo.plat(src), self.topo.plat(dst)
+                        ax = (float(_ps.cx1) - 1.5) if _pr else (float(_ps.cx0) + 1.5)
+                        bx = (float(_pd.cx0) + 2.0) if _pr else (float(_pd.cx1) - 2.0)
                     self.add_link(fa, src, ax, dst, bx)
                     self.unreachable.append((int(src), int(dst)))
                 added += max(1, len(self.links) - n0)
