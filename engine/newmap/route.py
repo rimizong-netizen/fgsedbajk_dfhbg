@@ -203,6 +203,17 @@ class NewRoute:
         if int(pid) not in self.platforms:
             self.platforms.append(int(pid))
 
+    def _takeoff_land(self, a: int, b: int):
+        """(ax, bx)：跳/下跳用边沿起跳、落点略靠内；走用中点"""
+        pa, pb = self.topo.plat(a), self.topo.plat(b)
+        if pa is None or pb is None:
+            return None, None
+        right = (float(pb.cx0) + float(pb.cx1)) / 2.0 >= (float(pa.cx0) + float(pa.cx1)) / 2.0
+        ax = (float(pa.cx1) - 2.5) if right else (float(pa.cx0) + 2.5)
+        bx = (float(pb.cx0) + 3.0) if right else (float(pb.cx1) - 3.0)
+        bx = min(max(bx, float(pb.cx0) + 1.5), float(pb.cx1) - 1.5)
+        return round(ax, 1), round(bx, 1)
+
     def _materialize(self, a: int, b: int) -> bool:
         """把 a->b 的最短路物化成 links/ropes；返回是否成功"""
         if self._has_edge(a, b):
@@ -229,7 +240,11 @@ class NewRoute:
                 continue
             if self._has_edge(src, dst):
                 continue
-            self.add_link(kind, src, (ps.cx0 + ps.cx1) / 2, dst, (pd.cx0 + pd.cx1) / 2)
+            if kind in ("jump", "drop"):
+                ax, bx = self._takeoff_land(src, dst)
+            else:
+                ax, bx = (ps.cx0 + ps.cx1) / 2, (pd.cx0 + pd.cx1) / 2
+            self.add_link(kind, src, ax, dst, bx)
         return True
 
     def auto_link(self, closed: bool = True) -> int:
@@ -257,7 +272,11 @@ class NewRoute:
                 ok = self._materialize(src, dst)
                 if not ok:
                     fa = self._pair_kind(src, dst)
-                    self.add_link(fa, src, mx(src), dst, mx(dst))
+                    if fa in ("jump", "drop"):
+                        ax, bx = self._takeoff_land(src, dst)
+                    else:
+                        ax, bx = mx(src), mx(dst)
+                    self.add_link(fa, src, ax, dst, bx)
                     self.unreachable.append((int(src), int(dst)))
                 added += max(1, len(self.links) - n0)
         self._last_auto_added = added
@@ -516,8 +535,44 @@ class NewRoute:
     # ---------------- 文件 ----------------
     @staticmethod
     def dir_path() -> str:
-        root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-        p = os.path.join(root, "config", "routes_new")
+        """路线目录（打包后也必须是磁盘上的真实目录，不能是 _MEI 临时目录）"""
+        import sys as _sys
+        cands = []
+
+        def _add(base):
+            if not base:
+                return
+            try:
+                b = os.path.abspath(base)
+            except Exception:                      # noqa: BLE001
+                return
+            if "_MEI" in b.upper():
+                return                             # 跳过 PyInstaller 解包目录
+            p = os.path.join(b, "config", "routes_new")
+            if p not in cands:
+                cands.append(p)
+
+        try:
+            _add(os.getcwd())
+        except Exception:                          # noqa: BLE001
+            pass
+        exe = getattr(_sys, "executable", "") or ""
+        if exe:
+            exe_dir = os.path.dirname(exe)
+            _add(exe_dir)
+            _add(os.path.join(exe_dir, "engine"))  # 根目录 exe + engine 子目录
+        _add(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+        for p in cands:
+            if os.path.isdir(p):
+                return p
+        for p in cands:
+            try:
+                os.makedirs(p, exist_ok=True)
+                print(f"[route] 新建路线目录: {p}")
+                return p
+            except Exception:                      # noqa: BLE001
+                continue
+        p = os.path.join(os.getcwd(), "config", "routes_new")
         os.makedirs(p, exist_ok=True)
         return p
 

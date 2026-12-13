@@ -622,6 +622,14 @@ class NewMapPageMixin:
             p = route.save_profile(prof)
             self._nm["saved_snap"] = route.to_dict()
             self._nm_log(f"路线已保存(方案 {prof}): {p}")
+            try:
+                from newmap.route import NewRoute as _NR
+                _d = _NR.dir_path()
+                self._nm_log(f"路线目录: {_d}"
+                             + ("  ⚠ 这是临时解包目录，重启会丢！" if "_MEI" in _d.upper()
+                                else ""))
+            except Exception:                      # noqa: BLE001
+                pass
             self.lbl_nm_loop.config(text=f"已保存 {os.path.basename(p)}")
             self._nm_refresh_profiles(keep=prof)
             # ★ P0-2: 保存即生效（写 farm.yaml + 顶部 chip + 控制中心），运行中给重启提示
