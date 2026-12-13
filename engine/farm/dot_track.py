@@ -317,8 +317,9 @@ def update_dot_locked(host, frame, hit):
                 if not _dirn:
                     _navd = getattr(host, "nav", None)
                     _dirn = getattr(_navd, "last_dir", None) if _navd is not None else None
-                if _dirn:
-                    rx = stabilize_x(host, rx, dirn=_dirn)
+                # 静止时也喂 Kalman（dirn=None），HUD 才能立刻有实时 x
+                rx = stabilize_x(host, rx, now=_now if "_now" in locals() else None,
+                                 dirn=_dirn)
             except Exception:                      # noqa: BLE001
                 pass
             host._dot_asc = 1.0

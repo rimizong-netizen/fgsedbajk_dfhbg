@@ -867,6 +867,10 @@ class FarmLoop:
             fr = getattr(self, "_frame", None)
             view = locate_view_by_canvas(fr, omap.canvas) if fr is not None else {}
             self._world_view = view
+            self._world_pad_locked = bool((view or {}).get("matched"))
+            if not self._world_pad_locked:
+                self._world_pad = None            # 等有画面后补测再算
+                print("[world] 视口暂未匹配：等首帧就绪后自动补测（pad 将按实测重算）")
             base = getattr(self, "route_base", None)
             rs = ((base.shape[1], base.shape[0]) if base is not None
                   else (248.0, 100.0))
@@ -892,6 +896,60 @@ class FarmLoop:
             self._world_on = False
             return False
 
+    def _world_locate_retry(self) -> dict:
+        """启动时帧未就绪 -> 有画面后补一次视口定位（并允许重算 pad）"""
+        try:
+            fr = getattr(self, "_frame", None)
+            omap = getattr(self, "_world_omap", None)
+            if fr is None or omap is None or getattr(omap, "canvas", None) is None:
+                return {}
+            from world.minimap import locate_view_by_canvas
+            v = locate_view_by_canvas(fr, omap.canvas) or {}
+            if v.get("matched"):
+                self._world_view = v
+                self._world_pad = None            # 有实测 -> 允许重算
+                self._world_pad_locked = False
+                print(f"[world] 视口对齐(补测): box={v.get('box')} "
+                      f"scale={v.get('scale')} score={v.get('score', -1):.3f}")
+            return v
+        except Exception as e:                    # noqa: BLE001
+            print(f"[world] 视口补测失败(忽略): {e!r}")
+            return {}
+
+    def _world_pad_from_view(self):
+        """由视口定位结果算 (pad, scale)；不匹配返回 (None, None)"""
+        rect = self.route_map.minimap_rect if self.route_map is not None else None
+        omap = getattr(self, "_world_omap", None)
+        if not rect or omap is None:
+            return None, None
+        view = getattr(self, "_world_view", None) or {}
+        if not view.get("matched"):
+            _lr = getattr(self, "_world_locate_retry", None)
+            view = _lr() if callable(_lr) else {}
+        box = view.get("box")
+        if not view.get("matched") or not box:
+            return None, None
+        cfg_pad = int(getattr(self, "_mm_pad", 0) or 0)
+        mx = int(rect[0]) - int(box[0])           # 真实裁剪原点偏差
+        my = int(rect[1]) - int(box[1])
+        if abs(mx - cfg_pad) <= 2 and abs(my - cfg_pad) <= 2:
+            pad = (cfg_pad, cfg_pad)              # 与配置一致 -> 用配置，避免抖动
+            src = "配置"
+        else:
+            pad = (max(-8, min(16, mx)), max(-8, min(16, my)))
+            src = "实测"
+        scale = None
+        bw, bh = float(box[2]), float(box[3])
+        vw, vh = float(rect[2]), float(rect[3])
+        base_sc = (omap.canvas_w / vw, omap.canvas_h / vh)
+        if bw > 8 and bh > 8:
+            meas = (omap.canvas_w / bw, omap.canvas_h / bh)
+            if (abs(meas[0] - base_sc[0]) <= base_sc[0] * 0.12
+                    and abs(meas[1] - base_sc[1]) <= base_sc[1] * 0.12):
+                scale = meas
+                src += "/缩放实测"
+        return pad, (scale, src, (mx, my), (bw, bh))
+
     def _world_geom(self) -> bool:
         """算出 pad 与缩放：裁剪内容 -> 官方 canvas。"""
         if self._world_pad is not None:
@@ -901,14 +959,23 @@ class FarmLoop:
             rect = self.route_map.minimap_rect if self.route_map is not None else None
             if rect and omap is not None:
                 _p = int(getattr(self, "_mm_pad", 0) or 0)
-                self._world_pad = (_p, _p)
+                _pad, _extra = self._world_pad_from_view()
+                if _pad is not None:
+                    self._world_pad = _pad
+                    _scale_pack, _src, _mxy, _bwh = _extra
+                    self._world_pad_locked = True
+                else:
+                    self._world_pad = (_p, _p)     # 还没匹配到视口 -> 用配置值
+                    _scale_pack, _src, _mxy, _bwh = None, "配置(未匹配视口)", (0, 0), (0, 0)
                 vw, vh = float(rect[2]), float(rect[3])
-                self._world_scale = (omap.canvas_w / vw, omap.canvas_h / vh)
+                self._world_scale = (_scale_pack
+                                     or (omap.canvas_w / vw, omap.canvas_h / vh))
                 if not getattr(self, "_world_chain_logged", False):
                     self._world_chain_logged = True
-                    print(f"[world] 坐标链: pad={self._world_pad} "
+                    print(f"[world] 坐标链: pad={self._world_pad}({_src}) "
                           f"scale=({self._world_scale[0]:.4f},{self._world_scale[1]:.4f}) "
-                          f"view={int(vw)}x{int(vh)} canvas={omap.canvas_w}x{omap.canvas_h}")
+                          f"view={int(vw)}x{int(vh)} canvas={omap.canvas_w}x{omap.canvas_h} "
+                          f"| 实测 rect-box={_mxy} box={_bwh}")
             else:
                 self._world_pad = (0, 0)
                 self._world_scale = (1.0, 1.0)
