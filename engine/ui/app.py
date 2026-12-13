@@ -246,12 +246,17 @@ class KingsmanUI(ParamsMixin, PreviewMixin,
             src = str(route_c.get("source", "auto") or "auto").lower()
             mid = str(world_c.get("map_id") or "").strip()
             nm = str(route_c.get("newmap_file") or mid or "").strip()
-            root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-            p = os.path.join(root, "config", "routes_new", f"{nm or mid}.json")
+            try:
+                from newmap.route import NewRoute as _NR
+                _dir = _NR.dir_path()
+            except Exception:                      # noqa: BLE001
+                _dir = os.path.join(
+                    os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                    "config", "routes_new")
+            p = os.path.join(_dir, f"{nm or mid}.json")
             exists = bool(nm or mid) and os.path.exists(p)
             if src == "newmap" and not exists:
-                probs.append(f"新路线未找到：config/routes_new/{nm or mid}.json "
-                             f"（挂机会退回旧路线或未装配导航）")
+                probs.append(f"新路线未找到：{p}（挂机会退回旧路线或未装配导航）")
                 self._append(f"[预检] 新路线缺失: {p}\n", "err")
             elif exists:
                 import json as _json

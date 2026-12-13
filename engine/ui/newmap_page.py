@@ -288,8 +288,12 @@ class NewMapPageMixin:
         return "auto→legacy"
 
     def _nm_routes_new_dir(self) -> str:
-        root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-        return os.path.join(root, "config", "routes_new")
+        try:
+            from newmap.route import NewRoute as _NR
+            return _NR.dir_path()
+        except Exception:                          # noqa: BLE001
+            root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+            return os.path.join(root, "config", "routes_new")
 
     def _nm_write_cfg(self, map_id: str, route_name: str, source: str = "newmap",
                       path: str | None = None, profile: str | None = None) -> str:
