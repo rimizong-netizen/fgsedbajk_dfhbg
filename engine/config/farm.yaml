@@ -312,6 +312,8 @@ route_point:
   tol_px: 16
 route:
   enabled: true
+  source: auto          # auto|newmap|legacy：auto=有 config/routes_new/<map_id>.json 就用新路线
+  newmap_file: ""      # 可选：routes_new 下的方案名(不含 .json)，空则用 world.map_id
   file: 勇士部落东部入口
   snap_dist: 10
   portal_key: up

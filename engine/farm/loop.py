@@ -30,6 +30,13 @@ from core.primitives import Primitives
 from combat.controller import CombatController
 
 
+def route_len(x) -> int:
+    try:
+        return len(x)
+    except Exception:                                  # noqa: BLE001
+        return 0
+
+
 class FarmLoop:
     def __init__(self, injector, capture, decision, cfg: dict, stop=None):
         self.inj = injector
@@ -573,7 +580,15 @@ class FarmLoop:
         self._dbg_img = bool(rt.get("debug_img", False))
         self._t_dbg = 0.0
         self._t_dbgimg = 0.0
+        # ★ P0-1：新路线（config/routes_new/<map_id>.json）优先于旧 routes/*.json
+        _nm_loaded = False
         if rt.get("enabled") and rt.get("file"):
+            try:
+                _nm_loaded = self._load_newmap_route(rt)
+            except Exception as _e:                    # noqa: BLE001
+                print(f"[route] 新路线加载异常(回退旧路线): {type(_e).__name__}: {_e}")
+                _nm_loaded = False
+        if rt.get("enabled") and rt.get("file") and not _nm_loaded:
             import os as _os
             from route import RouteMap
             _p = _os.path.join("routes", f"{rt['file']}.json")
@@ -1022,6 +1037,99 @@ class FarmLoop:
         self._graph_planner = pl
         print(f"[nav] 规划改用官方图 A*: 可映射平台 {len(pl.g2r)} 个"
               f"（路线平台 {len(self.route_map.platforms)} 个）；失败自动回落旧规划")
+
+    def _load_newmap_route(self, rt: dict) -> bool:
+        """尝试加载新路线并装配 Navigator；成功返回 True（调用方跳过旧路线分支）"""
+        src = str(rt.get("source", "auto") or "auto").lower()
+        if src == "legacy":
+            return False
+        mid = str(getattr(self, "_world_map_id", "") or "").strip()
+        if not mid:
+            if src == "newmap":
+                print("[route] 已指定 source=newmap 但 world.map_id 为空 —— 未装配导航")
+            return False
+        name = str(rt.get("newmap_file", "") or mid).strip()
+        from newmap.route import NewRoute
+        base = NewRoute.dir_path()
+        path = os.path.join(base, f"{name}.json")
+        if not os.path.exists(path):
+            if src == "newmap":
+                print(f"[route] 未找到新路线文件：{path} —— 未装配导航"
+                      f"（可在地图与路线页保存后再启动；或把 route.source 改为 auto/legacy）")
+            return False
+
+        from newmap.mapdata import MapData
+        from newmap.topology import Topology
+        from newmap.adapter import to_route_map
+
+        md = MapData(mid, getattr(self, "_world_dir", None) or "data/world")
+        topo = Topology(md)
+        nr = NewRoute.load(topo, name)
+        rm = to_route_map(nr,
+                          snap=int(rt.get("snap_dist", 10) or 10),
+                          walk_tol=int(rt.get("walk_tol", 14) or 14),
+                          auto_reverse=bool(rt.get("auto_reverse", False)),
+                          name=name,
+                          log=print)
+        if not rm.platforms:
+            print(f"[route] 新路线 {path} 里没有任何有效平台 —— 未装配导航")
+            return False
+
+        # 坐标空间与小地图裁剪：沿用单源模式（官方 canvas 1:1）
+        rm.minimap_rect = (6, 72, int(md.canvas_w), int(md.canvas_h))
+        self.route_map = rm
+        self.route_base = None
+        self._base_yellow = None
+        self._single_src = True          # 路线坐标走官方 canvas 换算（不依赖手绘底图）
+        self._dot_ys = None
+        self._dot_plat = None
+        if self.ppoint is not None:
+            self.ppoint.coord = tuple(rm.coord_size)
+            self.ppoint.set_roi_size(int(md.canvas_w), int(md.canvas_h))
+            if self.use_route_minimap_rect:
+                self.ppoint.set_roi_rect(rm.minimap_rect, pad=6)
+                self._mm_pad = 6
+                _rr = self.ppoint.map_rect_info()
+                print(f"[roi] 逐图小地图裁剪 rect=({_rr[0]},{_rr[1]},{_rr[2]},{_rr[3]}) "
+                      f"pad={_rr[4]} (新路线: 官方 canvas {md.canvas_w}x{md.canvas_h})")
+        if self.mapgate is not None:
+            print("[map] 新路线: 门禁改用官方台沿命中, 停用模板门禁")
+            self.mapgate = None
+
+        # 路线体检 + 闭环提示
+        try:
+            from route.audit import audit_route, format_findings
+            _fnd = audit_route(rm)
+            if _fnd:
+                print("[route-audit] " + format_findings(name, _fnd, limit=6))
+            else:
+                print("[route-audit] 路线体检通过, 无异常")
+        except Exception as _e:                        # noqa: BLE001
+            print(f"[route-audit] 体检失败(不阻塞导航): {_e!r}")
+        try:
+            ok, nodes = nr.closed_loop()
+            print(f"[route] 新路线闭环={'是' if ok else '否'} 巡逻点 {route_len(nodes)} 个")
+        except Exception:                              # noqa: BLE001
+            pass
+
+        self.apply_route_combat_params(rt, rm)
+
+        # 装配 Navigator（新路线：**不**安装图规划/图巡逻顺序，尊重手绘）
+        if rm.stations or rm.platforms:
+            from nav.executor import Navigator
+            self.nav = Navigator(rm, rt, self.prim,
+                                 dot_src=self._fresh_route_dot,
+                                 can_move=self._nav_can_move)
+            self.nav.on_direction = self._set_facing
+            print(f"[route] 路线加载(新/newmap): {name}  {rm.counts_text()}"
+                  f"  底图=不使用(官方canvas {md.canvas_w}x{md.canvas_h})")
+            print(f"[nav] 新路线导航就绪: burst={rt.get('burst_ms', 100)}ms "
+                  f"air={rt.get('air_ms', 260)}ms tol={rt.get('tol_px', 10)}px "
+                  f"(手绘连接 {len(rm.links)} 条 / 绳索 {len(rm.ladders)} 条 / "
+                  f"站桩 {len(rm.stations)} 个)")
+            return True
+        print("[route] 新路线没有可导航元素（平台/站桩）—— 未装配导航")
+        return False
 
     def _apply_graph_patrol_order(self) -> None:
         """用官方图闭环顺序重排旧 Navigator 的巡逻点（只换顺序，不换执行）。"""
