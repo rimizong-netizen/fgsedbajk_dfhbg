@@ -163,6 +163,12 @@ class KingsmanUI(ParamsMixin, PreviewMixin,
         # 不再需要预热 (预热本身要 1.4s, 反而拖慢启动)
         self._refresh_summary()
         try:
+            fn0 = getattr(self, "_refresh_route_badge", None)
+            if callable(fn0):
+                fn0()
+        except Exception:                              # noqa: BLE001
+            pass
+        try:
             _rt = str((self.cfg.get("route") or {}).get("file") or "")
             self.shell.set_map(_rt or "未选地图")
             self.shell.set_status(right=f"v{VERSION}")
@@ -233,6 +239,39 @@ class KingsmanUI(ParamsMixin, PreviewMixin,
             probs.extend(validate_config(cfg))
         except Exception as e:  # noqa: BLE001
             probs.append(f"校验器异常: {e!r}")
+        # 1b) 新路线（P0-2）：source 命中 newmap 时检查 routes_new/<map_id>.json 是否可用
+        try:
+            route_c = cfg.get("route") or {}
+            world_c = cfg.get("world") or {}
+            src = str(route_c.get("source", "auto") or "auto").lower()
+            mid = str(world_c.get("map_id") or "").strip()
+            nm = str(route_c.get("newmap_file") or mid or "").strip()
+            root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+            p = os.path.join(root, "config", "routes_new", f"{nm or mid}.json")
+            exists = bool(nm or mid) and os.path.exists(p)
+            if src == "newmap" and not exists:
+                probs.append(f"新路线未找到：config/routes_new/{nm or mid}.json "
+                             f"（挂机会退回旧路线或未装配导航）")
+                self._append(f"[预检] 新路线缺失: {p}\n", "err")
+            elif exists:
+                import json as _json
+                try:
+                    d = _json.load(open(p, encoding="utf-8"))
+                    n_plat = len(d.get("platforms") or [])
+                    n_link = len(d.get("links") or [])
+                    n_pat = len(d.get("patrol") or [])
+                    self._append(f"[预检] 新路线 {os.path.basename(p)}: "
+                                 f"平台 {n_plat} / 连接 {n_link} / 巡逻 {n_pat}"
+                                 f"  → {('newmap' if src != 'legacy' else 'legacy(未启用)')}\n",
+                                 "head")
+                    if src != "legacy" and (n_plat < 2 or n_pat < 2):
+                        probs.append(f"新路线 {os.path.basename(p)} 内容过少"
+                                     f"（平台 {n_plat} / 巡逻 {n_pat}），可能跑不起来")
+                except Exception as _e:                # noqa: BLE001
+                    probs.append(f"新路线文件损坏: {p} ({_e!r})")
+        except Exception as _e:                        # noqa: BLE001
+            probs.append(f"新路线预检异常: {_e!r}")
+
         # 2) 采集卡
         try:
             import yaml as _y
@@ -372,6 +411,22 @@ class KingsmanUI(ParamsMixin, PreviewMixin,
         except ValueError as e:
             messagebox.showwarning(APP_TITLE, str(e))
             return
+        # P0-2: 启动前把"当前生效来源"刷到顶部 chip 与控制中心
+        try:
+            fn = getattr(self, "_refresh_route_badge", None)
+            if callable(fn):
+                fn()
+            desc = ""
+            try:
+                nm_fn = getattr(self, "_nm_active_desc", None)
+                desc = nm_fn() if callable(nm_fn) else ""
+            except Exception:                          # noqa: BLE001
+                desc = ""
+            if desc:
+                self.shell.set_map(desc)
+        except Exception:                              # noqa: BLE001
+            pass
+
         # 授权门 (P1): 未激活/到期/封禁 -> 更早拦下并给明确文案
         try:
             from core.license import allow_farm as _lic_allow, status_line as _lic_line

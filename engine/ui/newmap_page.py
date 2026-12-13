@@ -61,6 +61,8 @@ class NewMapPageMixin:
                   bg=T.BG_CARD, fg=T.TEXT, relief="flat").pack(side="left", padx=(8, 0))
         tk.Button(bar, text="载入路线", command=self._nm_load_route,
                   bg=T.BG_CARD, fg=T.TEXT, relief="flat").pack(side="left", padx=(4, 0))
+        tk.Button(bar, text="应用为当前挂机路线", command=self._nm_apply_active,
+                  bg=T.BG_CARD, fg="#7fe0a8", relief="flat").pack(side="left", padx=(8, 0))
         self.lbl_nm_loop = tk.Label(bar, text="闭环: 未检测", bg=T.BG_APP, fg=T.TEXT_MUTED)
         self.lbl_nm_loop.pack(side="left", padx=10)
 
@@ -121,7 +123,8 @@ class NewMapPageMixin:
         # ---------- 状态 ----------
         self._nm = {"md": None, "topo": None, "route": None, "planner": None,
                     "kf": Kalman1D(), "sel": None, "pend": None, "undo": [],
-                    "path": None, "scale": 2.0, "after": None, "log": []}
+                    "path": None, "scale": 2.0, "after": None, "log": [],
+                    "last_visible": False}
         self._nm_log("新页面就绪：先点「载入官方图」，再用工具画路线")
         try:
             self._nm_load_map()
@@ -130,6 +133,157 @@ class NewMapPageMixin:
         self._nm_tick()
 
     # =============================================================== 基础
+    # =============================================================== 状态同步（P0-2）
+    def _nm_cfg_path(self) -> str:
+        import sys as _sys
+        cands = []
+        try:
+            cands.append(os.path.join(os.getcwd(), "config", "farm.yaml"))
+        except Exception:                              # noqa: BLE001
+            pass
+        exe = getattr(_sys, "executable", "") or ""
+        if exe:
+            cands.append(os.path.join(os.path.dirname(exe), "config", "farm.yaml"))
+        root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        cands.append(os.path.join(root, "config", "farm.yaml"))
+        for c in cands:
+            if os.path.exists(c):
+                return c
+        return cands[0]
+
+    def _nm_active_desc(self) -> str:
+        """当前生效来源（短文案，可直接进顶部 chip）"""
+        try:
+            import yaml as _y
+            d = _y.safe_load(open(self._nm_cfg_path(), encoding="utf-8")) or {}
+        except Exception:                              # noqa: BLE001
+            d = {}
+        world = d.get("world") or {}
+        route = d.get("route") or {}
+        src = str(route.get("source", "auto") or "auto").lower()
+        mid = str(world.get("map_id") or "")
+        nm = str(route.get("newmap_file") or mid or "")
+        tail = mid if (not nm or nm == mid) else f"{mid}/{nm[:8]}"
+        if src == "legacy":
+            return "legacy"
+        if src == "newmap":
+            return f"newmap {tail}".strip()
+        try:
+            p = os.path.join(self._nm_routes_new_dir(), f"{nm or mid}.json")
+            if os.path.exists(p):
+                return f"auto→newmap {tail}".strip()
+        except Exception:                              # noqa: BLE001
+            pass
+        return "auto→legacy"
+
+    def _nm_routes_new_dir(self) -> str:
+        root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        return os.path.join(root, "config", "routes_new")
+
+    def _nm_write_cfg(self, map_id: str, route_name: str, source: str = "newmap",
+                      path: str | None = None) -> str:
+        """原子回写 farm.yaml 的 world.map_id / route.newmap_file / route.source（保留注释）"""
+        from ruamel.yaml import YAML
+        from core.configio import dump_yaml_atomic
+        p = path or self._nm_cfg_path()
+        y = YAML()
+        y.width = 4096
+        y.preserve_quotes = True
+        with open(p, encoding="utf-8") as f:
+            data = y.load(f)
+        if data is None:
+            data = {}
+        w = data.setdefault("world", {})
+        w["map_id"] = str(map_id)
+        r = data.setdefault("route", {})
+        r["newmap_file"] = str(route_name)
+        r["source"] = str(source)
+        r["enabled"] = True
+        dump_yaml_atomic(p, data, y)
+        return p
+
+    def _nm_apply_active(self) -> None:
+        """点按钮：把当前页的地图/方案设为挂机生效目标（写盘）"""
+        route = self._nm.get("route")
+        name = str(getattr(route, "map_id", "") or self.v_nm_map.get()).strip()
+        self._nm_sync_active(map_id=name, name=name, persist=True, announce=True)
+
+    def _nm_sync_active(self, map_id: str | None = None, name: str | None = None,
+                        persist: bool = True, announce: bool = True) -> bool:
+        """统一同步：内存 cfg / 输入框 / 顶部 chip / 控制中心徽标 /（可选）写盘"""
+        mid = str(map_id or self.v_nm_map.get() or "").strip()
+        nm = str(name or mid).strip()
+        if not mid:
+            self._nm_log("同步失败：map_id 为空")
+            return False
+        # 输入框同步
+        try:
+            if self.v_nm_map.get().strip() != mid:
+                self.v_nm_map.set(mid)
+        except Exception:                              # noqa: BLE001
+            pass
+        # 内存配置同步（不碰 route.file，避免 v_rt_name -> v_map 联动）
+        try:
+            cfg = getattr(self, "cfg", None)
+            if isinstance(cfg, dict):
+                cfg.setdefault("world", {})["map_id"] = mid
+                rt = cfg.setdefault("route", {})
+                rt["newmap_file"] = nm
+                rt["source"] = "newmap"
+                rt["enabled"] = True
+        except Exception:                              # noqa: BLE001
+            pass
+        try:
+            if hasattr(self, "v_rt_en"):
+                self.v_rt_en.set(True)
+        except Exception:                              # noqa: BLE001
+            pass
+        # 写盘
+        saved_path = ""
+        if persist:
+            try:
+                saved_path = self._nm_write_cfg(mid, nm, "newmap")
+            except Exception as e:                     # noqa: BLE001
+                self._nm_log(f"写 farm.yaml 失败: {e!r}")
+        # 顶部 chip + 控制中心徽标
+        desc = (self._nm_active_desc() if persist else f'newmap {mid}（未落盘）')
+        try:
+            if hasattr(self, "shell"):
+                self.shell.set_map(desc)
+        except Exception:                              # noqa: BLE001
+            pass
+        try:
+            fn = getattr(self, "_refresh_route_badge", None)
+            if callable(fn):
+                fn()
+        except Exception:                              # noqa: BLE001
+            pass
+        # 反馈
+        live = False
+        try:
+            live = bool(self._session_live())
+        except Exception:                              # noqa: BLE001
+            live = False
+        if announce:
+            msg = (f"已应用为当前挂机路线: {mid} / {nm}"
+                   + (f"（已写入 {saved_path}）" if saved_path else ""))
+            self._nm_log(msg)
+            if live:
+                self._nm_log("⚠ 挂机运行中：路线已保存，请按 F1 停止后重启挂机使新路线生效")
+                try:
+                    self.lbl_nm_loop.config(text="⚠ 运行中：需 F1 重启生效")
+                except Exception:                      # noqa: BLE001
+                    pass
+        return True
+
+    def _nm_preview_only(self, why: str) -> None:
+        """只预览不改挂机配置（载入官方图/载入路线时用）"""
+        try:
+            desc = self._nm_active_desc()
+        except Exception:                              # noqa: BLE001
+            desc = "-"
+        self._nm_log(f"{why}（预览：未改挂机配置，当前生效 = {desc}）")
+
     def _nm_default_map(self) -> str:
         try:
             loop = getattr(getattr(self, "session", None), "loop", None)
@@ -185,6 +339,7 @@ class NewMapPageMixin:
             return
         self._nm.update(md=md, topo=topo, route=NewRoute(topo, mid),
                         planner=None, sel=None, pend=None, path=None)
+        self._nm_preview_only(f"载入官方图 {mid}")
         self._nm_log(f"官方图 {mid}: 平台 {len(topo.platforms)} / 绳索 {len(topo.ropes)} "
                      f"/ 传送门 {len(topo.portals)} canvas {md.canvas_w}x{md.canvas_h}")
         self._nm_fit()
@@ -212,6 +367,10 @@ class NewMapPageMixin:
             p = route.save()
             self._nm_log(f"路线已保存: {p}")
             self.lbl_nm_loop.config(text=f"已保存 {os.path.basename(p)}")
+            # ★ P0-2: 保存即生效（写 farm.yaml + 顶部 chip + 控制中心），运行中给重启提示
+            _nm_name = os.path.splitext(os.path.basename(p))[0]
+            self._nm_sync_active(map_id=route.map_id, name=_nm_name,
+                                 persist=True, announce=True)
         except Exception as e:                          # noqa: BLE001
             self._nm_log(f"保存失败: {e!r}")
 
@@ -224,6 +383,7 @@ class NewMapPageMixin:
             r = NewRoute.load(topo, name)
             self._nm["route"] = r
             self._nm["planner"] = None
+            self._nm_preview_only(f"载入路线 {name}")
             self._nm_log(f"路线已载入: 平台 {len(r.platforms)} 连接 {len(r.links)} "
                          f"绳索 {len(r.ropes)} 巡逻 {len(r.patrol)}")
             self._nm_draw()
@@ -503,6 +663,25 @@ class NewMapPageMixin:
 
     # =============================================================== 定时
     def _nm_tick(self) -> None:
+        # 从别的页切回来时，把输入框对齐到"当前生效地图"（仅当当前输入不是用户刚改的草稿）
+        try:
+            vis = bool(self.nm_cv.winfo_ismapped())
+            if vis and not self._nm.get("last_visible"):
+                self._nm["last_visible"] = True
+                try:
+                    import yaml as _y
+                    d = _y.safe_load(open(self._nm_cfg_path(), encoding="utf-8")) or {}
+                    act = str(((d.get("world") or {}).get("map_id") or "")).strip()
+                    cur = self.v_nm_map.get().strip()
+                    if act and cur != act:
+                        self.v_nm_map.set(act)
+                        self._nm_log(f"切回本页：输入框对齐当前生效地图 {act}")
+                except Exception:                  # noqa: BLE001
+                    pass
+            elif not vis:
+                self._nm["last_visible"] = False
+        except Exception:                          # noqa: BLE001
+            pass
         try:
             self._nm_draw()
         except Exception as e:                          # noqa: BLE001

@@ -80,6 +80,7 @@ class CenterPageMixin:
         right = tk.Frame(row, bg=T.BG_CARD)
         right.pack(side="right", anchor="ne")
         FieldRow(right, "地图路线", self.v_rt_name, "", width=18).pack(anchor="w", pady=2)
+        FieldRow(right, "路线来源", self.v_rt_src, "", width=24).pack(anchor="w", pady=2)
         FieldRow(right, "运行状态", self.v_state, "", width=18).pack(anchor="w", pady=2)
         # 授权状态 (P1): 一眼看到是月卡/永久/到期
         self.v_lic = tk.StringVar(value="—")

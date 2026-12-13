@@ -229,6 +229,7 @@ class ParamsMixin:
             _sync_map_alias()
         except Exception:  # noqa: BLE001
             pass
+        self.v_rt_src = tk.StringVar(value="")
         self.v_rt_snap = tk.StringVar(value=str(rg.get("snap_dist", 10)))
         self.v_rt_tol = tk.StringVar(value=str(rg.get("walk_tol", 14)))
         self.v_rt_hit_recent = tk.StringVar(value=str(rg.get("hit_recent_s", 1.5)))
@@ -661,6 +662,33 @@ class ParamsMixin:
                 "channel_idx": self._i(self.v_rl_chan.get(), "频道序号", 0, 99),
                 "char_idx": self._i(self.v_rl_char.get(), "角色序号", 0, 99),
                 "step_wait_s": self._f(self.v_rl_step_wait.get(), "每步等待(秒)", 0.3, 10.0)}
+
+    def _refresh_route_badge(self) -> None:
+        """一行显示"当前生效来源"：legacy / auto→legacy / newmap <map>[/<方案>]"""
+        try:
+            import yaml as _y
+            root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+            p = os.path.join(os.getcwd(), "config", "farm.yaml")
+            if not os.path.exists(p):
+                p = os.path.join(root, "config", "farm.yaml")
+            d = _y.safe_load(open(p, encoding="utf-8")) or {}
+            world = d.get("world") or {}
+            route = d.get("route") or {}
+            src = str(route.get("source", "auto") or "auto").lower()
+            mid = str(world.get("map_id") or "")
+            nm = str(route.get("newmap_file") or mid or "")
+            tail = mid if (not nm or nm == mid) else f"{mid}/{nm[:8]}"
+            if src == "legacy":
+                txt = "legacy"
+            elif src == "newmap":
+                txt = f"newmap {tail}".strip()
+            else:
+                cand = os.path.join(root, "config", "routes_new", f"{nm or mid}.json")
+                txt = (f"auto→newmap {tail}".strip() if os.path.exists(cand)
+                       else "auto→legacy")
+            self.v_rt_src.set(txt)
+        except Exception:                              # noqa: BLE001
+            self.v_rt_src.set("-")
 
     def _save_route_cfg(self, name):
         """route.file 逐键回写 farm.yaml (ruamel 保留注释)"""
