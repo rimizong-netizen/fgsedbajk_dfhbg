@@ -46,7 +46,8 @@ assert r2.patrol_auto is True and r2.patrol == [p0.id]
 for pid in (plats[1].id, plats[2].id):
     r.toggle_platform(pid)
 print(f"[6] 点亮 3 个: platforms={r.platforms} patrol={r.patrol}")
-assert r.patrol == r.platforms and len(r.patrol) == 3
+assert r.patrol == [plats[0].id, plats[1].id, plats[2].id] and len(r.patrol) == 3
+assert set(r.patrol) <= set(r.platforms)      # 自动串联会额外引入中间平台
 rm3 = to_route_map(r, log=print)
 print(f"[7] 3 平台 -> 站桩 {[s.platform for s in rm3.stations]}")
 assert [s.platform for s in rm3.stations] == r.patrol

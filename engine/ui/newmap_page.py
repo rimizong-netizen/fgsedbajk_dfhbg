@@ -123,6 +123,8 @@ class NewMapPageMixin:
                            command=self._nm_tool_changed).pack(side="left")
         tk.Button(bar2, text="撤销", command=self._nm_undo,
                   bg=T.BG_CARD, fg=T.TEXT, relief="flat").pack(side="left", padx=(10, 0))
+        tk.Button(bar2, text="清空点亮", command=self._nm_lit_clear,
+                  bg=T.BG_CARD, fg="#fbbf24", relief="flat").pack(side="left", padx=(6, 0))
         tk.Button(bar2, text="清空", command=self._nm_clear,
                   bg=T.BG_CARD, fg=T.TEXT, relief="flat").pack(side="left", padx=(4, 0))
         ttk.Separator(bar2, orient="vertical").pack(side="left", fill="y", padx=6)
@@ -781,10 +783,13 @@ class NewMapPageMixin:
         if tool == "平台":
             self._nm["undo"].append(route.to_dict())
             try:
-                on = route.toggle_platform(int(plat.id))
+                on = route.lit_add(int(plat.id)) if str(plat.id) not in \
+                    (route.lit_platforms or []) else route.lit_remove(int(plat.id))
+                on = bool(str(plat.id) in (route.lit_platforms or []))
                 if on:
                     self._nm_after_edit(
-                        f"点亮平台 p{plat.id}（已自动并入巡逻；当前 {len(route.platforms)} 个）")
+                        f"点亮平台 p{plat.id}（序号 {len(route.lit_platforms)}；"
+                        f"自动串联 {'单平台' if len(route.lit_platforms) == 1 else '闭环'}）")
                 else:
                     self._nm_after_edit(
                         f"熄灭平台 p{plat.id}（其连接/巡逻点一并移除；当前 {len(route.platforms)} 个）")
@@ -1151,6 +1156,16 @@ class NewMapPageMixin:
         lk = next((x for x in self._nm["route"].links if int(x["id"]) == int(lid)), None)
         self._nm_after_edit(f"连接 #{lid} {which} 拖拽到 {lk[which] if lk else '?'}")
 
+    # =============================================================== 点亮平台（快捷配图）
+    def _nm_lit_clear(self) -> None:
+        route = self._nm.get("route")
+        if route is None:
+            return
+        self._nm["undo"].append(route.to_dict())
+        route.lit_clear()
+        self._nm["planner"] = None
+        self._nm_after_edit("已清空点亮（平台/巡逻/连接/绳索/站桩一并清空）")
+
     # =============================================================== 可见性（P2-10）
     def _nm_visible(self) -> bool:
         """本页是否真的在前台：PageStack 当前页 == 本页帧，且画布已映射"""
@@ -1361,6 +1376,7 @@ class NewMapPageMixin:
                             outline="#243040", tags=("border",))
         in_route = set(route.platforms)
         # 平台
+        lit_ids = [int(x) for x in (getattr(route, "lit_platforms", []) or [])]
         for p in topo.platforms:
             col = "#5ef0a0" if p.id in in_route else "#1f6b46"
             for x1, y1, x2, y2 in p.lines:
@@ -1368,6 +1384,19 @@ class NewMapPageMixin:
             mx, my = P((p.cx0 + p.cx1) / 2, p.cy)
             cv.create_text(mx, my - 8, text=str(p.id), fill="#7fe0a8",
                            font=("Consolas", 8))
+            if p.id in lit_ids:
+                # 点亮：金黄描边 + 半透明填充 + 序号角标
+                cv.create_rectangle(*P(p.cx0, p.cy - 1), *P(p.cx1, p.cy + 1),
+                                    outline="#fbbf24", width=3)
+                cv.create_rectangle(*P(p.cx0, p.cy - 4.5), *P(p.cx1, p.cy + 1),
+                                    outline="", fill="#fbbf24",
+                                    stipple="gray25", tags=("nm_lit_fill",))
+                idx = lit_ids.index(p.id) + 1
+                bx, by = P(p.cx1 + 2.5, p.cy - 4)
+                cv.create_oval(bx - 6, by - 6, bx + 6, by + 6, fill="#fbbf24",
+                               outline="#0b0e12")
+                cv.create_text(bx, by, text=str(idx), fill="#111",
+                               font=("Consolas", 8, "bold"))
         # 绳索
         for r in topo.ropes:
             col = "#22d3ee" if any(x["rid"] == r.id for x in route.ropes) else "#155e6b"
@@ -1391,6 +1420,20 @@ class NewMapPageMixin:
             cv.create_line(*P(lk["ax"], pa.cy), *P(lk["bx"], pb.cy), fill=col,
                            width=2, dash=dash,
                            arrow=None if kind == "walk" else "last")
+        # 点亮平台串联预览（灰色虚线，按点击顺序 -> 回起点）
+        if len(lit_ids) >= 2:
+            pts = []
+            for pid in lit_ids:
+                p = topo.plat(pid)
+                if p is not None:
+                    pts.append(P((p.cx0 + p.cx1) / 2, p.cy))
+            for i in range(len(pts) - 1):
+                cv.create_line(*pts[i], *pts[i + 1], fill="#9ca3af",
+                               width=2, dash=(4, 4), tags=("nm_lit_preview",))
+            if len(pts) > 2:
+                cv.create_line(*pts[-1], *pts[0], fill="#9ca3af",
+                               width=2, dash=(2, 5), tags=("nm_lit_preview",))
+
         # 站桩点（青绿菱形 + S 编号）
         for st in (route.stations or []):
             p = topo.plat(st.get("platform"))
@@ -1435,6 +1478,14 @@ class NewMapPageMixin:
             p1x, p1y = P(ax, pa.cy + off)
             p2x, p2y = P(bx, pb.cy + off)
             cv.create_line(p1x, p1y, p2x, p2y, fill="#f97316", width=2, arrow="last")
+
+        # 自动串联失败（不可达）-> 平台整条标红
+        for a, b in (getattr(route, "unreachable", []) or []):
+            for pid in (a, b):
+                p = topo.plat(pid)
+                if p is not None:
+                    cv.create_line(*P(p.cx0, p.cy), *P(p.cx1, p.cy),
+                                   fill="#ef4444", width=4, tags=("nm_unreach",))
 
         # 断点（红色虚线箭头 + 中点标注）
         for a, b in (self._nm.get("broken") or []):
@@ -1770,6 +1821,8 @@ class NewMapPageMixin:
 
 二、怎么连成一条能跑的路（每种工具都要点两次）
   工具「平台」：点一下平台                  = 点亮（等价旧版手绘平台；再点=熄灭）
+                                           点亮=金色描边+序号角标+灰色虚线串联预览
+                                           工具行「清空点亮」=一键清空（平台/巡逻/边/站桩）
                                             点亮会自动并入巡逻；只点亮 1 个 = 单平台挂机
   工具「走」  ：点击平台A → 再点平台B      = 同层走过去
   工具「跳」  ：A → B                       = 向上跳
@@ -1851,6 +1904,30 @@ class NewMapPageMixin:
         md, topo, route = self._nm.get("md"), self._nm.get("topo"), self._nm.get("route")
         if md is None or topo is None or route is None:
             return [{"level": "err", "text": "未载入官方图：先点「载入官方图」", "sel": None}]
+
+        # 0) 点亮平台（快捷配图）
+        _lit = [int(x) for x in (getattr(route, "lit_platforms", []) or [])]
+        if not _lit:
+            out.append({"level": "warn",
+                        "text": "还没点亮任何平台：工具选「平台」点一下要挂的平台（1 个即可挂机）",
+                        "sel": None})
+        elif len(_lit) == 1:
+            sp = route.single_span()
+            out.append({"level": "ok",
+                        "text": f"单平台挂机：p{_lit[0]} 左右端点 "
+                                f"{sp[0] if sp else '?'}..{sp[1] if sp else '?'}"
+                                f"（平台内往返，不需要连边）", "sel": ("plat", _lit[0])})
+        else:
+            out.append({"level": "ok" if not getattr(route, "unreachable", [])
+                        else "err",
+                        "text": (f"点亮 {len(_lit)} 个平台，自动串联"
+                                 + ("成功" if not getattr(route, "unreachable", [])
+                                    else f"有 {len(route.unreachable)} 处不可达")),
+                        "sel": None})
+        for a, b in (getattr(route, "unreachable", []) or []):
+            out.append({"level": "err",
+                        "text": f"不可达：p{a} → p{b}（拓扑里串不通，请补平台/绳索或改点亮顺序）",
+                        "sel": ("plat", int(a))})
 
         # 1) 拓扑连通：整圈规划
         res = self._nm_recompute_plan()

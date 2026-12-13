@@ -30,6 +30,9 @@ class NewRoute:
         self.links: list[dict] = []                    # {"id","kind","a","ax","b","bx"}
         self.patrol: list[int] = []
         self.patrol_auto: bool = True     # True=点亮平台即入巡逻；False=用户手排过
+        self.lit_platforms: list[str] = []   # 点亮的平台（按点击顺序，字符串 ID）
+        self.unreachable: list[tuple] = []   # [(a,b)] 自动串联失败的目标对
+        self._last_auto_added = 0
         self.stations: list[dict] = []       # 手绘站桩点 {"id","platform","x","y"}
         self.profile: str = self.DEFAULT_PROFILE
         self._next = 0
@@ -77,6 +80,148 @@ class NewRoute:
                 return True
         return False
 
+    # ---------------- 点亮平台（快捷配图）----------------
+    def lit_add(self, gid: int) -> bool:
+        """点亮一个平台（去重、保持点击顺序），并自动串边"""
+        gid = int(gid)
+        if self.topo.plat(gid) is None:
+            raise ValueError(f"官方平台 {gid} 不存在")
+        if gid not in self.platforms:
+            self.platforms.append(gid)
+        key = str(gid)
+        if key not in self.lit_platforms:
+            self.lit_platforms.append(key)
+        if self.patrol_auto and gid not in self.patrol:
+            self.patrol.append(gid)
+            self.auto_link(closed=True)
+        return True
+
+    def lit_remove(self, gid: int) -> bool:
+        gid = int(gid)
+        self.lit_platforms = [x for x in self.lit_platforms if str(x) != str(gid)]
+        self.del_platform(gid, cascade=True)
+        self.auto_link(closed=True)
+        return True
+
+    def lit_clear(self) -> None:
+        self.lit_platforms = []
+        self.platforms = []
+        self.patrol = []
+        self.patrol_auto = True
+        self.links = []
+        self.ropes = []
+        self.stations = []
+        self.unreachable = []
+
+    def lit_toggle(self, gid: int) -> bool:
+        return self.lit_remove(gid) if str(gid) in self.lit_platforms else self.lit_add(gid)
+
+    def lit_mode(self) -> str:
+        n = len(self.lit_platforms)
+        return "single" if n == 1 else ("multi" if n >= 2 else "none")
+
+    def single_span(self, margin_ratio: float = 0.12,
+                    margin_max: float = 8.0) -> tuple | None:
+        """单平台挂机的左右端点（向内缩，防走下台沿）"""
+        if len(self.lit_platforms) != 1:
+            return None
+        p = self.topo.plat(int(self.lit_platforms[0]))
+        if p is None:
+            return None
+        w = float(p.cx1) - float(p.cx0)
+        m = min(max(2.0, w * float(margin_ratio)), float(margin_max))
+        return (round(float(p.cx0) + m, 1), round(float(p.cx1) - m, 1))
+
+    # ---------------- 拓扑最短路（用于自动串联点亮平台）----------------
+    def _topo_edges(self):
+        """从官方拓扑构造邻接：平走 / 上跳 / 下跳 / 绳索"""
+        plats = {p.id: p for p in self.topo.platforms}
+        adj = {pid: [] for pid in plats}
+        ids = sorted(plats)
+        for i, a in enumerate(ids):
+            pa = plats[a]
+            for b in ids[i + 1:]:
+                pb = plats[b]
+                gap = max(0.0, max(pa.cx0, pb.cx0) - min(pa.cx1, pb.cx1))
+                dy = float(pb.cy) - float(pa.cy)
+                if abs(dy) <= 2.0 and gap <= 2.0:
+                    c = abs((pa.cx0 + pa.cx1) / 2 - (pb.cx0 + pb.cx1) / 2) * 0.01
+                    adj[a].append((b, "walk", c, None))
+                    adj[b].append((a, "walk", c, None))
+                elif gap <= 4.0 and abs(dy) > 2.0:
+                    c = 0.7 + abs(dy) * 0.01
+                    if dy > 0:            # b 更低
+                        adj[a].append((b, "drop", c, None))
+                        adj[b].append((a, "jump", c, None))
+                    else:                 # b 更高
+                        adj[a].append((b, "jump", c, None))
+                        adj[b].append((a, "drop", c, None))
+        for r in self.topo.ropes:
+            if r.up is None or r.down is None:
+                continue
+            adj[r.down].append((r.up, "ladder", 2.2, r.id))
+            adj[r.up].append((r.down, "drop", 2.0, r.id))
+        return adj
+
+    def _shortest(self, adj, a: int, b: int, limit: int = 4000):
+        import heapq
+        if a == b:
+            return []
+        best = {a: 0.0}
+        prev = {}
+        heap = [(0.0, a)]
+        seen = 0
+        while heap and seen < limit:
+            c, cur = heapq.heappop(heap)
+            seen += 1
+            if c > best.get(cur, 1e18):
+                continue
+            if cur == b:
+                break
+            for nxt, kind, w, rope_id in adj.get(cur, ()):
+                nc = c + w
+                if nc < best.get(nxt, 1e18):
+                    best[nxt] = nc
+                    prev[nxt] = (cur, kind, rope_id)
+                    heapq.heappush(heap, (nc, nxt))
+        if b not in best:
+            return None
+        out = []
+        cur = b
+        while cur != a:
+            p, kind, rope_id = prev[cur]
+            out.append((p, cur, kind, rope_id))
+            cur = p
+        out.reverse()
+        return out
+
+    def _ensure_lit(self, pid: int) -> None:
+        if int(pid) not in self.platforms:
+            self.platforms.append(int(pid))
+
+    def _materialize(self, a: int, b: int) -> bool:
+        """把 a->b 的最短路物化成 links/ropes；返回是否成功"""
+        if self._has_edge(a, b):
+            return True
+        adj = self._topo_edges()
+        path = self._shortest(adj, int(a), int(b))
+        if not path:
+            return False
+        for src, dst, kind, rope_id in path:
+            self._ensure_lit(src)
+            self._ensure_lit(dst)
+            ps, pd = self.topo.plat(src), self.topo.plat(dst)
+            if kind == "ladder" and rope_id is not None:
+                if not any(int(r["rid"]) == int(rope_id) for r in self.ropes):
+                    r = next((x for x in self.topo.ropes if x.id == int(rope_id)), None)
+                    if r is not None:
+                        self.ropes.append({"rid": int(r.id), "up": r.up, "down": r.down})
+                continue
+            if self._has_edge(src, dst):
+                continue
+            self.add_link(kind, src, (ps.cx0 + ps.cx1) / 2, dst, (pd.cx0 + pd.cx1) / 2)
+        return True
+
     def auto_link(self, closed: bool = True) -> int:
         """按巡逻顺序给相邻平台补往返连接（点亮即能跑）；返回新增边数"""
         pts = [int(x) for x in (self.patrol or []) if self.topo.plat(x) is not None]
@@ -91,15 +236,21 @@ class NewRoute:
             return (float(p.cx0) + float(p.cx1)) / 2.0
 
         added = 0
+        self.unreachable = []
         for a, b in pairs:
             if a == b:
                 continue
             for src, dst in ((a, b), (b, a)):
                 if self._has_edge(src, dst):
                     continue
-                kind = self._pair_kind(src, dst)
-                self.add_link(kind, src, mx(src), dst, mx(dst))
-                added += 1
+                n0 = len(self.links)
+                ok = self._materialize(src, dst)
+                if not ok:
+                    fa = self._pair_kind(src, dst)
+                    self.add_link(fa, src, mx(src), dst, mx(dst))
+                    self.unreachable.append((int(src), int(dst)))
+                added += max(1, len(self.links) - n0)
+        self._last_auto_added = added
         return added
 
     def set_patrol_manual(self, order) -> None:
@@ -209,30 +360,33 @@ class NewRoute:
 
     # ---------------- 闭环 ----------------
     def closed_loop(self) -> tuple[bool, list]:
-        """平台级闭环检查：把 links/ropes 当无向边，看巡逻点是否连成一圈"""
+        """闭环判定（宽松版，给 UI 标签用）：
+        把 links/ropes 当无向边，要求巡逻点（或点亮平台）彼此连通且 ≥2 个。
+        严格的有向可达性由 plan_patrol() 判定（含末点回首点）。
+        """
         adj = {}
         for x in self.links:
-            adj.setdefault(x["a"], set()).add(x["b"])
-            adj.setdefault(x["b"], set()).add(x["a"])
+            adj.setdefault(int(x["a"]), set()).add(int(x["b"]))
+            adj.setdefault(int(x["b"]), set()).add(int(x["a"]))
         for r in self.ropes:
             if r.get("up") is not None and r.get("down") is not None:
-                adj.setdefault(r["up"], set()).add(r["down"])
-                adj.setdefault(r["down"], set()).add(r["up"])
-        nodes = [p for p in self.patrol if p in adj]
-        if len(nodes) < 3:
+                adj.setdefault(int(r["up"]), set()).add(int(r["down"]))
+                adj.setdefault(int(r["down"]), set()).add(int(r["up"]))
+        nodes = [int(x) for x in (self.lit_platforms or [])]
+        if not nodes:
+            nodes = [int(p) for p in (self.patrol or self.platforms or [])]
+        if len(nodes) < 2:
             return False, nodes
-        # 逐点连通 + 每个点度数 >= 2（能进能出）
-        seen = {nodes[0]}
-        stack = [nodes[0]]
+        start = nodes[0]
+        seen, stack = {start}, [start]
+        want = set(nodes)
         while stack:
             cur = stack.pop()
             for nb in adj.get(cur, ()):
-                if nb in set(nodes) and nb not in seen:
+                if nb not in seen:
                     seen.add(nb)
                     stack.append(nb)
-        connected = seen == set(nodes)
-        deg_ok = all(len(adj.get(n, ()) & set(nodes)) >= 2 for n in nodes)
-        return bool(connected and deg_ok), nodes
+        return (want <= seen), nodes
 
     # ---------------- 序列化 ----------------
     def to_dict(self) -> dict:
@@ -241,7 +395,8 @@ class NewRoute:
                 "platforms": [{"id": p} for p in self.platforms],
                 "ropes": list(self.ropes), "links": list(self.links),
                 "patrol": list(self.patrol), "stations": list(self.stations),
-                "patrol_auto": bool(self.patrol_auto)}
+                "patrol_auto": bool(self.patrol_auto),
+                "lit_platforms": [str(x) for x in self.lit_platforms]}
 
     @classmethod
     def from_dict(cls, topo: Topology, d: dict) -> "NewRoute":
@@ -254,6 +409,14 @@ class NewRoute:
         r.patrol = [int(x) for x in (d.get("patrol") or [])]
         r.stations = [dict(x) for x in (d.get("stations") or [])]
         r.patrol_auto = bool(d.get("patrol_auto", not r.patrol))
+        lit = d.get("lit_platforms")
+        if lit is not None:
+            r.lit_platforms = [str(x) for x in lit]
+            for x in r.lit_platforms:
+                if int(x) not in r.platforms:
+                    r.platforms.append(int(x))
+        else:
+            r.lit_platforms = [str(x) for x in r.platforms]   # 旧 JSON：整池当作点亮列表
         r._next_st = max([int(x.get("id", 0)) for x in r.stations] + [-1]) + 1
         r._next = max([int(x.get("id", 0)) for x in r.links] + [-1]) + 1
         return r

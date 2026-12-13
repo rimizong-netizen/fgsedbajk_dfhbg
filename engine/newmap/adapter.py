@@ -44,6 +44,13 @@ def to_route_map(route, *, snap: int = 10, walk_tol: int = 14,
     for pid in route.patrol:
         if pid not in need:
             need.append(pid)
+    for x in (getattr(route, "lit_platforms", []) or []):
+        try:
+            pid = int(x)
+        except Exception:                              # noqa: BLE001
+            continue
+        if pid not in need:
+            need.append(pid)
     for st in getattr(route, "stations", []) or []:
         pid = int(st.get("platform", -1))
         if pid >= 0 and pid not in need:
@@ -88,6 +95,22 @@ def to_route_map(route, *, snap: int = 10, walk_tol: int = 14,
                              a, int(round(float(lk["ax"]))),
                              b, int(round(float(lk["bx"])))))
 
+    # ---- ① 单平台挂机：自动生成左右两个内缩端点（平台内往返）----
+    try:
+        span = route.single_span() if hasattr(route, "single_span") else None
+    except Exception:                                  # noqa: BLE001
+        span = None
+    _hand0 = list(getattr(route, "stations", []) or [])
+    if span is not None and not _hand0:
+        pid = int(str(route.lit_platforms[0])) if getattr(route, "lit_platforms", None) else None
+        p = rm.platform(pid) if pid is not None else None
+        if p is not None:
+            x1, x2 = span
+            rm.stations.append(Station(0, pid, int(round(x1)), int(p.y)))
+            rm.stations.append(Station(1, pid, int(round(x2)), int(p.y)))
+            log(f"[newmap] 单平台挂机: p{pid} 端点 x={round(x1,1)}..{round(x2,1)}（平台内往返）")
+            return rm
+
     # ---- 站桩点：优先用户手绘 stations；为空才回退巡逻顺序 ----
     hand = list(getattr(route, "stations", []) or [])
     if hand:
@@ -105,7 +128,8 @@ def to_route_map(route, *, snap: int = 10, walk_tol: int = 14,
                                        int(round(x)), int(round(y))))
         return rm
 
-    _order = list(route.patrol) or list(route.platforms)   # 空则用点亮平台（单平台可挂机）
+    _lit = [int(x) for x in (getattr(route, "lit_platforms", []) or [])]
+    _order = _lit or list(route.patrol) or list(route.platforms)
     for k, pid in enumerate(_order):
         if pid not in have:
             log(f"[newmap] 巡逻平台 p{pid} 不在本路线里，已跳过")
