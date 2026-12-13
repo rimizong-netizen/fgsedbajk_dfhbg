@@ -123,8 +123,26 @@ class NewMapPageMixin:
                   bg=T.BG_CARD, fg=T.TEXT, relief="flat").pack(side="left", padx=(10, 0))
         tk.Button(bar2, text="清空", command=self._nm_clear,
                   bg=T.BG_CARD, fg=T.TEXT, relief="flat").pack(side="left", padx=(4, 0))
-        tk.Label(bar2, text="（滚轮缩放；两次点击画连接；绳索点青线；巡逻排顺序；站桩点平台）",
-                 bg=T.BG_APP, fg=T.TEXT_MUTED).pack(side="left", padx=8)
+        ttk.Separator(bar2, orient="vertical").pack(side="left", fill="y", padx=6)
+        self.v_nm_show_bg = tk.BooleanVar(value=True)
+        tk.Checkbutton(bar2, text="显示底图", variable=self.v_nm_show_bg,
+                       command=self._nm_draw, bg=T.BG_APP, fg=T.TEXT,
+                       selectcolor=T.BG_CARD, activebackground=T.BG_APP,
+                       activeforeground=T.TEXT, highlightthickness=0).pack(side="left")
+        tk.Label(bar2, text=" 透明度", bg=T.BG_APP, fg=T.TEXT_MUTED).pack(side="left")
+        self.v_nm_bg_alpha = tk.DoubleVar(value=0.45)
+        self.sc_nm_bg = tk.Scale(bar2, from_=0.10, to=1.00, resolution=0.05,
+                                 orient="horizontal", length=90, showvalue=False,
+                                 variable=self.v_nm_bg_alpha,
+                                 command=self._nm_bg_alpha_changed,
+                                 bg=T.BG_APP, fg=T.TEXT, troughcolor=T.BG_CARD,
+                                 highlightthickness=0, bd=0)
+        self.sc_nm_bg.pack(side="left", padx=(2, 2))
+        self.lbl_nm_bg_alpha = tk.Label(bar2, text="0.45", width=4, bg=T.BG_APP,
+                                        fg="#7fe0a8")
+        self.lbl_nm_bg_alpha.pack(side="left")
+        tk.Label(bar2, text="  （滚轮缩放；两次点击画连线）",
+                 bg=T.BG_APP, fg=T.TEXT_MUTED).pack(side="left", padx=(6, 0))
 
         # ---------- 主体 ----------
         body = tk.Frame(fr, bg=T.BG_APP)
@@ -193,7 +211,8 @@ class NewMapPageMixin:
                     "kf": Kalman1D(), "sel": None, "pend": None, "undo": [],
                     "path": None, "scale": 2.0, "after": None, "log": [],
                     "last_visible": False, "saved_snap": None,
-                    "drag": None, "menu": None}
+                    "drag": None, "menu": None,
+                    "bg_key": None, "bg_tk": None}
         self._nm_log("新页面就绪：先点「载入官方图」，再用工具画路线")
         try:
             self._nm_load_map()
@@ -537,7 +556,8 @@ class NewMapPageMixin:
             self._nm_log(f"载入官方图失败: {e!r}")
             return
         self._nm.update(md=md, topo=topo, route=NewRoute(topo, mid),
-                        planner=None, sel=None, pend=None, path=None)
+                        planner=None, sel=None, pend=None, path=None,
+                        bg_key=None, bg_tk=None)
         self._nm_preview_only(f"载入官方图 {mid}")
         self._nm_log(f"官方图 {mid}: 平台 {len(topo.platforms)} / 绳索 {len(topo.ropes)} "
                      f"/ 传送门 {len(topo.portals)} canvas {md.canvas_w}x{md.canvas_h}")
@@ -1071,6 +1091,51 @@ class NewMapPageMixin:
         lk = next((x for x in self._nm["route"].links if int(x["id"]) == int(lid)), None)
         self._nm_after_edit(f"连接 #{lid} {which} 拖拽到 {lk[which] if lk else '?'}")
 
+    # =============================================================== 底图（P1-6）
+    def _nm_bg_alpha_changed(self, _v=None) -> None:
+        try:
+            self.lbl_nm_bg_alpha.config(text=f"{float(self.v_nm_bg_alpha.get()):.2f}")
+        except Exception:                              # noqa: BLE001
+            pass
+        self._nm_draw()
+
+    BG_RGB = (11, 14, 18)          # 与画布底色 #0b0e12 一致
+
+    def _nm_bg_image(self, md, s: float, alpha: float):
+        """按 (map_id, 图对象, 缩放, 透明度) 缓存底图；返回 PhotoImage 或 None"""
+        if md is None or getattr(md, "canvas", None) is None:
+            return None
+        try:
+            tw = max(1, int(round(md.canvas_w * s)))
+            th = max(1, int(round(md.canvas_h * s)))
+            key = (md.map_id, id(md.canvas), round(float(s), 3), round(float(alpha), 2))
+            if self._nm.get("bg_key") == key and self._nm.get("bg_tk") is not None:
+                return self._nm["bg_tk"]
+            import numpy as np
+            import cv2
+            from PIL import Image, ImageTk
+
+            rgb = cv2.cvtColor(md.canvas, cv2.COLOR_BGR2RGB)
+            interp = cv2.INTER_AREA if (tw < rgb.shape[1] or th < rgb.shape[0]) else cv2.INTER_NEAREST
+            img = cv2.resize(rgb, (tw, th), interpolation=interp)
+            a = float(alpha)
+            if a < 1.0:
+                bg = np.array(self.BG_RGB, dtype=np.float32)
+                out = img.astype(np.float32) * a + bg * (1.0 - a)
+                img = np.clip(out, 0, 255).astype(np.uint8)
+            tk_img = ImageTk.PhotoImage(Image.fromarray(img))
+            self._nm["bg_key"] = key
+            self._nm["bg_tk"] = tk_img          # 强引用，防 GC 白屏
+            return tk_img
+        except Exception as e:                   # noqa: BLE001
+            self._nm["bg_key"] = None
+            self._nm["bg_tk"] = None
+            try:
+                self._nm_log(f"底图渲染失败(忽略): {e!r}")
+            except Exception:                    # noqa: BLE001
+                pass
+            return None
+
     # =============================================================== 绘制
     def _nm_draw(self) -> None:
         cv = self.nm_cv
@@ -1087,8 +1152,22 @@ class NewMapPageMixin:
         def P(x, y):
             return (ox + x * s, oy + y * s)
 
+        # 底图（最底层）：显示开关 + 透明度 + 缩放缓存
+        try:
+            show_bg = bool(getattr(self, "v_nm_show_bg", None) and self.v_nm_show_bg.get())
+        except Exception:                          # noqa: BLE001
+            show_bg = False
+        if show_bg:
+            try:
+                alpha = float(getattr(self, "v_nm_bg_alpha", None).get())
+            except Exception:                      # noqa: BLE001
+                alpha = 0.45
+            tk_img = self._nm_bg_image(md, s, alpha)
+            if tk_img is not None:
+                cv.create_image(int(round(ox)), int(round(oy)), anchor="nw",
+                                image=tk_img, tags=("bg",))
         cv.create_rectangle(ox, oy, ox + md.canvas_w * s, oy + md.canvas_h * s,
-                            outline="#243040")
+                            outline="#243040", tags=("border",))
         in_route = set(route.platforms)
         # 平台
         for p in topo.platforms:
