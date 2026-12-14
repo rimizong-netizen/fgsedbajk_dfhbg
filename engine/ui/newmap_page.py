@@ -13,6 +13,8 @@
 """
 from __future__ import annotations
 
+import io
+import json
 import os
 import time
 import tkinter as tk
@@ -46,7 +48,24 @@ class NewMapPageMixin:
         # ── 第 1 行：地图 / 方案 / 文件操作 ──
         self.v_nm_map = tk.StringVar(value=self._nm_default_map())
         tk.Label(bar1, text="地图", bg=T.BG_APP, fg=T.TEXT_MUTED).pack(side="left")
-        tk.Entry(bar1, textvariable=self.v_nm_map, width=12).pack(side="left", padx=(2, 4))
+        # 中文名/编号 检索下拉：输入即过滤，选中或回车 = 载入该图官方图
+        self.v_nm_map_q = tk.StringVar(value="")
+        self._nm_map_all = []                    # 全量候选（懒加载）
+        self.cb_nm_map = ttk.Combobox(bar1, textvariable=self.v_nm_map_q,
+                                      values=[], width=26)
+        self.cb_nm_map.pack(side="left", padx=(2, 4))
+        self.cb_nm_map.bind("<KeyRelease>", self._nm_map_filter)
+        self.cb_nm_map.bind("<<ComboboxSelected>>", self._nm_map_pick)
+        self.cb_nm_map.bind("<Return>", self._nm_map_pick)
+        self.cb_nm_map.bind("<FocusIn>", self._nm_map_focusin)
+        # 代号被代码改写时（切方案/应用路线）同步显示文本
+        try:
+            self.v_nm_map.trace_add("write", lambda *_: self._nm_map_sync_label())
+        except Exception:                            # noqa: BLE001 — 老 Tk 用 trace
+            try:
+                self.v_nm_map.trace("w", lambda *_: self._nm_map_sync_label())
+            except Exception:                        # noqa: BLE001
+                pass
         tk.Label(bar1, text="方案", bg=T.BG_APP, fg=T.TEXT_MUTED).pack(side="left")
         self.v_nm_profile = tk.StringVar(value="default")
         self.cb_nm_profile = ttk.Combobox(bar1, textvariable=self.v_nm_profile,
@@ -407,6 +426,118 @@ class NewMapPageMixin:
         except Exception:                              # noqa: BLE001
             desc = "-"
         self._nm_log(f"{why}（预览：未改挂机配置，当前生效 = {desc}）")
+
+    # ---------------- 地图检索下拉（中文名 / 编号） ----------------
+    def _nm_map_catalog(self) -> list:
+        """["勇士部落东入口 · 金银岛 · 101040000", ...]，按名字排序"""
+        if self._nm_map_all:
+            return self._nm_map_all
+        items = []
+        try:
+            import json as _json
+            root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+            p = os.path.join(root, "vision", "templates", "map_mobs.json")
+            d = _json.load(io.open(p, encoding="utf-8"))
+            for mid, e in (d.get("maps") or {}).items():
+                nm = str((e or {}).get("name") or "").strip() or f"未命名{mid}"
+                area = str((e or {}).get("street") or (e or {}).get("world") or "").strip()
+                items.append(f"{nm} · {area} · {mid}" if area else f"{nm} · {mid}")
+        except Exception as e:                       # noqa: BLE001
+            self._nm_log(f"地图库读取失败(可手填代号): {e!r}")
+        if not items:
+            items = [f"{self.v_nm_map.get() or '101040000'}"]
+        self._nm_map_all = sorted(items, key=lambda x: x.split(" · ")[0])
+        return self._nm_map_all
+
+    def _nm_map_label(self, mid: str) -> str:
+        """代号 -> "名称 · 区域 · 代号"（找不到就原样返回代号）"""
+        mid = str(mid or "").strip()
+        if not mid:
+            return ""
+        for it in self._nm_map_catalog():
+            if it.endswith(" · " + mid) or it == mid:
+                return it
+        return mid
+
+    def _nm_map_sync_label(self) -> None:
+        """代号变了就把下拉框文本同步成"名称 · 区域 · 代号" """
+        try:
+            cur = str(self.v_nm_map.get() or "").strip()
+            want = self._nm_map_label(cur) if cur else ""
+            if want and self.v_nm_map_q.get() != want:
+                self.v_nm_map_q.set(want)
+        except Exception:                            # noqa: BLE001
+            pass
+
+    def _nm_map_focusin(self, _e=None) -> None:
+        """首次聚焦时把全量候选挂上（懒加载，避免启动变慢）"""
+        try:
+            if len(self.cb_nm_map.cget("values") or ()) == 0:
+                self.cb_nm_map.configure(values=self._nm_map_catalog())
+            self._nm_map_sync_label()
+        except Exception:                            # noqa: BLE001
+            pass
+
+    def _nm_map_filter(self, _e=None) -> None:
+        """输入即过滤：中文名 / 区域 / 代号 片段都命中；空 = 全量"""
+        try:
+            q = str(self.v_nm_map_q.get() or "").strip().lower()
+            allv = self._nm_map_catalog()
+            if not q:
+                self.cb_nm_map.configure(values=allv)
+                return
+            hit = [v for v in allv if q in str(v).lower()]
+            self.cb_nm_map.configure(values=hit or allv)
+            if hit:
+                try:
+                    self.cb_nm_map.event_generate("<Down>")
+                except Exception:                    # noqa: BLE001
+                    pass
+        except Exception:                            # noqa: BLE001
+            pass
+
+    @staticmethod
+    def _nm_map_parse_id(text: str) -> str:
+        """从"名称 · 区域 · 101040000"或"101040000"里取地图代号"""
+        t = str(text or "").strip()
+        if not t:
+            return ""
+        if " · " in t:
+            t = t.rsplit(" · ", 1)[-1].strip()
+        digits = "".join(ch for ch in t if ch.isdigit())
+        return digits
+
+    def _nm_map_pick(self, _e=None) -> None:
+        """选中/回车 -> 设代号 + 载入该图官方图"""
+        try:
+            pick = str(self.cb_nm_map.get() or self.v_nm_map_q.get() or "").strip()
+            mid = self._nm_map_parse_id(pick)
+            if not mid:
+                self._nm_log(f"没识别出地图代号: {pick!r}（可只填数字代号）")
+                return
+            label = self._nm_map_label(mid)
+            # 先探测官方图数据是否存在：缺数据时**不要**清掉当前画布
+            try:
+                MapData(mid)
+            except Exception as e:                   # noqa: BLE001
+                cur = ""
+                try:
+                    cur = str((self._nm.get("route") or object()).map_id or "")
+                except Exception:                    # noqa: BLE001
+                    cur = ""
+                self._nm_log(f"{label}：本机缺该图官方数据（{type(e).__name__}），未切换。"
+                             f"可用代号手填，或把 geom/{mid}.geom.json 补进 data/world")
+                if cur:
+                    self.v_nm_map.set(cur)
+                    self.v_nm_map_q.set(self._nm_map_label(cur))
+                return
+            self.v_nm_map.set(mid)
+            self.v_nm_map_q.set(label)
+            if label != mid:
+                self._nm_log(f"选择地图: {label}")
+            self._nm_load_map()
+        except Exception as e:                       # noqa: BLE001
+            self._nm_log(f"选择地图失败: {e!r}")
 
     def _nm_default_map(self) -> str:
         try:
@@ -1384,6 +1515,10 @@ class NewMapPageMixin:
 
     # =============================================================== 绘制
     def _nm_draw(self) -> None:
+        try:
+            self._nm_map_sync_label()           # 代号 -> 下拉显示文本（幂等）
+        except Exception:                        # noqa: BLE001
+            pass
         cv = self.nm_cv
         cv.delete("all")
         md, topo, route = self._nm["md"], self._nm["topo"], self._nm["route"]
