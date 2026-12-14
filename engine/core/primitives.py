@@ -46,7 +46,9 @@ class Primitives:
         self.ops_skipped = 0
         self._lk = threading.RLock()   # 注入序列串行化 (P1-1)
         self._held_dir = None
-        self._held_climb = None      # 爬梯键 (up/down) 独立跟踪: 可与方向键同时按住
+        self._held_climb = None
+        self.up_guard = None          # 禁↑区回调（挂机主循环注入）
+        self._up_block_log_t = 0.0      # 爬梯键 (up/down) 独立跟踪: 可与方向键同时按住
         self._held_pickup = False    # 自动拾取: 拾取键是否按着 (长按式)
         self.last_conf = 1.0
         self.direction_guard = None  # 返回 True 时暂时禁止导航方向注入
@@ -170,6 +172,33 @@ class Primitives:
         self.ops_ok += int(ok)
         return ok
 
+    # ---------------- 禁↑区（隐藏传送门）底层拦截 ----------------
+    # up_guard: 可选回调，返回 True 表示"当前不允许按 ↑"（由挂机主循环按黄点坐标判定）
+    def _up_blocked(self, _why: str = "") -> bool:
+        g = getattr(self, "up_guard", None)
+        if not callable(g):
+            return False
+        try:
+            blocked = bool(g())
+        except Exception:                              # noqa: BLE001
+            blocked = False
+        if blocked:
+            try:
+                if getattr(self, "_held_climb", None):
+                    self.inj.key_up(self._held_climb)
+                    self._held_climb = None
+            except Exception:                          # noqa: BLE001
+                pass
+            try:
+                import time as _t
+                now = _t.monotonic()
+                if now - float(getattr(self, "_up_block_log_t", 0.0) or 0.0) > 5.0:
+                    self._up_block_log_t = now
+                    print(f"[guard] 禁↑区拦截：不按 ↑（{_why}）")
+            except Exception:                          # noqa: BLE001
+                pass
+        return blocked
+
     @_serialized
     def climb_start(self, direction: str) -> bool:
         """按住 up/down **不放** (爬梯键独立跟踪: 可与方向键同时按住)。
@@ -177,6 +206,8 @@ class Primitives:
         游戏(怀旧服)实测: 站着按住 ↑ 不会抓梯 (见 climb_mount); 挂上梯子后
         按住 ↑/↓ 才持续升降, 到目标高度才松 (对齐麦嘟嘟 _execute_climb)。
         """
+        if str(direction).lower() == "up" and self._up_blocked("climb_start"):
+            return False
         if self._held_climb == direction:
             return True
         if self._held_climb:
@@ -207,6 +238,8 @@ class Primitives:
         为什么不是站着按 ↑: 游戏(怀旧服)里站在梯子上/下方按 ↑ 不抓梯,
         必须在梯子下方左侧/右侧"朝梯子跳"的同时按 ↑ 才挂得上。
         """
+        if str(climb_key or "up").lower() == "up" and self._up_blocked("climb_mount"):
+            return False
         if not self._direction_allowed(force):
             return False
         # ⚠ 2026-10-25 关键 bug 修复: 这里原来写成 `if self._pass(): return False`
@@ -318,6 +351,8 @@ class Primitives:
     @_serialized
     def key_tap(self, name: str, ms: float = 90.0) -> bool:
         """通用单键短按 (传送门按上键 / 瞬移技能键)"""
+        if str(name).lower() in ("up", "8") and self._up_blocked("key_tap"):
+            return False
         if not self._pass():
             return False
         h = self._jitter(ms, 0.2, 50)

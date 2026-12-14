@@ -325,6 +325,19 @@ def exec_ladder(nav, now, dot, plat):
             print(f"[nav] 爬梯站定按{dirn} #{nav._climb_mounts}/"
                   f"{_CLIMB_MOUNT_MAX} (x={x:.0f} 梯x={ld.x} Δ{_dz:.0f} "
                   f"y={y:.0f}→{goal_p.y})")
+        elif abs(float(x) - float(ld.x)) > max(
+                float(_LADDER_ALIGN_TOL),
+                float(getattr(nav, "ladder_trigger_px", 0.0) or 0.0)) \
+                and nav._climb_mounts < _CLIMB_MOUNT_MAX:
+            # ★ 横向没对齐（>trigger）就先走近，绝不歪着跳+按↑（隐藏门就在旁边）
+            _d = "right" if float(ld.x) > float(x) else "left"
+            nav._t_next = now + nav.burst_s * 0.5
+            nav._climb_mounts += 1          # 计入预算，防原地无限对位
+            ok = nav.prim.walk(_d, max(45.0, nav.burst_s * 600.0))
+            if ok:
+                nav.last_dir = _d
+                nav._notify_direction(_d)
+            return ok
         elif _dz <= max(nav.climb_jump_range, _CLIMB_JUMP_RANGE) or \
                 (nav._climb_mounts >= _CLIMB_JUMP_FORCE
                  and _dz <= nav.climb_jump_range * 2):

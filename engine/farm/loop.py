@@ -180,6 +180,10 @@ class FarmLoop:
                                 and bool(self.st.get("gate", False)),
                                 self.st.get("conf", 0.0))
         self.prim = Primitives(injector, self.gate_fn)
+        try:
+            self.prim.up_guard = self._up_blocked_now
+        except Exception:                      # noqa: BLE001
+            pass
         # ★ 方向锁接线: 战斗转身保护窗 / 停步打期间禁止导航抢方向键
         #   (以前这个回调一直是 None -> 20Hz 攻击线程与导航线程抢同一份按键账本)
         self.prim.direction_guard = self._direction_guard
@@ -1230,6 +1234,9 @@ class FarmLoop:
                                  dot_src=self._fresh_route_dot,
                                  can_move=self._nav_can_move)
             self.nav.on_direction = self._set_facing
+            _zones = (rm.params or {}).get("no_up_zones") or []
+            print(f"[route] 禁↑区: {len(_zones)} 个"
+                  + ("（隐藏传送门防误触已启用）" if _zones else "（未设置）"))
             print(f"[route] 路线加载(新/newmap): {name}  {rm.counts_text()}"
                   f"  底图=不使用(官方canvas {md.canvas_w}x{md.canvas_h})")
             print(f"[nav] 新路线导航就绪: burst={rt.get('burst_ms', 100)}ms "
@@ -2705,6 +2712,25 @@ class FarmLoop:
         return bool(d.allow_move)
 
     # ---- 掉线自动检测 + 自动登录 ----
+    def _up_blocked_now(self) -> bool:
+        """当前黄点是否落在禁↑区（隐藏传送门）；供 Primitives.up_guard 调用"""
+        try:
+            rm = getattr(self, "route_map", None)
+            zones = (getattr(rm, "params", {}) or {}).get("no_up_zones") or []
+            if not zones:
+                return False
+            pos = (self.st or {}).get("wc") or getattr(self, "_dot_route", None)
+            if not pos:
+                return False
+            x, y = float(pos[0]), float(pos[1])
+            for z in zones:
+                if (abs(x - float(z.get("x", 0.0))) <= float(z.get("rx", 5.0))
+                        and abs(y - float(z.get("y", 0.0))) <= float(z.get("ry", 4.0))):
+                    return True
+        except Exception:                              # noqa: BLE001
+            return False
+        return False
+
     def _tick_map_guard(self, now: float, frame) -> bool:
         """意外切图兜底。返回 True = 判定为"可能已换图"，调用方应跳过导航。
 
