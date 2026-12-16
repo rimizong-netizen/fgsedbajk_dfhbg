@@ -51,13 +51,17 @@ class NewMapPageMixin:
         # 中文名/编号 检索下拉：输入即过滤，选中或回车 = 载入该图官方图
         self.v_nm_map_q = tk.StringVar(value="")
         self._nm_map_all = []                    # 全量候选（懒加载）
+        self._nm_map_typing = False          # 用户正在输入（此时不许程序改写文本）
         self.cb_nm_map = ttk.Combobox(bar1, textvariable=self.v_nm_map_q,
-                                      values=[], width=26)
+                                      values=[], width=26, state="normal",
+                                      takefocus=True)
         self.cb_nm_map.pack(side="left", padx=(2, 4))
         self.cb_nm_map.bind("<KeyRelease>", self._nm_map_filter)
+        self.cb_nm_map.bind("<Key>", self._nm_map_keypress)
         self.cb_nm_map.bind("<<ComboboxSelected>>", self._nm_map_pick)
         self.cb_nm_map.bind("<Return>", self._nm_map_pick)
         self.cb_nm_map.bind("<FocusIn>", self._nm_map_focusin)
+        self.cb_nm_map.bind("<FocusOut>", self._nm_map_focusout)
         # 代号被代码改写时（切方案/应用路线）同步显示文本
         try:
             self.v_nm_map.trace_add("write", lambda *_: self._nm_map_sync_label())
@@ -459,9 +463,21 @@ class NewMapPageMixin:
                 return it
         return mid
 
-    def _nm_map_sync_label(self) -> None:
-        """代号变了就把下拉框文本同步成"名称 · 区域 · 代号" """
+    def _nm_map_sync_label(self, force: bool = False) -> None:
+        """代号变了就把下拉框文本同步成"名称 · 区域 · 代号"
+
+        用户正在输入（_nm_map_typing）或输入框有焦点且内容与规范名不同 → **不改文本**，
+        否则 _nm_draw 每次刷新都会把正在打的字冲掉（表现为"点进去打不了字"）。
+        """
         try:
+            if not force:
+                if getattr(self, "_nm_map_typing", False):
+                    return
+                try:
+                    if self.root.focus_get() is self.cb_nm_map:
+                        return
+                except Exception:                    # noqa: BLE001
+                    pass
             cur = str(self.v_nm_map.get() or "").strip()
             want = self._nm_map_label(cur) if cur else ""
             if want and self.v_nm_map_q.get() != want:
@@ -470,11 +486,31 @@ class NewMapPageMixin:
             pass
 
     def _nm_map_focusin(self, _e=None) -> None:
-        """首次聚焦时把全量候选挂上（懒加载，避免启动变慢）"""
+        """聚焦：挂全量候选（懒加载）+ 全选现有文本（方便直接覆盖输入）"""
         try:
             if len(self.cb_nm_map.cget("values") or ()) == 0:
                 self.cb_nm_map.configure(values=self._nm_map_catalog())
-            self._nm_map_sync_label()
+            self._nm_map_typing = False          # 刚聚焦还没开始打字
+            try:
+                self.cb_nm_map.select_range(0, "end")
+                self.cb_nm_map.icursor("end")
+            except Exception:                    # noqa: BLE001
+                pass
+        except Exception:                            # noqa: BLE001
+            pass
+
+    def _nm_map_focusout(self, _e=None) -> None:
+        """离开输入框：结束输入态，并把文本恢复成当前代号的规范名"""
+        try:
+            self._nm_map_typing = False
+            self._nm_map_sync_label(force=True)
+        except Exception:                            # noqa: BLE001
+            pass
+
+    def _nm_map_keypress(self, _e=None) -> None:
+        """有任何按键 = 进入输入态（此后 _nm_draw 不会覆盖文本）"""
+        try:
+            self._nm_map_typing = True
         except Exception:                            # noqa: BLE001
             pass
 
@@ -488,11 +524,9 @@ class NewMapPageMixin:
                 return
             hit = [v for v in allv if q in str(v).lower()]
             self.cb_nm_map.configure(values=hit or allv)
-            if hit:
-                try:
-                    self.cb_nm_map.event_generate("<Down>")
-                except Exception:                    # noqa: BLE001
-                    pass
+            # 注意：这里**不能** event_generate("<Down>") —— 每次按键都弹下拉会把
+            # 焦点/键盘焦点抢到列表上，导致后续按键打不进输入框（用户反馈"无法输入"）。
+            # 想展开时由用户自己按 ↓ 或点右侧箭头。
         except Exception:                            # noqa: BLE001
             pass
 
@@ -513,9 +547,17 @@ class NewMapPageMixin:
             pick = str(self.cb_nm_map.get() or self.v_nm_map_q.get() or "").strip()
             mid = self._nm_map_parse_id(pick)
             if not mid:
+                # 只打了中文名（如「射手村」）→ 取过滤结果第一条（名称排序，最接近的在前）
+                vals = list(self.cb_nm_map.cget("values") or ())
+                if vals:
+                    pick = str(vals[0])
+                    mid = self._nm_map_parse_id(pick)
+                    self._nm_log(f"按输入匹配到: {pick}")
+            if not mid:
                 self._nm_log(f"没识别出地图代号: {pick!r}（可只填数字代号）")
                 return
             label = self._nm_map_label(mid)
+            self._nm_map_typing = False          # 选中即结束输入态
             # 先探测官方图数据是否存在：缺数据时**不要**清掉当前画布
             try:
                 MapData(mid)
