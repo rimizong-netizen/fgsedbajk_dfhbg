@@ -439,8 +439,23 @@ class NewMapPageMixin:
         items = []
         try:
             import json as _json
-            root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-            p = os.path.join(root, "vision", "templates", "map_mobs.json")
+            import sys as _sys
+            rel = os.path.join("vision", "templates", "map_mobs.json")
+            cands = []
+            # 源码目录（打包后 = _MEI，官方数据就在里面）
+            cands.append(os.path.join(
+                os.path.dirname(os.path.dirname(os.path.abspath(__file__))), rel))
+            # 运行目录 / exe 目录 / exe 同级的 engine 目录
+            try:
+                cands.append(os.path.join(os.getcwd(), rel))
+            except Exception:                        # noqa: BLE001
+                pass
+            _exe = getattr(_sys, "executable", "") or ""
+            if _exe:
+                _ed = os.path.dirname(_exe)
+                cands.append(os.path.join(_ed, rel))
+                cands.append(os.path.join(_ed, "engine", rel))
+            p = next((x for x in cands if os.path.exists(x)), cands[0])
             d = _json.load(io.open(p, encoding="utf-8"))
             for mid, e in (d.get("maps") or {}).items():
                 nm = str((e or {}).get("name") or "").strip() or f"未命名{mid}"
@@ -448,6 +463,9 @@ class NewMapPageMixin:
                 items.append(f"{nm} · {area} · {mid}" if area else f"{nm} · {mid}")
         except Exception as e:                       # noqa: BLE001
             self._nm_log(f"地图库读取失败(可手填代号): {e!r}")
+        if len(items) < 10:
+            self._nm_log(f"地图库没找到或不全（候选 {len(items)} 条）: {p if 'p' in dir() else '?'}"
+                         " —— 检索将退化为手填代号")
         if not items:
             items = [f"{self.v_nm_map.get() or '101040000'}"]
         self._nm_map_all = sorted(items, key=lambda x: x.split(" · ")[0])

@@ -35,6 +35,8 @@ a = Analysis(
          'rapidocr_onnxruntime/models'),
         (_sp('rapidocr_onnxruntime', 'config.yaml'), 'rapidocr_onnxruntime'),
         ('vision/templates/monster_names.json', 'vision/templates'),
+        # 地图名库（地图检索下拉的候选来源：1050 张图 名称/区域/代号）
+        ('vision/templates/map_mobs.json', 'vision/templates'),
         ('assets/monster_boar_left.png', 'assets'),
         ('assets/monster_boar_right.png', 'assets'),
         ('assets/monster_boar_hit.png', 'assets'),
