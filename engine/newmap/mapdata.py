@@ -22,15 +22,56 @@ def _engine_root() -> str:
     return os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 
+# 外部完整数据集候选（本机实测 D:/mxd-map-full 有 16366 张 geom）
+_EXTERNAL_DIRS = ("D:/mxd-map-full", "D:/mxd-map", "E:/mxd-map-full",
+                  "E:/mxd-map", "C:/mxd-map-full")
+
+
+def _data_candidates(d: str | None = None) -> list:
+    """按优先级列出候选数据目录（去重、只保留字符串）"""
+    raw = []
+    env = os.environ.get("KINGSMAN_MAP_DATA") or ""
+    if env.strip():
+        raw.append(env.strip())
+    if d:
+        raw.append(str(d))
+    raw.append("data/world")
+    raw.extend(_EXTERNAL_DIRS)
+    out, seen = [], set()
+    for c in raw:
+        if not c:
+            continue
+        paths = []
+        if os.path.isabs(c):
+            paths = [c]
+        else:
+            for base in (_engine_root(), os.path.dirname(_engine_root())):
+                paths.append(os.path.join(base, c))
+            paths.append(os.path.join(_engine_root(), c))
+        for p in paths:
+            k = os.path.normcase(os.path.abspath(p))
+            if k in seen:
+                continue
+            seen.add(k)
+            out.append(p)
+    return out
+
+
 def resolve_data_dir(d: str | None = None) -> str:
-    d = str(d or "data/world")
-    if os.path.isabs(d) and os.path.exists(d):
-        return d
-    for base in (_engine_root(), os.path.dirname(_engine_root())):
-        p = os.path.join(base, d)
-        if os.path.exists(p):
+    """存在即用（第一个存在的目录），都不存在则回落 engine/data/world"""
+    for p in _data_candidates(d):
+        if os.path.isdir(p):
             return p
-    return os.path.join(_engine_root(), d)
+    return os.path.join(_engine_root(), str(d or "data/world"))
+
+
+def resolve_data_dir_for(map_id: str, d: str | None = None) -> str:
+    """返回**真正含**该 map_id geom 的目录；都没有则回落 resolve_data_dir()"""
+    mid = str(map_id)
+    for p in _data_candidates(d):
+        if os.path.exists(os.path.join(p, "geom", f"{mid}.geom.json")):
+            return p
+    return resolve_data_dir(d)
 
 
 class MapData:
@@ -38,7 +79,8 @@ class MapData:
 
     def __init__(self, map_id: str, data_dir: str | None = None):
         self.map_id = str(map_id)
-        self.root = resolve_data_dir(data_dir)
+        # 自动挑「确实有这张图」的数据目录（内置 1 张 → 外部完整数据集）
+        self.root = resolve_data_dir_for(self.map_id, data_dir)
         self.geom_path = os.path.join(self.root, "geom", f"{self.map_id}.geom.json")
         self.png_path = os.path.join(self.root, "maps", f"{self.map_id}.png")
         if not os.path.exists(self.geom_path):
