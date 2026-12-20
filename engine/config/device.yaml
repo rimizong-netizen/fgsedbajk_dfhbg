@@ -4,6 +4,7 @@ capture:
   vid_pid: VID_345F&PID_2131
   backend: auto
   fourcc: MJPG
+  raw_decode: true
   size:
   - 1920
   - 1080

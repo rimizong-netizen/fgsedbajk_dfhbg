@@ -105,6 +105,11 @@ class CaptureThread:
         # 采集后端: auto = MSMF 先试, 出不了帧就退 DSHOW (这台机器 MSMF 已经出不了帧)
         self._backend = str(cfg.get("backend", "auto") or "auto").strip().lower()
         self._good_api = None             # 上次真正出过帧的后端名
+        # MSMF 的 CONVERT_RGB=1 把 MJPG→BGR 的转换串行塞进 read()（本机实测 1080p 只有 16~19fps、
+        # 单帧 read 60ms+）；CONVERT_RGB=0 时 MSMF 直接交 NV12 原始字节（30fps 满速 33ms），
+        # 我们自己 cvtColor（实测 2.6ms，p95 3.7ms）——这是采集端延迟/吞吐的最大杠杆。
+        self._raw_decode = bool(cfg.get("raw_decode", True))
+        self._raw_mode = None             # "nv12" = 当前后端走原始帧自解码
         self._warm_tries = int(cfg.get("warm_frames", 4) or 4)
         # ---- V381: 打开/重连时间常数 (对齐系统「相机」: 一次协商 + 长期持有) ----
         self._reopen_wait_s = float(cfg.get("reopen_wait_s", 0.8) or 0.0)
@@ -286,6 +291,7 @@ class CaptureThread:
         分辨率必须 1920x1080(怪物模板全是 1080p 截图), 协商不到就换后端, 绝不降级。
         """
         import cv2 as _cv
+        self._raw_mode = None
         cap = None
         try:
             cap = _cv.VideoCapture(0, api)          # 2 参数(5.0 绑定只支持这个)
@@ -307,8 +313,9 @@ class CaptureThread:
                 cap.set(_cv.CAP_PROP_FPS, float(self._fps))
             except Exception:                       # noqa: BLE001
                 pass
+            _raw_try = bool(name == "msmf" and getattr(self, "_raw_decode", True))
             if name == "msmf":
-                for _k, _v in ((_cv.CAP_PROP_CONVERT_RGB, 1),
+                for _k, _v in ((_cv.CAP_PROP_CONVERT_RGB, 0 if _raw_try else 1),
                                (_cv.CAP_PROP_OPEN_TIMEOUT_MSEC,
                                 int(getattr(self, "_open_timeout_ms", 3000))),
                                (_cv.CAP_PROP_READ_TIMEOUT_MSEC,
@@ -356,13 +363,28 @@ class CaptureThread:
             # 暖机试读: 读到一帧才算可用
             _n = max(1, int(getattr(self, "_warm_tries", 3) or 1))
             t0 = time.monotonic()
+            _raw_pending = _raw_try
             for _ in range(_n):
                 try:
                     ok, fr = cap.read()
                 except Exception:                   # noqa: BLE001
                     ok, fr = False, None
                 if ok and fr is not None:
-                    return cap
+                    if _raw_pending:
+                        if self._raw_nv12_to_bgr(fr) is not None:
+                            self._raw_mode = "nv12"
+                            print(f"[capture] 原始帧直取 {name}: CONVERT_RGB=0 "
+                                  f"NV12->BGR 自解码 (绕开驱动内串行转换)")
+                            return cap
+                        # 驱动没给 NV12 -> 切回驱动内转换，下一帧重新验证是 BGR
+                        _raw_pending = False
+                        try:
+                            cap.set(_cv.CAP_PROP_CONVERT_RGB, 1)
+                        except Exception:           # noqa: BLE001
+                            pass
+                        continue
+                    if name != "msmf" or self._is_bgr_frame(fr):
+                        return cap
                 if time.monotonic() - t0 > 3.0:
                     break
             try:
@@ -377,6 +399,30 @@ class CaptureThread:
                     cap.release()
             except Exception:                       # noqa: BLE001
                 pass
+            return None
+
+    def _is_bgr_frame(self, frame) -> bool:
+        try:
+            return (frame is not None and getattr(frame, "ndim", 0) == 3
+                    and int(frame.shape[0]) == int(self._h)
+                    and int(frame.shape[1]) == int(self._w)
+                    and int(frame.shape[2]) in (3, 4))
+        except Exception:                           # noqa: BLE001
+            return False
+
+    def _raw_nv12_to_bgr(self, frame):
+        """MSMF CONVERT_RGB=0 原始帧（NV12）-> BGR；不是 NV12/形状不符返回 None。"""
+        try:
+            if frame is None:
+                return None
+            arr = np.ascontiguousarray(frame)
+            need = int(self._w) * int(self._h) * 3 // 2
+            if arr.dtype != np.uint8 or arr.size != need:
+                return None
+            yuv = arr.reshape(int(self._h) * 3 // 2, int(self._w))
+            out = cv2.cvtColor(yuv, cv2.COLOR_YUV2BGR_NV12)
+            return out if self._is_bgr_frame(out) else None
+        except Exception:                           # noqa: BLE001
             return None
 
     def _loop(self) -> None:
@@ -421,6 +467,22 @@ class CaptureThread:
                         last = time.monotonic()
                 time.sleep(0.05)
                 continue
+            if self._raw_mode:
+                _dec = self._raw_nv12_to_bgr(frame)
+                if _dec is None:
+                    if not getattr(self, "_raw_fail_logged", False):
+                        self._raw_fail_logged = True
+                        print("[capture] NV12 解码失败 -> 回退驱动内转换")
+                    self._raw_mode = None
+                    try:
+                        cap_now = self._cap
+                        if cap_now is not None:
+                            cap_now.set(cv2.CAP_PROP_CONVERT_RGB, 1)
+                    except Exception:               # noqa: BLE001
+                        pass
+                    continue
+                frame = _dec
+                now = time.monotonic()
             # 目标帧率限速 (多个消费方时取最宽松的那个)
             _tgt = self._effective_fps()
             if _tgt:
@@ -691,7 +753,8 @@ class CaptureThread:
                 "eff_fps": self._effective_fps(),
                 "shm_on": bool(getattr(self, "_shm_on", False)),
                 "backend_fps": round(float(getattr(self, "_cap_fps_reported", 0.0) or 0.0), 1),
-                "buffersize": getattr(self, "_buffersize_set", 0)}
+                "buffersize": getattr(self, "_buffersize_set", 0),
+                "raw_mode": getattr(self, "_raw_mode", None)}
 
     def set_fps(self, fps: float, consumer: str = "default") -> None:
         """运行期改目标帧率 (None/0 = 不限速)。
