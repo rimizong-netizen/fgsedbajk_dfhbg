@@ -10,10 +10,23 @@ os.environ.setdefault("KINGSMAN_DRY", "1")
 os.environ.setdefault("KINGSMAN_NO_CAPTURE", "1")
 sys.path.insert(0, ROOT)
 
+# 隔离路线目录：UI 会把真实 routes_new/101040000.json（含 lit_platforms）读进来，
+# 点击会变成“熄灭”或把自检路线写回用户文件。
+import atexit                                                   # noqa: E402
+import shutil                                                   # noqa: E402
+import tempfile                                                 # noqa: E402
+
+_TEST_ROOT = tempfile.mkdtemp(prefix="kingsman_lit_test_")
+_TEST_ROUTES = os.path.join(_TEST_ROOT, "config", "routes_new")
+os.makedirs(_TEST_ROUTES, exist_ok=True)
+atexit.register(shutil.rmtree, _TEST_ROOT, True)
+
 from newmap.mapdata import MapData                      # noqa: E402
 from newmap.topology import Topology                    # noqa: E402
 from newmap.route import NewRoute                       # noqa: E402
 from newmap.adapter import to_route_map                 # noqa: E402
+
+NewRoute.dir_path = staticmethod(lambda: _TEST_ROUTES)
 
 MID = "101040000"
 topo = Topology(MapData(MID))
