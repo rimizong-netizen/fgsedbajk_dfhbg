@@ -68,9 +68,10 @@ print(f"[6] 选中 {pick!r} -> 代号={mid}  已载入={app._nm.get('md') is not
 assert mid == "101040000" and app._nm.get("md") is not None
 
 # 选一张本机没有官方数据的图 -> 应友好失败且不清画布
-app.v_nm_map_q.set("射手村 · 金银岛 · 100000000")
+# （用不存在的代号；完整数据集下 100000000 是有的，不能拿它当“缺数据”样例）
+app.v_nm_map_q.set("999999999")
 app._nm_map_filter()
-app.cb_nm_map.set("射手村 · 金银岛 · 100000000")
+app.cb_nm_map.set("999999999")
 app._nm_map_pick()
 print(f"[6b] 缺数据图: 代号回退={app.v_nm_map.get()!r} 画布仍在={app._nm.get('md') is not None}")
 assert app.v_nm_map.get() == "101040000" and app._nm.get("md") is not None
