@@ -203,13 +203,57 @@ class MobPageMixin:
         nm = str(self.v_mobtpl_map.get() or "").strip()
         if not nm:
             return
-        # 选图 = 同时改路线与怪清单的当前图口径
-        # (resolve_map_key 是 route.file 优先, 只改 mob.map 会被覆盖 -> 下拉像没反应)
-        self.cfg.setdefault("mob", {})["map"] = nm
-        _rt = dict(self.cfg.get("route") or {})
+        _rt = self.cfg.setdefault("route", {})
         _old_rt = str(_rt.get("file") or "")
-        _rt["file"] = nm
-        self.cfg["route"] = _rt
+        if str(_rt.get("source") or "").lower() == "newmap":
+            # 新路线模式：挂机地图由 world.map_id 决定；在这里选图必须连路线一起切，
+            # 否则怪模板切了、挂机路线还是旧图（实测选 遗迹发掘地Ⅲ 仍跑旧模板/旧路）。
+            try:
+                from vision.mapmobs import map_id_for_name
+                _mid = map_id_for_name(nm)
+                from newmap.route import NewRoute
+                _rf = (os.path.join(NewRoute.dir_path(),
+                                    NewRoute.profile_filename(_mid, "default") + ".json")
+                       if _mid else "")
+            except Exception:                      # noqa: BLE001
+                _mid, _rf = "", ""
+            if not _mid or not os.path.isfile(_rf):
+                self._append(f"[mob] {nm} 没有可用的官方代号/新路线文件"
+                             f"{(' (' + _mid + ')') if _mid else ''} -> 未切换挂机地图\n",
+                             "err")
+                cur = self._mobtpl_cur_map()
+                if cur:
+                    self.v_mobtpl_map.set(cur)
+                self.cb_mobtpl_map.configure(
+                    values=list(getattr(self, "_mobtpl_all_maps", []) or []))
+                return
+            self.cfg.setdefault("world", {})["map_id"] = _mid
+            _rt["newmap_file"] = _mid
+            _rt["newmap_profile"] = "default"
+            _rt["source"] = "newmap"
+            _rt["file"] = nm
+            self.cfg.setdefault("mob", {})["map"] = nm
+            try:
+                if hasattr(self, "_nm_write_cfg"):
+                    self._nm_write_cfg(_mid, _mid, "newmap", profile="default")
+            except Exception as _e:                # noqa: BLE001
+                self._append(f"[mob] 写 farm.yaml 失败(本次运行仍生效): {_e!r}\n", "err")
+            try:
+                if hasattr(self, "v_rt_name"):
+                    self.v_rt_name.set(nm)
+                elif hasattr(self, "v_map"):
+                    self.v_map.set(nm)
+            except Exception:                      # noqa: BLE001
+                pass
+        else:
+            # 旧路线模式：沿用原行为（路线文件名 = 地图名）
+            self.cfg.setdefault("mob", {})["map"] = nm
+            _rt["file"] = nm
+            try:
+                if hasattr(self, "v_rt_name"):
+                    self.v_rt_name.set(nm)
+            except Exception:                      # noqa: BLE001
+                pass
         if _old_rt and _old_rt != nm:
             self._append(f"[mob] 当前图 {_old_rt} -> {nm} (路线与怪清单一起切; "
                          f"本次运行生效, 下次启动沿用)\n", "head")

@@ -62,6 +62,19 @@ def load_config(path: str = "config/farm.yaml") -> dict:
     data, err = load_yaml_safe(path)
     if err:
         raise RuntimeError(err)
+    # 新路线：地图名以 world.map_id 为准，把 route.file / mob.map 两个镜像就地修正。
+    # 否则 UI 的"当前图"和按图选怪会沿用旧图的 route.file（实测 101030103 仍显示
+    # 勇士部落东部入口 -> 加载了错图的怪模板）。
+    try:
+        _rt0 = data.setdefault("route", {})
+        if str(_rt0.get("source") or "").strip().lower() == "newmap":
+            from vision.mapmobs import map_name_by_id
+            _nm0 = map_name_by_id((data.get("world") or {}).get("map_id"))
+            if _nm0:
+                _rt0["file"] = _nm0
+                data.setdefault("mob", {})["map"] = _nm0
+    except Exception:  # noqa: BLE001
+        pass
     if sig is not None:
         with _CFG_LOCK:
             _CFG_CACHE[key] = (sig, data)

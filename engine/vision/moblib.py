@@ -463,6 +463,20 @@ def resolve_map_key(cfg):
     结果只加载了小幽灵)。两处不一致时以路线为准, 并同步回 mob.map。
     """
     try:
+        # ★ 新路线(newmap)口径：world.map_id 才是权威地图；route.file / mob.map 只是镜像。
+        #   切图后若旧 route.file 没跟着改（以前 newmap 页特意不碰它），按图选怪会拿到旧图清单。
+        _src = str(((cfg.get("route") or {}).get("source")) or "").strip().lower()
+        _wmid = str(((cfg.get("world") or {}).get("map_id")) or "").strip()
+        if _src == "newmap" and _wmid:
+            try:
+                from vision.mapmobs import map_name_by_id
+                _nm = map_name_by_id(_wmid)
+                if _nm:
+                    cfg.setdefault("route", {})["file"] = _nm
+                    cfg.setdefault("mob", {})["map"] = _nm
+                    return _nm
+            except Exception:  # noqa: BLE001
+                pass
         _rt = str(((cfg.get("route") or {}).get("file")) or "").strip()
         _al = str(((cfg.get("mob") or {}).get("map")) or "").strip()
         key = _rt or _al

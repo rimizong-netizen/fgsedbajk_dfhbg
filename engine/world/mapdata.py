@@ -200,6 +200,14 @@ def resolve_data_dir(data_dir: str) -> str:
 def load_map(data_dir: str, map_id: str):
     """加载失败返回 None（调用方降级为"无官方数据"模式）。"""
     try:
-        return OfficialMap(resolve_data_dir(data_dir), map_id)
+        # 官方完整数据集可能放在 KINGSMAN_MAP_DATA / C:/mxd-map-full 等外部目录
+        # （和 newmap/mapdata.py 共用同一条回退链）；只认 data/world 会让
+        # 101030103 这类没内置的图整条官方几何/视口对齐失效（黄点偏差、导航崩）。
+        try:
+            from newmap.mapdata import resolve_data_dir_for
+            root = resolve_data_dir_for(str(map_id), data_dir)
+        except Exception:  # noqa: BLE001
+            root = resolve_data_dir(data_dir)
+        return OfficialMap(root, map_id)
     except Exception:                                    # noqa: BLE001
         return None

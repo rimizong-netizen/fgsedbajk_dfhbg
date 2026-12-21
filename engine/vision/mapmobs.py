@@ -80,6 +80,37 @@ def mob_id_by_name(name: str) -> str:
     return ""
 
 
+def map_name_by_id(map_id) -> str:
+    """地图代号 -> 攻略库官方地图名（查不到返回 ""）"""
+    mid = str(map_id or "").strip()
+    if not mid:
+        return ""
+    try:
+        d = json.load(io.open(DB, encoding="utf-8")) or {}
+        mp = (d.get("maps") or {}).get(mid) or {}
+        return str(mp.get("name") or "").strip()
+    except Exception:  # noqa: BLE001
+        return ""
+
+
+def map_id_for_name(name: str) -> str:
+    """官方地图名 -> 地图代号（查不到/重名取第一个，返回 ""）"""
+    nm = str(name or "").strip()
+    if not nm:
+        return ""
+    try:
+        d = json.load(io.open(DB, encoding="utf-8")) or {}
+        ids = (d.get("by_name") or {}).get(nm)
+        if ids:
+            return str(ids[0])
+        for mid, mp in (d.get("maps") or {}).items():
+            if str((mp or {}).get("name") or "").strip() == nm:
+                return str(mid)
+    except Exception:  # noqa: BLE001
+        pass
+    return ""
+
+
 def remove_extra(map_name: str, mob_name: str, cfg=None) -> bool:
     """从"手动补怪表"里删掉一条 (否则"移除本图怪"下次重建又回来)"""
     try:

@@ -342,6 +342,14 @@ class NewMapPageMixin:
             r["newmap_profile"] = str(profile)
         r["source"] = str(source)
         r["enabled"] = True
+        try:
+            from vision.mapmobs import map_name_by_id
+            _nm_name = map_name_by_id(map_id)
+            if _nm_name:
+                r["file"] = _nm_name
+                data.setdefault("mob", {})["map"] = _nm_name
+        except Exception:                          # noqa: BLE001
+            pass
         dump_yaml_atomic(p, data, y)
         return p
 
@@ -368,7 +376,10 @@ class NewMapPageMixin:
                 self.v_nm_map.set(mid)
         except Exception:                              # noqa: BLE001
             pass
-        # 内存配置同步（不碰 route.file，避免 v_rt_name -> v_map 联动）
+        # 内存配置同步：新路线的地图名以 world.map_id 的官方名为准，
+        # route.file / mob.map 是它的镜像（按图选怪、控制中心显示都读它们）。
+        # 以前这里特意不碰 route.file -> 切到 101030103 后仍挂着旧图名
+        # “勇士部落东部入口”，怪物模板加载成旧图清单（识别不到怪）。
         try:
             cfg = getattr(self, "cfg", None)
             if isinstance(cfg, dict):
@@ -378,6 +389,21 @@ class NewMapPageMixin:
                 rt["newmap_profile"] = str(profile or "default")
                 rt["source"] = "newmap"
                 rt["enabled"] = True
+                try:
+                    from vision.mapmobs import map_name_by_id
+                    _off_nm = map_name_by_id(mid)
+                except Exception:                  # noqa: BLE001
+                    _off_nm = ""
+                if _off_nm:
+                    rt["file"] = _off_nm
+                    cfg.setdefault("mob", {})["map"] = _off_nm
+                    try:
+                        if hasattr(self, "v_rt_name"):
+                            self.v_rt_name.set(_off_nm)   # trace -> v_map
+                        elif hasattr(self, "v_map"):
+                            self.v_map.set(_off_nm)
+                    except Exception:              # noqa: BLE001
+                        pass
         except Exception:                              # noqa: BLE001
             pass
         try:
