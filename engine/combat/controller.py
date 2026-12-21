@@ -17,6 +17,7 @@ import time
 
 from vision.observer import MobHudObserver
 from vision.name import NameTagDetector     # 模块级: 灯泡/名牌两个分支都要用
+from vision.facing import FacingEngine      # 02 方案: 视觉朝向 + 攻击动作锁
 
 
 class CombatController:
@@ -86,10 +87,6 @@ class CombatController:
             _mo0.get("target_unreachable_cooldown_s", 2.0) or 2.0)
         self.combat_vertical_chase = bool(
             _mo0.get("combat_vertical_chase_enabled", False))
-        self.target_facing_dead_zone = float(
-            _mo0.get("target_facing_dead_zone_px", 24) or 24)
-        self.target_turn_tap_ms = float(
-            _mo0.get("target_turn_tap_ms", 100) or 100)
         self.target_turn_guard_s = max(
             0.0, float(_mo0.get("target_turn_guard_ms", 280) or 0) / 1000.0)
         self.approach_step_ms = float(
@@ -111,7 +108,6 @@ class CombatController:
         # 识别异常计数/日志节流 (2026-10-24: detect 异常不再当成"全场无怪")
         self._detect_fail_n = 0
         self._detect_fail_log_t = 0.0
-        self._target_anchor = None      # 锁定目标最近一次真实命中时的角色参考点
         # 后台怪物扫描: 模板/ YOLO 匹配放线程, 主循环只裁剪+读结果 (防走路卡顿)
         self._lock = threading.RLock()
         self._mob_job = None
@@ -122,7 +118,6 @@ class CombatController:
         self._anchor_stop = threading.Event()
         self._anchor_worker = None
         self.debug = bool((cfg.get("mob") or {}).get("debug", False))
-        self.turn_gap = 1.5
         self.engage = 150.0
         self.band_y = 80.0
         self.attack_min_overlap = 300.0   # 怪框与攻击框最小重叠面积(px^2) 才算目标
@@ -133,7 +128,6 @@ class CombatController:
         self.detect_range = "full"
         self.detect_margin = 40.0   # 攻击框外再放宽的余量(px): 给模板大小/攻击框重叠留空间
         self.chase_band = 0.0   # 追怪高度带 (0=用 band*2 或 260)
-        self._last_turn = 0.0
         self._next_pick = 0.0
 
         self._player_xy = None
@@ -152,14 +146,10 @@ class CombatController:
         self._target = None
         # 战斗控制 (麦嘟嘟 COMBAT_DIRECTION_LOCK / WALK_ATTACK_REVERSE / POST_OBSERVE)
         _mo = cfg.get("mob") or {}
-        self.dir_lock_s = float(_mo.get("direction_lock_s", 0.6))
         self.reverse_max_dist = float(_mo.get("reverse_max_distance", 40))
         self.reverse_hold_ms = float(_mo.get("reverse_hold_ms", 300))
         self.reverse_cd_s = float(_mo.get("reverse_cooldown_s", 0.5))
-        self.post_observe_s = float(_mo.get("post_observe_s", 0.4))
-        self._dir_lock_until = 0.0
         self._reverse_cd_until = 0.0
-        self._observe_until = 0.0
         self._target_atk = 0
 
         mo = cfg.get("mob") or {}
@@ -194,7 +184,6 @@ class CombatController:
                     or self.engage * 2.5
                 self.chase_band = float(mo.get("chase_band_y", 0) or 0) \
                     or (self.band_y * 2 if self.band_y > 0 else 260.0)
-                self.turn_gap = float(mo.get("turn_gap_s", 1.5))
                 self.search_margin = float(mo.get("search_margin", 50))
                 self.detect_range = str(mo.get("detect_range", "full")).lower()
                 self.detect_margin = float(mo.get("detect_margin", 40) or 40)
@@ -225,6 +214,15 @@ class CombatController:
 
         # 名牌定位 (转身参考点)
         pl = cfg.get("player") or {}
+        self.facing = FacingEngine(pl)
+        if self.facing.enabled:
+            print(f"[face] 视觉朝向已启用: 左模板{len(self.facing._tpl_left)} 右模板"
+                  f"{len(self.facing._tpl_right)} | 门限 "
+                  f"min={self.facing.min_score:.2f}/{self.facing.min_margin:.3f} "
+                  f"imm={self.facing.imm_score:.2f}/{self.facing.imm_margin:.2f} "
+                  f"hyst={self.facing.hyst} lock={self.facing.lock_s*1000:.0f}ms")
+        else:
+            print("[face] 未配置左右朝向模板 -> 朝向沿用注入方向账本")
         if pl.get("enabled", True) and pl.get("name_template"):
             nd = NameTagDetector(pl["name_template"], conf=float(pl.get("conf", 0.75)))
             if nd:
@@ -281,6 +279,28 @@ class CombatController:
         bhit = self.bulbdet.locate(frame) if self.bulbdet is not None else None
         with self._lock:
             self._commit_name_hits(hit, bhit)
+            xy = self._player_xy
+        # 视觉朝向：和锚点同一帧、同一节奏（templates 缺省 -> 引擎 disabled 不执行）
+        if self.facing is not None and xy is not None:
+            try:
+                self.facing.observe(frame, xy)
+            except Exception:  # noqa: BLE001 — 朝向识别异常绝不能拖垮锚点
+                pass
+
+    def facing_snapshot(self) -> dict:
+        """视觉朝向 + 攻击锁状态（无模板时 valid=False，上层回退注入意图）。"""
+        try:
+            return dict(self.facing.snapshot())
+        except Exception:  # noqa: BLE001
+            return {"facing": None, "valid": False, "locked": False,
+                    "enabled": False}
+
+    def lock_facing(self, facing=None, seconds=None) -> dict:
+        """攻击动作保护锁：锁期间视觉朝向不翻转（02 lock_facing_during_attack）。"""
+        try:
+            return dict(self.facing.lock(facing, seconds))
+        except Exception:  # noqa: BLE001
+            return {}
 
     def _commit_name_hits(self, hit, bhit) -> None:
         """角色参考点 = 名牌 + 头顶灯泡 **双锚点**。
@@ -427,7 +447,6 @@ class CombatController:
                 "mobs_all": self._copy_mobs(self._mobs_all),
                 "mobs_anchor": self._mobs_anchor,
                 "target": dict(target) if target is not None else None,
-                "target_anchor": self._target_anchor,
                 "locked_target": (dict(self._locked_target)
                                   if self._locked_target is not None else None),
                 "target_status": self._target_status,
@@ -487,7 +506,6 @@ class CombatController:
                 self.scan_s = 1.0 / hz
                 self.engage = float(mo.get("engage_range", self.engage))
                 self.band_y = float(mo.get("engage_band_y", self.band_y) or self.band_y)
-                self.turn_gap = float(mo.get("turn_gap_s", self.turn_gap))
                 self.detect_band_y = float(mo.get("detect_band_y",
                                                   self.detect_band_y) or 0)
                 self.attack_min_mobs = int(mo.get("attack_min_mobs",
@@ -1071,16 +1089,6 @@ class CombatController:
             return best
 
     # ---------- 判定 ----------
-    def attack_box(self, frame, facing):
-        """攻击框 (角色周围矩形, 分左右朝向) — 移植上游 get_attack_range"""
-        cx, cy = self.ref_pt(frame)
-        if facing == "left":
-            x0, x1 = cx - self.engage, cx
-        else:
-            x0, x1 = cx, cx + self.engage
-        band = self.band_y if self.band_y > 0 else 320.0
-        return x0, cy - band, x1, cy + band
-
     def _center_in_range(self, mob, frame, band_y=None) -> bool:
         """MIMI 原版交战判定：目标中心 abs(dx)<=150, abs(dy)<=80。"""
         if frame is None or mob is None or self.engage <= 0:
@@ -1216,36 +1224,6 @@ class CombatController:
             self._release_unreachable_target(now)
         return True
 
-    def select_target(self, frame, facing):
-        """同步选择当前朝向中心范围内的检测项（测试/兼容入口）。"""
-        if frame is None or not self._mobs:
-            self._target = None
-            self.observer.clear()
-            return None
-        cx, cy = self.ref_pt(frame)
-        sign = 1.0 if facing == "right" else -1.0
-        best, bd = None, None
-        for m in self._mobs:
-            if not self._center_in_range(m, frame):
-                continue
-            mx, my = self._c(m)
-            if (mx - cx) * sign < -1:
-                continue
-            d = abs(mx - cx) + abs(my - cy)
-            if bd is None or d < bd:
-                best, bd = m, d
-        previous = self._target
-        self._target = best
-        if (best is None or previous is None
-                or str(best.get("name") or "") != str(previous.get("name") or "")
-                or self._dist(self._c(best), self._c(previous)) > 1.0):
-            self._target_atk = 0
-        if best is not None:
-            self.observer.set_target(self._box(best))
-        else:
-            self.observer.clear()
-        return best
-
     def ensure_target(self, frame, facing, now, target=None):
         """返回锁定目标是否进入 MIMI 交战矩形。
 
@@ -1268,46 +1246,10 @@ class CombatController:
         mx, _ = self._c(target)
         return "right" if mx >= cx else "left"
 
-    def can_turn(self, now) -> bool:
-        """朝向锁: 转身后短时间内不再转 (麦嘟嘟 COMBAT_DIRECTION_LOCK)"""
-        return now >= self._dir_lock_until
-
-    def try_turn(self, frame, facing, now):
-        """背后有怪且正前无怪 -> 转身。返回新朝向或 None"""
-        if (frame is None or not self._mobs
-                or (now - self._last_turn) < self.turn_gap
-                or not self.can_turn(now)):
-            return None
-        cw, ch = self.ref_pt(frame)
-        sign = 1.0 if facing == "right" else -1.0
-        front_keep = self.engage * 1.5
-        in_front, behind = [], []
-        for m in self._mobs:
-            mx, my = self._c(m)
-            if self.band_y > 0 and abs(my - ch) > self.band_y:
-                continue
-            rel = (mx - cw) * sign
-            if -10 <= rel <= front_keep:
-                in_front.append(m)
-            elif -self.engage <= rel < -10:
-                behind.append(m)
-        if not in_front and behind:
-            side = "left" if sign > 0 else "right"
-            ms = max(60.0, self.rng.gauss(95, 18))
-            if self.inj.tap(side, ms):
-                self._last_turn = now
-                self._dir_lock_until = now + self.dir_lock_s   # 锁朝向
-                self.stats["turn"] += 1
-                print(f"[turn] -> {side} (front=0 behind={len(behind)})")
-                time.sleep(0.05)
-                return side
-        return None
-
     def note_attack(self, now, frame, facing, target=None):
         """记录一次锁定目标攻击；目标过近时可返回走杀反向。"""
         if target is None:
             target = self._target
-        self._observe_until = now + self.post_observe_s
         self._target_atk += 1
         if (now < self._reverse_cd_until or frame is None
                 or target is None):
@@ -1321,10 +1263,6 @@ class CombatController:
             self._reverse_cd_until = now + self.reverse_cd_s
             return "left" if mx >= cx else "right"
         return None
-
-    def observing(self, now) -> bool:
-        """攻击后观察窗 (用于攻击后观察怪是否死/再决定移动)"""
-        return now < self._observe_until
 
     # ---------- Buff / 攻击时机 ----------
     def buff_due(self, now):

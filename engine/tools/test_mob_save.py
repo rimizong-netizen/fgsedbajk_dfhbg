@@ -31,7 +31,6 @@ FIELDS = [
     ("v_engage", "333", 333.0, "射程"),
     ("v_band", "155", 155.0, "高度带"),
     ("v_color", "45", 45.0, "颜色复核"),
-    ("v_turn_gap", "2.5", 2.5, "转身防抖"),
     ("v_min_mobs", "3", 3, "最低攻击怪物数"),
     ("v_travel_keys", "二段跳,瞬移", "二段跳,瞬移", "无怪赶路技能键"),
     ("v_travel_gap", "1.4", 1.4, "无怪赶路间隔"),
@@ -51,6 +50,10 @@ def _roundtrip(app, cfg):
         for k in keys:
             if k in cfg.get(sec, {}):
                 data[sec][k] = cfg[sec][k]
+    # 本测试只验证 UI 字段能落盘读回；newmap 下 route.file/mob.map 会被
+    # world.map_id 的官方名归一（新契约），临时副本切 legacy 免得把归一当失败。
+    if str((data.get("route") or {}).get("source") or "") == "newmap":
+        data["route"]["source"] = "legacy"
     tmpd = tempfile.mkdtemp(prefix="mobsave_")
     try:
         dst = os.path.join(tmpd, "farm.yaml")
@@ -78,7 +81,7 @@ def main():
         key = {"v_map": "map", "v_det_conf": "detect_conf",
                "v_scan_hz": "scan_hz", "v_engage": "engage_range",
                "v_band": "engage_band_y", "v_color": "color_dist",
-               "v_turn_gap": "turn_gap_s", "v_min_mobs": "attack_min_mobs",
+               "v_min_mobs": "attack_min_mobs",
                "v_travel_keys": "travel_skill_keys",
                "v_travel_gap": "travel_skill_gap_s"}[var]
         got = mo.get(key)
@@ -95,7 +98,7 @@ def main():
             key = {"v_map": "map", "v_det_conf": "detect_conf",
                    "v_scan_hz": "scan_hz", "v_engage": "engage_range",
                    "v_band": "engage_band_y", "v_color": "color_dist",
-                   "v_turn_gap": "turn_gap_s", "v_min_mobs": "attack_min_mobs",
+                   "v_min_mobs": "attack_min_mobs",
                    "v_travel_keys": "travel_skill_keys",
                    "v_travel_gap": "travel_skill_gap_s"}[var]
             if rmo.get(key) != want:
@@ -120,9 +123,9 @@ def main():
     # 这些是 _p_mob() 显式产出的 (界面可调项); 其余键是文件里原有的高级项, 保存时原样保留
     _ui_keys = ["enabled", "map", "detect_conf", "mimi_threshold", "scan_hz",
                 "engage_range", "engage_band_y", "range_explicit", "color_dist",
-                "flip", "turn_gap_s", "preset", "edge_min", "direction_lock_s",
+                "flip", "preset", "edge_min",
                 "reverse_max_distance", "reverse_hold_ms", "reverse_cooldown_s",
-                "post_observe_s", "combat_nav_hold_s", "attack_min_mobs",
+                "combat_nav_hold_s", "attack_min_mobs",
                 "travel_skill_keys", "travel_skill_gap_s"]
     miss = [k for k in _ui_keys if k not in SAVE_KEYS["mob"]]
     assert not miss, f"界面写出的键没进 SAVE_KEYS['mob'] -> 存不进文件: {miss}"

@@ -80,15 +80,13 @@ def do_attack(host, now, frame):
         _nav_state = str(getattr(host.nav, "state", "")).upper()
         _nav_air = bool(host.nav is not None and host.nav.mid_air)
         # 下跳/走边缘的前半段人还在地面上（见 nav.ground_edge_move），
-        # 不能当"空中"处理 —— 否则 face_first_attack 的转身会被绕过（反向空挥）
+        # 不能当"空中"处理 —— 否则先转身逻辑会被绕过（反向空挥）
         _ground_edge = bool(getattr(host.nav, "ground_edge_move", False))
         _drop_crit = bool(getattr(host.nav, "drop_critical", False))
         _cross_air = (_nav_air and _nav_state in ("JUMP", "DROP")
                       and not _ground_edge)
         if _ground_edge:
-            # 地面边缘段（含走向边缘 TO_X 与退回边缘）：清掉"已转身未出刀"的中间态，
-            # 免得落地后拿着过期 settle 不转身直接砍
-            host._face_settle_until = 0.0
+            # 地面边缘段（含走向边缘 TO_X 与退回边缘）：不抢移动权，避免破坏走位
             host._stand_until = 0.0
             host._hold_t = 0.0
         if _drop_crit:
@@ -172,9 +170,7 @@ def do_attack(host, now, frame):
                 host._stand_until = 0.0
 
         # JUMP/DROP 中照常攻击，但绝不 stop/turn，避免破坏跳跃轨迹。
-        # 空中转身无效：把"已转身未出刀"的中间态清掉，落地后会重新校验朝向。
         if _cross_air:
-            host._face_settle_until = 0.0
             if now >= host._deadlines.get("atk", 0.0):
                 host._attack_target(
                     now, frame, allow_reverse=False, target=_target)
@@ -191,6 +187,7 @@ def do_attack(host, now, frame):
                 host._deadlines["atk"] = now + max(
                     0.12, host.combat.next_attack_ms() / 1000.0)
                 host._last_atk_t = now
+                host._lock_facing_during_attack(host._get_facing())
                 if host.nav is not None:
                     host.nav.note_attack(now)
                 return
@@ -241,6 +238,8 @@ def attack_target(host, now: float, frame, allow_reverse: bool,
     ok = host.prim.attack(1)
     if not ok:
         return False
+    # 02 攻击动作保护锁：攻击动画/光效期间锁住朝向，防止视觉伪翻转
+    host._lock_facing_during_attack(host._get_facing())
     host._deadlines["atk"] = now + host.combat.next_attack_ms() / 1000.0
     host.stats["atk"] += 1
     host._last_atk_t = now
@@ -251,4 +250,5 @@ def attack_target(host, now: float, frame, allow_reverse: bool,
     if allow_reverse and _rv:
         host.prim.walk(_rv, host.combat.reverse_hold_ms)
         host._set_facing(_rv)
+        host._lock_facing_during_attack(_rv)      # 反向走位后锁的朝向跟着更新
     return True

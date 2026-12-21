@@ -44,21 +44,16 @@ class ParamsMixin:
         _live_cfg("detect_conf", self.v_det_conf, float)
         self.v_scan_hz = tk.StringVar(value=str(mo.get("scan_hz", 30)))
         self.v_engage = tk.StringVar(value=str(mo.get("engage_range", 170)))
-        self.v_turn_gap = tk.StringVar(value=str(mo.get("turn_gap_s", 1.5)))
         self.v_band = tk.StringVar(value=str(mo.get("engage_band_y", 120)))
         self.v_color = tk.StringVar(value=str(mo.get("color_dist", 0)))
         self.v_flip = tk.BooleanVar(value=bool(mo.get("flip", True)))
         self.v_mob_en = tk.BooleanVar(value=bool(mo.get("enabled", True)))
-        self.v_face_first = tk.BooleanVar(
-            value=bool(mo.get("face_first_attack", False)))
         # ---- 检测预设 (C1) + 战斗控制 (C3) ----
         self.v_preset = tk.StringVar(value=str(mo.get("preset") or ""))
         self.v_edge_min = tk.StringVar(value=str(mo.get("edge_min", 0.5)))
-        self.v_dir_lock = tk.StringVar(value=str(mo.get("direction_lock_s", 0.6)))
         self.v_rev_dist = tk.StringVar(value=str(mo.get("reverse_max_distance", 40)))
         self.v_rev_hold = tk.StringVar(value=str(mo.get("reverse_hold_ms", 300)))
         self.v_rev_cd = tk.StringVar(value=str(mo.get("reverse_cooldown_s", 0.5)))
-        self.v_post_obs = tk.StringVar(value=str(mo.get("post_observe_s", 0.4)))
         self.v_nav_hold = tk.StringVar(value=str(mo.get("combat_nav_hold_s", 0.8)))
         # ---- 最低攻击怪物数 / 无怪赶路 ----
         self.v_min_mobs = tk.StringVar(value=str(mo.get("attack_min_mobs", 1)))
@@ -361,17 +356,13 @@ class ParamsMixin:
                 "range_explicit": True,
                 "color_dist": self._f(self.v_color.get(), "颜色校验", 0.0, 255.0),
                 "flip": bool(self.v_flip.get()),
-                "face_first_attack": bool(self.v_face_first.get()),
-                "turn_gap_s": self._f(self.v_turn_gap.get(), "转身间隔", 0.2, 60),
                 "preset": (str(self.v_preset.get()).strip() or None),
                 "edge_min": self._f(self.v_edge_min.get(), "边缘阈值", 0.0, 1.0),
                 "confirm_frames": self._i(self.v_confirm_frames.get(),
                                           "连续确认帧数", 0, 10),
-                "direction_lock_s": self._f(self.v_dir_lock.get(), "朝向锁", 0.0, 30),
                 "reverse_max_distance": self._f(self.v_rev_dist.get(), "反向距离", 0, 1000),
                 "reverse_hold_ms": self._f(self.v_rev_hold.get(), "反向时长", 50, 2000),
                 "reverse_cooldown_s": self._f(self.v_rev_cd.get(), "反向冷却", 0.0, 30),
-                "post_observe_s": self._f(self.v_post_obs.get(), "攻击后观察", 0.0, 30),
                 "combat_nav_hold_s": self._f(self.v_nav_hold.get(), "战斗压制导航", 0.0, 30),
                 "attack_min_mobs": self._i(self.v_min_mobs.get(), "最低攻击怪物数", 1, 50),
                 "travel_skill_keys": str(self.v_travel_keys.get()).strip(),
@@ -1117,4 +1108,3 @@ class ParamsMixin:
                 except Exception:  # noqa: BLE001
                     pass
             self._append(f"[feat] {FEATURE_LABELS[key]} -> {'开' if val else '关'} (即时)\n", "head")
-

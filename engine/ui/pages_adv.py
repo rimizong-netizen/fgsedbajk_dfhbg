@@ -32,10 +32,7 @@ N_COLS = 3
 ORPHAN_ROWS = (
     # ---- 战斗/走位 ----
     ("v_atk_jit", "攻击间隔抖动", "0~1"),
-    ("v_dir_lock", "朝向锁时长", "s"),
-    ("v_turn_gap", "转身最小间隔", "s"),
     ("v_nav_hold", "攻击后压制导航", "s"),
-    ("v_post_obs", "攻击后观察窗口", "s"),
     ("v_resume", "受击后恢复延迟", ""),
     ("v_rev_dist", "反向退步距离", "px"),
     ("v_rev_hold", "反向退步按住", "ms"),
@@ -115,8 +112,7 @@ class AdvPageMixin:
           ("最低怪数", "v_min_mobs", "只"),
           ("攻击范围", "v_engage", "px")),
          (("check", "v_mob_en", "启用怪扫+自动转身"),
-          ("check", "v_flip", "镜像模板"),
-          ("check", "v_face_first", "打之前先转身（怪在身后也先转身）"))),
+          ("check", "v_flip", "镜像模板"))),
 
         ("地图身份门禁（小地图匹配）", 1, 0,
          (("阈值", "v_map_thr", "0~1"),),
@@ -171,8 +167,7 @@ class AdvPageMixin:
           ("判卡超时", "v_wd_to", "s")), ()),
 
         ("节奏补充", 1, 2,
-         (("转身最小间隔", "v_turn_gap", "s"),
-          ("恢复延迟区间", "v_resume", "s, s"),
+         (("恢复延迟区间", "v_resume", "s, s"),
           ("路线命中判定", "v_rt_en", "开=1"),
           ("重登记录", "v_rl_rec", "")), ()),
 

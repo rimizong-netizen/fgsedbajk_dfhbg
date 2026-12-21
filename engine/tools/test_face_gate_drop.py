@@ -44,8 +44,6 @@ class Prim:
 
 class Combat:
     attack_on_mob = True
-    target_facing_dead_zone = 0
-    target_turn_tap_ms = 60
     target_turn_guard_s = 0.3
     reverse_hold_ms = 120
     engage = 250
@@ -81,6 +79,9 @@ class Combat:
     def note_attack(self, now, frame, facing, target=None):
         return None
 
+    def facing_snapshot(self):
+        return {"locked": False, "valid": False, "facing": None}
+
 
 class Nav:
     def __init__(self, state, phase, air, ge):
@@ -98,6 +99,19 @@ class Nav:
     def note_attack(self, now):
         return None
 
+    def intent(self):
+        from nav.intent import NavIntent
+        return NavIntent(
+            state=str(self.state or "IDLE"), phase=self.phase,
+            in_transition=bool(self.in_transition),
+            mid_air=bool(self.mid_air),
+            airborne=bool(self.mid_air and str(self.state) in ("JUMP", "DROP")
+                          and not self._ge),
+            ground_edge=bool(self._ge),
+            edge_critical=bool(self._ge and str(self.phase).upper()
+                               in ("EDGE", "WAIT")),
+            last_dir=getattr(self, "last_dir", None))
+
     def __getattr__(self, name):
         if name == "ground_edge_move":
             return self._ge
@@ -107,7 +121,7 @@ class Nav:
         raise AttributeError(name)
 
 
-def build(nav, dx=-300, facing="right", face_first=True):
+def build(nav, dx=-300, facing="right"):
     lp = FarmLoop.__new__(FarmLoop)
     lp._atk_lock = threading.RLock()
     lp.nav = nav
@@ -116,11 +130,13 @@ def build(nav, dx=-300, facing="right", face_first=True):
     lp._facing = facing
     lp._facing_lock = threading.RLock()
     lp._turn_guard_until = 0.0
-    lp._face_settle_until = 0.0
+    lp._face_try_dir = None
+    lp._face_try_t = 0.0
     lp._face_log_t = 0.0
-    lp.face_first = face_first
     lp.face_turn_ms = 140
-    lp.face_settle_s = 0.09
+    lp.face_dead_zone_px = 4.0
+    lp.face_retry_s = 0.12
+    lp.facing_lock_s = 0.45
     lp.stand_and_attack = True
     lp.combat_nav_hold = 0.15
     lp._stand_until = 0.0
@@ -137,7 +153,7 @@ def build(nav, dx=-300, facing="right", face_first=True):
     lp._supp_log_t = 0.0
     lp.aoe_key = None
     lp._next_aoe = 0.0
-    lp.face_turn_ms = 140
+    lp._lock_facing_during_attack = lambda *a, **k: None
 
     def _no_attack():
         return False
@@ -167,16 +183,13 @@ def case_ground_edge():
     lp = build(nav)
     lp._do_attack(100.0, frame())
     chk(lp.prim.attacks == 0, f"许不出刀（attack={lp.prim.attacks}）")
-    chk(lp._face_settle_until == 0.0, "已清理未完成的转身中间态")
     chk(lp._stand_until == 0.0, "没有抢移动权（不打断走位）")
 
     print("② DROP/edge（下跳没穿透 -> 退回走出边缘）：同样不出刀")
     nav2 = Nav("DROP", exec_mod.EDGE, air=True, ge=True)
     lp2 = build(nav2)
-    lp2._face_settle_until = 999.0     # 假装上一帧已转身未出刀
     lp2._do_attack(100.0, frame())
     chk(lp2.prim.attacks == 0, f"不出刀（attack={lp2.prim.attacks}）")
-    chk(lp2._face_settle_until == 0.0, "陈旧中间态被清掉")
 
     print("③ DROP/to_x（走向边缘）同样不出刀")
     nav3 = Nav("DROP", exec_mod.TO_X, air=False, ge=True)
@@ -203,9 +216,7 @@ def case_ground_walk():
     chk(lp.prim.walks and lp.prim.walks[-1][0] == "left",
         f"已朝怪转身 left（walks={lp.prim.walks}）")
     lp._do_attack(100.05, frame())
-    chk(lp.prim.attacks == 0, f"转身生效窗口内仍不出刀（attack={lp.prim.attacks}）")
-    lp._do_attack(100.5, frame())
-    chk(lp.prim.attacks == 1, f"窗口过后出刀（attack={lp.prim.attacks}）")
+    chk(lp.prim.attacks == 1, f"转身后下一帧出刀（attack={lp.prim.attacks}）")
 
 
 def case_derived_prop():

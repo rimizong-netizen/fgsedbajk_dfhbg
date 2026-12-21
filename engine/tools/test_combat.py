@@ -36,28 +36,6 @@ def _cc():
     return cc
 
 
-def test_select_target_front():
-    cc = _cc()
-    # 前(右)一只 + 后(左)一只 -> 应选前面
-    cc._mobs = [{"x": 70, "y": 90, "w": 30, "h": 30, "name": "back", "conf": .9},
-                {"x": 120, "y": 90, "w": 30, "h": 30, "name": "front", "conf": .9}]
-    f = np.full((200, 200, 3), 20, np.uint8)
-    t = cc.select_target(f, "right")
-    assert t is not None and t["name"] == "front", t
-    print("[1] select front PASS", t["name"])
-
-
-def test_direction_lock():
-    cc = _cc()
-    cc._mobs = [{"x": 60, "y": 90, "w": 30, "h": 30, "name": "back", "conf": .9}]
-    f = np.full((200, 200, 3), 20, np.uint8)
-    side = cc.try_turn(f, "right", now=2.0)     # 背后有怪 -> 转身 (越过 turn_gap)
-    assert side == "left", side
-    assert cc.can_turn(2.0 + cc.dir_lock_s * 0.5) is False, "朝向锁期内不应可转"
-    assert cc.can_turn(2.0 + cc.dir_lock_s + 0.01) is True
-    print("[2] direction_lock PASS side=", side, "lock=", cc.dir_lock_s)
-
-
 def test_reverse_after_attack():
     cc = _cc()
     # 目标在右且很近 -> 攻击后往左退
@@ -71,7 +49,6 @@ def test_reverse_after_attack():
     assert rv == "left", rv
     # 冷却期内不再退
     assert cc.note_attack(now=1.0 + cc.reverse_cd_s * 0.5, frame=f, facing="right") is None
-    assert cc.observing(1.0 + cc.post_observe_s * 0.5) is True
     print("[3] walk_attack_reverse PASS rv=", rv)
 
 
@@ -251,8 +228,6 @@ def test_mob_crop_attack_range():
 
 
 if __name__ == "__main__":
-    test_select_target_front()
-    test_direction_lock()
     test_reverse_after_attack()
     test_target_state_machine()
     test_route_first_rejects_outside_attack_rect()

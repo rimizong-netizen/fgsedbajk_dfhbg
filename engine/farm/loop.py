@@ -312,14 +312,15 @@ class FarmLoop:
         # 停步打的高度带(px): 只有"同层够得着"的怪才值得停下打; 上下台阶的怪
         # (|dy| 超过此值)照旧边走边打/继续巡逻, 免得站着挥空(0=沿用检测带)
         self.stand_band_y = float((cfg.get("mob") or {}).get("stand_band_y", 70) or 0)
-        # 先转身再打（怪在身后也先转身，且转身这一帧不出手）
+        # 先转身再打（怪在身后先转身；朝向由视觉引擎确认，无模板时退回注入意图）
         _mo_f = cfg.get("mob") or {}
-        self.face_first = bool(_mo_f.get("face_first_attack", False))
-        self.face_turn_ms = float(_mo_f.get("face_turn_ms", 140) or 140)
-        self.face_settle_s = float(_mo_f.get("face_settle_ms", 90) or 0) / 1000.0
-        self.face_first_dead_zone = float(
-            _mo_f.get("face_first_dead_zone_px", 10) or 0)
-        self._face_settle_until = 0.0
+        self.face_turn_ms = float(_mo_f.get("face_turn_ms", 110) or 110)
+        self.face_dead_zone_px = float(
+            _mo_f.get("face_dead_zone_px", 4) or 0)
+        self.face_retry_s = max(0.02, float(
+            _mo_f.get("face_retry_ms", 120) or 120) / 1000.0)
+        self.facing_lock_s = max(0.0, float(
+            _mo_f.get("facing_lock_ms", 450) or 450) / 1000.0)
         self._face_log_t = 0.0
         # 射程/高度带「以感知页设置为准」(2026-10-24 修用户报的"设置了不生效"):
         # 逐图 attack_range 会在路线加载时把 combat.engage/band_y 覆盖掉，
@@ -352,7 +353,7 @@ class FarmLoop:
         self._frame = None
         self._facing_lock = threading.RLock()
         self._turn_guard_until = 0.0
-        self._facing = "right"       # TODO: 初始朝向由名牌/面部锚点视觉确认 (M6c)
+        self._facing = "right"       # 注入意图账本；视觉有效时 _get_facing 取视觉
         # P3 自动卖装 / P4 任务自动化 (配置启用才构建)
         self.autosell = None
         self.task = None
@@ -2522,16 +2523,7 @@ class FarmLoop:
                     self._sec["nav"] += time.monotonic() - _t_sec
                 # ok 可能是 None (WAIT/过渡动作里): 只要不是明确 False 就同步朝向
                 if ok is not False and self.nav.last_dir:
-                    _prev_dir = self._get_facing()
-                    self._set_facing(self.nav.last_dir)
-                    # 导航真的改了朝向（下跳/走边缘/过渡动作）-> 未完成的攻击中间态作废，
-                    # 否则朝向账本与实际朝向脱节，下一次出刀就不再转身
-                    if (self.nav.last_dir != _prev_dir
-                            and (getattr(self.nav, "ground_edge_move", False)
-                                 or getattr(self.nav, "in_transition", False))):
-                        self._face_settle_until = 0.0
-                        self._stand_until = 0.0
-                        self._hold_t = 0.0
+                    self._set_facing(self.nav.last_dir)   # 注入意图（视觉无效时的回退）
 
             # ---- 随机走 (仅非路线模式) ----
             elif (self.nav is None and self._feat.get("walk", True) and not _sf
@@ -2607,6 +2599,13 @@ class FarmLoop:
         return _impl(self)
 
     def _get_facing(self) -> str:
+        """当前朝向：视觉朝向有效时以画面为准；无模板/未识别时用注入意图账本。"""
+        try:
+            _fs = self.combat.facing_snapshot()
+            if _fs.get("valid") and _fs.get("facing") in ("left", "right"):
+                return _fs["facing"]
+        except Exception:                              # noqa: BLE001
+            pass
         with self._facing_lock:
             return self._facing
 
@@ -2615,6 +2614,14 @@ class FarmLoop:
             return
         with self._facing_lock:
             self._facing = direction
+
+    def _lock_facing_during_attack(self, facing=None, duration_s=None) -> None:
+        """02 攻击动作锁：攻击后锁住朝向，视觉在此期间不翻转。"""
+        try:
+            sec = self.facing_lock_s if duration_s is None else float(duration_s)
+            self.combat.lock_facing(facing or self._get_facing(), sec)
+        except Exception:                              # noqa: BLE001
+            pass
 
     def _guard_turn(self, seconds: float, now: float = None) -> None:
         if seconds <= 0:
@@ -3618,5 +3625,4 @@ class FarmLoop:
             self._wd_until = now + 0.5
             return True
         return False
-
 

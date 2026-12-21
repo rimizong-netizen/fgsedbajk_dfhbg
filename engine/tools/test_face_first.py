@@ -1,15 +1,16 @@
-"""「先转身再打」开关的单元验证（不依赖采集/KMBOX）
+# -*- coding: utf-8 -*-
+"""先转身再打（02 方案：朝向决定是否出刀 + 攻击动作锁）单元验证
 
-覆盖: 
-  ① face_first=true + 怪在身后(dx=-80) -> 应转身(left)、本帧不打
-  ② 转身后 0.05s（未到 settle 90ms）-> 仍不打；过了 90ms -> 正常打
-  ③ face_first=false + dx=-10（小于 dead_zone 24）-> 不转身（保持老行为）
-  ④ face_first=false + dx=-80 -> 转身且本帧就出手（老行为）
+不依赖采集/KMBOX。覆盖：
+  1) 怪在身后（朝向不符）-> 本帧不打，只点方向键并记注入意图
+  2) 同一方向在 face_retry_ms 内不重复按；超过后才重试
+  3) 朝向已对准目标 -> 直接允许出刀，不再按方向键
+  4) 贴脸死区（|dx|<=face_dead_zone_px）不转身
+  5) 攻击动作锁期间不转身、不出刀
 """
 import os
 import sys
 import threading
-import time
 from types import SimpleNamespace
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -34,51 +35,53 @@ class FakePrim:
         return True
 
 
-def make_loop(face_first: bool):
+def make_loop(locked=False):
     from farm.loop import FarmLoop
     o = FarmLoop.__new__(FarmLoop)
-    o.face_first = face_first
     o.face_turn_ms = 140.0
-    o.face_settle_s = 0.09
-    o._face_settle_until = 0.0
+    o.face_dead_zone_px = 4.0
+    o.face_retry_s = 0.12
+    o._face_try_dir = None
+    o._face_try_t = 0.0
     o._face_log_t = 0.0
     o._facing = "right"
     o._facing_lock = threading.Lock()
     o._turn_guard_until = 0.0
     o.prim = FakePrim()
-    o.combat = SimpleNamespace(target_facing_dead_zone=24.0,
-                              target_turn_tap_ms=100.0,
-                              target_turn_guard_s=0.28)
+    o.combat = SimpleNamespace(
+        target_turn_guard_s=0.28,
+        facing_snapshot=lambda: {"locked": bool(locked), "valid": True,
+                                 "facing": o._facing})
     return o
 
 
 def main():
-    # ① 怪在身后 + 开关开
-    o = make_loop(True)
+    o = make_loop()
     now = 100.0
     skip = o._face_gate(now, "right", -80.0, "left")
-    chk(skip is True, "① 怪在身后 -> 本帧不打（先转身）")
-    chk(o.prim.taps and o.prim.taps[-1][0] == "left", "① 按了 left 方向键")
-    chk(o.prim.taps[-1][1] == 140, f"① 转身按键 140ms（实际 {o.prim.taps[-1][1]}）")
-    chk(o._facing == "left", "① 内部朝向已切到 left")
-    chk(o._turn_guard_until >= now + 0.35, "① 转身保护窗 >= 0.35s")
+    chk(skip is True, "① 朝向不符 -> 本帧不出刀")
+    chk(o.prim.taps and o.prim.taps[-1] == ("left", 140.0),
+        f"① 按 left 方向键 140ms（实际 {o.prim.taps[-1] if o.prim.taps else None}）")
+    chk(o._facing == "left", "① 注入意图账本切到 left（无视觉模板时的回退）")
+    chk(o._turn_guard_until >= now + 0.28, "① 转身方向保护窗 >= 0.28s")
 
-    # ② settle 期内不打，过期后打
-    skip2 = o._face_gate(now + 0.03, "left", -80.0, "left")
-    chk(skip2 is True, "② 转身后 30ms 仍不出手（等客户端生效）")
-    skip3 = o._face_gate(now + 0.20, "left", -80.0, "left")
-    chk(skip3 is False, "② 90ms 之后正常出手")
+    n = len(o.prim.taps)
+    skip2 = o._face_gate(now + 0.05, "right", -80.0, "left")
+    chk(skip2 is True and len(o.prim.taps) == n, "② 重试间隔内不再重复按方向键")
+    skip3 = o._face_gate(now + 0.30, "right", -80.0, "left")
+    chk(skip3 is True and len(o.prim.taps) == n + 1, "② 超过重试间隔后重按一次")
 
-    # ③ 开关关 + 小位移（<dead_zone）-> 不转身
-    o2 = make_loop(False)
-    skip4 = o2._face_gate(50.0, "right", -10.0, "left")
-    chk(skip4 is False and not o2.prim.taps, "③ 开关关 + dx 小 -> 不转身（老行为不变）")
+    o2 = make_loop()
+    n2 = len(o2.prim.taps)
+    ok = o2._face_gate(120.0, "left", -80.0, "left")
+    chk(ok is False and len(o2.prim.taps) == n2, "③ 朝向已对准目标 -> 放行出刀")
+    ok2 = o2._face_gate(121.0, "right", -3.0, "left")
+    chk(ok2 is False and len(o2.prim.taps) == n2, "④ 贴脸死区内不转身")
 
-    # ④ 开关关 + 大位移 -> 转身且本帧出手
-    skip5 = o2._face_gate(51.0, "right", -80.0, "left")
-    chk(skip5 is False, "④ 开关关 + dx 大 -> 转身后本帧即出手（老行为）")
-    chk(o2.prim.taps and o2.prim.taps[-1] == ("left", 100.0),
-        f"④ 老行为用 target_turn_tap_ms=100（实际 {o2.prim.taps[-1] if o2.prim.taps else None}）")
+    o3 = make_loop(locked=True)
+    n3 = len(o3.prim.taps)
+    ok3 = o3._face_gate(130.0, "right", -80.0, "left")
+    chk(ok3 is True and len(o3.prim.taps) == n3, "⑤ 攻击动作锁期间不转身、不出刀")
 
     if FAIL:
         print(f"\n先转身再打 验证 FAIL ({len(FAIL)} 项)")
