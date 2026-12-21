@@ -13,6 +13,7 @@ class PagesMixin:
     # 侧栏 7 项  <->  现有 8 个页签 (页签顺序见 _build):
     #   0 运行 / 1 运行预览 / 2 地图诊断 / 3 战斗 / 4 感知 / 5 路线 / 6 怪物识别 / 7 设置
     NAV_TO_TAB = (8, 9, 1, 5, 2, 10, 11, 13, 12, 15, 14)
+    MOB2_MAX_ROWS = 40          # 模板库右栏最多列 40 只（旧页常量，合并页面时丢失）
 
     def _warmup_pages(self):
         """把每个页面都显示一次并完成布局 (启动时付掉, 之后换页不再卡)
@@ -1535,4 +1536,3 @@ class PagesMixin:
         if n_bad:
             msg += f", 失败/非PNG {n_bad}"
         self.v_mob2_pv.set(f"{dn}: {msg} (重开挂机生效)")
-

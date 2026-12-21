@@ -114,13 +114,69 @@ class MobPageMixin:
         if not q:
             self.cb_mobtpl_map.configure(values=allv)
             return
-        hit = [v for v in allv if q in str(v).lower()]
+        idx = self._mobtpl_search_blob()
+        hit = []
+        for v in allv:
+            if q in str(v).lower():
+                hit.append(v)
+                continue
+            if any(q in t for t in idx.get(str(v), ())):
+                hit.append(v)
         self.cb_mobtpl_map.configure(values=hit or allv)
-        if hit:
-            try:
-                self.cb_mobtpl_map.event_generate("<Down>")
-            except Exception:  # noqa: BLE001
-                pass
+
+    def _mobtpl_search_blob(self):
+        """地图名 -> 可检索串集合（代号/区域/世界）；支持输入数字代号或区域名过滤"""
+        cache = getattr(self, "_mobtpl_search_cache", None)
+        if cache is not None:
+            return cache
+        idx = {}
+        try:
+            import json as _json
+            d = _json.load(io.open("vision/templates/map_mobs.json",
+                                   encoding="utf-8"))
+            for mid, mp in (d.get("maps") or {}).items():
+                mp = mp or {}
+                nm = str(mp.get("name") or "").strip()
+                if not nm:
+                    continue
+                idx.setdefault(nm, set()).update((
+                    str(mid).lower(),
+                    str(mp.get("street") or "").lower(),
+                    str(mp.get("world") or "").lower()))
+        except Exception:  # noqa: BLE001
+            idx = {}
+        self._mobtpl_search_cache = idx
+        return idx
+
+    def _mobtpl_keypress(self, _e=None):
+        self._mobtpl_typing = True
+
+    def _mobtpl_focusin(self, _e=None):
+        """聚焦：结束旧输入态；全量候选 + 全选文本，打字直接覆盖当前地图名"""
+        self._mobtpl_typing = False
+        try:
+            allv = list(getattr(self, "_mobtpl_all_maps", []) or [])
+            if allv:
+                self.cb_mobtpl_map.configure(values=allv)
+            self.cb_mobtpl_map.select_range(0, "end")
+            self.cb_mobtpl_map.icursor("end")
+        except Exception:  # noqa: BLE001
+            pass
+
+    def _mobtpl_focusout(self, _e=None):
+        """失焦：输入态结束；若当前文本不是完整地图名则恢复为当前地图"""
+        self._mobtpl_typing = False
+        try:
+            allv = list(getattr(self, "_mobtpl_all_maps", []) or [])
+            if allv:
+                self.cb_mobtpl_map.configure(values=allv)
+            txt = str(self.v_mobtpl_map.get() or "").strip()
+            if txt not in allv:
+                cur = self._mobtpl_cur_map()
+                if cur:
+                    self.v_mobtpl_map.set(cur)
+        except Exception:  # noqa: BLE001
+            pass
 
     def _mobtpl_enter_map(self, _e=None):
         """回车 = 用当前输入/第一项选中 (不用鼠标点下拉)"""
@@ -134,6 +190,7 @@ class MobPageMixin:
             pick = cur
         if not pick:
             return "break"
+        self._mobtpl_typing = False
         self.v_mobtpl_map.set(pick)
         self.cb_mobtpl_map.configure(
             values=list(getattr(self, "_mobtpl_all_maps", []) or vals))
@@ -142,6 +199,7 @@ class MobPageMixin:
 
     def _mobtpl_pick_map(self, _e=None):
         """选了地图 -> 写 mob.map + 按攻略库重建本图清单"""
+        self._mobtpl_typing = False
         nm = str(self.v_mobtpl_map.get() or "").strip()
         if not nm:
             return
@@ -174,13 +232,18 @@ class MobPageMixin:
         try:
             from tkinter import ttk
             self.v_mobtpl_map = tk.StringVar(value=self._mobtpl_cur_map())
+            self._mobtpl_all_maps = self._mobtpl_maps()
+            self._mobtpl_typing = False
             self.cb_mobtpl_map = ttk.Combobox(
                 r0, textvariable=self.v_mobtpl_map, width=26, state="normal",
-                values=self._mobtpl_maps())
+                values=self._mobtpl_all_maps)
             self.cb_mobtpl_map.pack(side="left")
             self.cb_mobtpl_map.bind("<<ComboboxSelected>>", self._mobtpl_pick_map)
+            self.cb_mobtpl_map.bind("<KeyPress>", self._mobtpl_keypress)
             self.cb_mobtpl_map.bind("<KeyRelease>", self._mobtpl_filter_maps)
             self.cb_mobtpl_map.bind("<Return>", self._mobtpl_enter_map)
+            self.cb_mobtpl_map.bind("<FocusIn>", self._mobtpl_focusin)
+            self.cb_mobtpl_map.bind("<FocusOut>", self._mobtpl_focusout)
         except Exception:  # noqa: BLE001
             pass
         self.lbl_mobtpl_map = tk.Label(r0, text="", bg=T.BG_CARD,
@@ -322,7 +385,13 @@ class MobPageMixin:
                          f"{os.path.basename(lib) if lib else '**找不到**'}")
             if hasattr(self, "cb_mobtpl_map") and cur:
                 _shown = str(self.cb_mobtpl_map.get() or "").strip()
-                if _shown != cur:
+                _busy = bool(getattr(self, "_mobtpl_typing", False))
+                if not _busy:
+                    try:
+                        _busy = self.root.focus_get() is self.cb_mobtpl_map
+                    except Exception:  # noqa: BLE001
+                        _busy = False
+                if _shown != cur and not _busy:
                     # 跟随游戏实际地图: 换图后下拉/清单自动切过去
                     # (用户实测: 换了图, 页面还停在上一张)
                     self.v_mobtpl_map.set(cur)
@@ -353,4 +422,3 @@ class MobPageMixin:
                         text=f"攻略库登记 {n_guide} 种；勾选=识别，取消=不识别")
         except Exception:  # noqa: BLE001
             pass
-

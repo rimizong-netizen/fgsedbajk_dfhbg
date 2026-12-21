@@ -73,7 +73,12 @@ for _ in range(3):
     root.update()
 app._append = lambda s, tag=None: None
 app._goto_page("怪物模板")
-root.update()
+_k = app._page_index("怪物模板")       # 页面是延迟构建的，按标题找到后强制建出来
+if _k is not None:
+    app._ensure_page(_k)
+for _ in range(3):
+    root.update_idletasks()
+    root.update()
 
 chk(str(app.cb_mobtpl_map.cget("state")) == "normal", "下拉可输入 (state=normal)")
 
@@ -99,10 +104,36 @@ app.v_mobtpl_map.set("地铁")
 app._mobtpl_filter_maps()
 _hit = list(app.cb_mobtpl_map.cget("values"))
 chk(0 < len(_hit) < len(_all), f"输入过滤: {len(_all)} -> {len(_hit)}")
-chk(all("地铁" in v for v in _hit), "过滤结果都含关键词")
+_idx = app._mobtpl_search_blob()
+chk(all(("地铁" in v) or any("地铁" in t for t in _idx.get(v, ())) for v in _hit),
+    "过滤结果都匹配关键词（名称/区域/代号）")
 app.v_mobtpl_map.set("")
 app._mobtpl_filter_maps()
 chk(len(list(app.cb_mobtpl_map.cget("values"))) == len(_all), "清空后恢复全部")
+
+# 输入态保护 + 不自动弹下拉（以前每次按键 event_generate("<Down>") 抢走焦点，
+# 且状态轮询 _mobtpl_sync 会把正在打的字冲回当前地图 -> 根本无法打字检索）
+app._mobtpl_typing = True
+app.v_mobtpl_map.set("地铁")
+app._mobtpl_sync()
+chk(app.v_mobtpl_map.get() == "地铁", "输入中轮询不覆盖正在打的字")
+_called = []
+app.cb_mobtpl_map.event_generate = lambda *a, **k: _called.append(a)
+app._mobtpl_filter_maps()
+chk(not _called, "输入过滤不再 event_generate 弹下拉抢焦点")
+import json as _json                           # noqa: E402
+_mm = _json.load(io.open(os.path.join(ROOT, "vision", "templates", "map_mobs.json"),
+                          encoding="utf-8"))
+_mid = next((k for k, v in (_mm.get("maps") or {}).items()
+             if str((v or {}).get("name") or "") in _all), "")
+app.v_mobtpl_map.set(_mid)
+app._mobtpl_filter_maps()
+_byid = list(app.cb_mobtpl_map.cget("values"))
+chk(bool(_mid) and bool(_byid) and len(_byid) < len(_all),
+    f"代号可检索: {_mid} -> {len(_byid)} 条")
+app._mobtpl_typing = False
+app.v_mobtpl_map.set("")
+app._mobtpl_filter_maps()
 
 # 移除要生效 (走真实按钮路径)
 # 显式铺一个确定的现场 (避免依赖 ensure_selection 的历史状态)
