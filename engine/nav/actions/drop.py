@@ -166,7 +166,9 @@ def exec_drop(nav, now, dot, plat):
                 nav._release_walk()
                 nav._drop_walk_fb = True
                 nav.phase, nav._t_act = EDGE, now
-                nav._drop_bx, nav._drop_bt = float(dot[0]), now
+                # stall 从"真正开始按方向走"起算，避免慢 tick 回来即误判顶墙
+                nav._drop_bx, nav._drop_bt = None, 0.0
+                nav._t_next = now + 0.02
                 return None
             nav._air = False
             return nav._fail_step(now, dot, plat,
@@ -194,7 +196,8 @@ def exec_drop(nav, now, dot, plat):
         nav._release_walk()          # 别带着方向键去撞边缘
         nav._drop_walk_fb = True
         nav.phase, nav._t_act = EDGE, now
-        nav._drop_bx, nav._drop_bt = float(x), now
+        nav._drop_bx, nav._drop_bt = None, 0.0
+        nav._t_next = now + 0.02
         return None
     nav._air = False
     nav._release_walk()

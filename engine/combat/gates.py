@@ -23,7 +23,10 @@ def nav_no_attack(host) -> bool:
     if st == "LADDER":
         # 2026-10-27 有怪优先战斗: 只有**真的挂在梯子上**才禁打;
         # 在地面上找跳爬位置 (TO_X/对位) 时照打, 否则一有怪就白挨打。
-        return bool(getattr(host.nav, "_climb_mounted", False))
+        # V511: 进入 climb 阶段（跳抓/抓空/重抓窗口）也禁刀; 只禁 climb，
+        # TO_X 对位仍允许攻击。抓梯瞬间被攻击/转身打断会导致爬梯无进展原地跳。
+        return bool(getattr(host.nav, "_climb_mounted", False)
+                    or str(getattr(host.nav, "phase", "")).upper() == "CLIMB")
     return False
 
 
