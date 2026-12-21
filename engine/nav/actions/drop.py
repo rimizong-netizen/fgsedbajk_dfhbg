@@ -15,6 +15,15 @@ def exec_drop(nav, now, dot, plat):
         # 被怪打退/吸附到邻台时, 从错平台下跳 = 落错/空放 (jump/ladder 早就有这个检查)
         if (plat is not None and s.get("platform") is not None
                 and plat.id != s["platform"]):
+            if plat.id == s.get("to"):
+                # 上一次下跳/走出边缘其实已经落到目标平台: 本步直接算完成，
+                # 不要报"下跳前站错平台"再去重规划。
+                nav._release_walk()
+                nav._air = False
+                print(f"[nav] 步 {nav.si + 1}/{len(nav.steps)} 落地 "
+                      f"p{plat.id} x={x:.0f}")
+                nav._next_step(now, dot, plat)
+                return True
             if not nav._mis_t:
                 nav._mis_t = now
             elif now - nav._mis_t >= 0.3:
@@ -67,8 +76,11 @@ def exec_drop(nav, now, dot, plat):
             return None
         if plat.id != s["platform"]:
             nav._air = False
-            return nav._fail_step(now, dot, plat,
-                                   f"未按预期下落 (在 p{plat.id})")
+            nav._release_walk()
+            nav._t_next = now + 0.05
+            print(f"[nav] 下跳落在中间平台 p{plat.id} -> 从这里重新接路")
+            nav._replan(now, dot, plat, "下跳落中间平台(E)")
+            return None
         # 下跳 = ↓+跳 (对齐麦嘟嘟 `_execute_down_jump`): 从平台**任意位置**
         # 都能穿透落到下层。旧实现只会"朝 to_x 走出边缘" -> 画在平台中间的
         # 下跳点永远不触发 (用户: "下跳是↓+跳跃键, 你似乎没做进去")。
@@ -185,6 +197,8 @@ def exec_drop(nav, now, dot, plat):
         nav._drop_bx, nav._drop_bt = float(x), now
         return None
     nav._air = False
-    return nav._fail_step(now, dot, plat,
-                           f"下落落错 p{plat.id}≠p{s['to']}",
-                           hard=True)
+    nav._release_walk()
+    nav._t_next = now + 0.05
+    print(f"[nav] 下跳落在中间平台 p{plat.id} -> 从这里重新接路")
+    nav._replan(now, dot, plat, "下跳落中间平台(W)")
+    return None

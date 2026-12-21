@@ -29,6 +29,8 @@ def main():
     assert s.state is BotState.PATROLLING, s
     s = ob(3.0, target_fresh=True, in_attack_box=True, target_status="locked")
     assert s.state is BotState.ATTACKING and s.attack_box, s
+    s = ob(3.1, target_fresh=True, in_attack_box=False, target_status="locked")
+    assert s.state is BotState.ATTACKING and s.reason == "attack_reacquire_grace", s
     s = ob(4.0, target_fresh=True, in_attack_box=False, target_status="locked")
     assert s.state is BotState.PATROLLING, s
     s = ob(5.0, target_fresh=True, approach=True)

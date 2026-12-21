@@ -53,6 +53,7 @@ class CombatFSM:
         self.reason = "init"
         self.since = 0.0
         self.updated_at = 0.0
+        self._attack_hold_until = 0.0
         self._snap = CombatStateSnapshot(
             state=BotState.IDLE, reason="init", since=0.0, updated_at=0.0)
         self._log = log
@@ -65,6 +66,8 @@ class CombatFSM:
                 nav_phase: str = "") -> CombatStateSnapshot:
         """根据一组只读信号推进状态（优先级：停止/暂停 > 脱困 > 攻击 > 拾取 >
         靠近 > 仅攻击待命 > 巡逻）。只记录迁移，不执行动作。"""
+        if target_fresh and in_attack_box:
+            self._attack_hold_until = now + 0.35
         if not running:
             new, why = BotState.IDLE, "stopped"
         elif paused:
@@ -73,6 +76,8 @@ class CombatFSM:
             new, why = BotState.UNSTUCK, "unstuck_recovery"
         elif target_fresh and in_attack_box:
             new, why = BotState.ATTACKING, "fresh_target_in_attack_box"
+        elif self.state == BotState.ATTACKING and now < self._attack_hold_until:
+            new, why = BotState.ATTACKING, "attack_reacquire_grace"
         elif loot:
             new, why = BotState.LOOTING, "pickup_active"
         elif target_fresh and approach and not attack_only:
