@@ -350,6 +350,8 @@ class FarmLoop:
 
         # 战斗/怪物控制 (抽出到 combat/controller.py)
         self.combat = CombatController(cfg, injector, self.prim, self.rng)
+        from combat.fsm import CombatFSM
+        self.fsm = CombatFSM(log=print)      # 05 P1：只读聚合状态，不参与控制
         self._frame = None
         self._facing_lock = threading.RLock()
         self._turn_guard_until = 0.0
@@ -1880,6 +1882,68 @@ class FarmLoop:
         except Exception as e:                     # noqa: BLE001
             print(f"[safety] 停机止损({why}): 应急按键失败 {e!r}")
 
+    def _collect_combat_signals(self, now: float) -> dict:
+        """P1: 从既有模块收集只读信号，供 CombatFSM 派生 BotState。"""
+        sig = {
+            "running": True, "paused": False, "unstuck": False,
+            "loot": False, "attack_only": False,
+            "target_fresh": False, "in_attack_box": False,
+            "approach": False, "target_status": "", "nav_phase": "",
+        }
+        holds = getattr(self, "holds", None)
+        if holds is not None:
+            try:
+                sig["paused"] = bool(holds.is_paused())
+            except Exception:  # noqa: BLE001
+                pass
+        nav = getattr(self, "nav", None)
+        if nav is not None:
+            sig["nav_phase"] = (f"{getattr(nav, 'state', '?')}/"
+                                f"{getattr(nav, 'phase', None) or '-'}")
+            sig["unstuck"] = bool(getattr(nav, "_unstuck", False))
+        combat = getattr(self, "combat", None)
+        if combat is not None:
+            try:
+                ts = combat.target_snapshot()
+            except Exception:  # noqa: BLE001
+                ts = {}
+            sig["target_status"] = str(ts.get("status") or "")
+            fresh = bool(ts.get("actionable"))
+            target = ts.get("target")
+            in_box = False
+            if fresh and target is not None:
+                frame = getattr(self, "_frame", None)
+                try:
+                    facing = self._get_facing() if frame is not None else "right"
+                    in_box = bool(combat.in_attack_box(target, frame, facing))
+                except Exception:  # noqa: BLE001
+                    try:
+                        in_box = bool(combat._center_in_range(target, frame))
+                    except Exception:  # noqa: BLE001
+                        in_box = False
+            sig["target_fresh"] = fresh
+            sig["in_attack_box"] = in_box
+            route_first = bool(getattr(combat, "route_first_attack", True))
+            sig["approach"] = bool(
+                fresh and not in_box and (nav is None or not route_first))
+        feat = getattr(self, "_feat", None) or {}
+        nav_mode = (nav is not None) or bool(getattr(self, "patrol_on", False))
+        sig["attack_only"] = bool(feat.get("stand_farm", False) or not nav_mode)
+        sig["loot"] = bool(getattr(self, "_pickup_on", False))
+        return sig
+
+    def _observe_combat_fsm(self, now: float):
+        """P1: 每拍只读刷新 [fsm] 状态；不影响控制权/停顿。"""
+        fsm = getattr(self, "fsm", None)
+        if fsm is None:
+            from combat.fsm import CombatFSM
+            self.fsm = fsm = CombatFSM(log=print)
+        return fsm.observe(now, **self._collect_combat_signals(now))
+
+    def state_snapshot(self) -> dict:
+        fsm = getattr(self, "fsm", None)
+        return fsm.snapshot().as_dict() if fsm is not None else {}
+
     def _status(self, now: float) -> None:
         if now - self._t_status < 10.0:
             return
@@ -2367,6 +2431,12 @@ class FarmLoop:
 
             # 状态行(10s 节流)放这里: 喝药/休息分支 continue 也不丢状态, 且"主循环慢"
             # 诊断(分段耗时)必定打出来
+            try:
+                self._observe_combat_fsm(now)
+            except Exception as _fsm_e:              # noqa: BLE001 — 诊断层不拖垮挂机
+                if not getattr(self, "_fsm_err_logged", False):
+                    self._fsm_err_logged = True
+                    print(f"[fsm] 状态聚合异常(忽略, 不影响控制): {_fsm_e!r}")
             self._status(now)
 
             # ---- 低血保命 (先于攻击/停步打) ----
@@ -2654,9 +2724,12 @@ class FarmLoop:
         now = time.monotonic()
         try:
             from core.action import guard_direction as _gd
-            return _gd(paused=bool(self.holds.is_paused()),
+            _h = getattr(self, "holds", None)
+            _paused = bool(_h.is_paused()) if _h is not None else False
+            return _gd(paused=_paused,
                        turn_guard_active=bool(self._turn_guard_active(now)),
-                       wants_hold=bool(now < float(getattr(self, "_stand_until", 0.0) or 0.0)))
+                       wants_hold=bool(now < float(
+                           getattr(self, "_stand_until", 0.0) or 0.0)))
         except Exception:                              # noqa: BLE001
             return True
 
@@ -2707,6 +2780,11 @@ class FarmLoop:
         nav = getattr(self, "nav", None)
         if nav is None:
             return True
+        if getattr(nav, "priority_interrupt_checker", None) is None:
+            try:
+                nav.priority_interrupt_checker = self._priority_attack_pending
+            except Exception:                      # noqa: BLE001
+                pass
         nav_i = self._onav_intent() if getattr(self, "_onav_on", False) else nav.intent()
         combat_i = CombatIntent(
             wants_hold=bool(now < float(getattr(self, "_stand_until", 0.0) or 0.0)),
@@ -3234,7 +3312,7 @@ class FarmLoop:
                 _perf.add("attack", time.thread_time() - _pc0)
             except Exception:  # noqa: BLE001
                 pass
-            time.sleep(0.05)                # ~20Hz
+            time.sleep(0.033)               # ~30Hz（V4/05 30~50Hz 战斗循环）
             try:
                 if not self._feat.get("attack", True):
                     continue
@@ -3370,6 +3448,35 @@ class FarmLoop:
         if self.nav is None:
             return False
         return str(getattr(self.nav, "state", "")).upper() == "LADDER"
+
+    def _priority_attack_pending(self) -> bool:
+        """V4/05 P3: 运动 tight loop 里的攻击优先检查器（只读）。"""
+        try:
+            if not (getattr(self, "_feat", None) or {}).get("attack", True):
+                return False
+            holds = getattr(self, "holds", None)
+            if holds is not None and holds.is_paused():
+                return False
+            if self._nav_no_attack():
+                return False
+            nav = getattr(self, "nav", None)
+            if nav is not None:
+                if (getattr(nav, "mid_air", False)
+                        or getattr(nav, "drop_critical", False)):
+                    return False
+            frame = getattr(self, "_frame", None)
+            if frame is None:
+                return False
+            ts = self.combat.target_snapshot()
+            if not ts.get("actionable"):
+                return False
+            target = ts.get("target")
+            if target is None:
+                return False
+            return bool(self.combat.in_attack_box(
+                target, frame, self._get_facing()))
+        except Exception:                          # noqa: BLE001
+            return False
 
     def _clear_wait_ok(self, now) -> bool:
         """委托 HoldPolicy.clear_wait_ok（Step 6）。"""

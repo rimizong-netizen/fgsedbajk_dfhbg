@@ -24,6 +24,7 @@ from types import SimpleNamespace
 
 from route.model import RouteError, Station
 from route.pathfind import find_route, route_text
+from nav.patrol_fsm import PatrolPhase
 
 # 步内阶段
 TO_X = "to_x"          # 走到动作起点 (from_x / 梯位)
@@ -32,7 +33,7 @@ EDGE = "edge"          # 走出平台边缘 (下跳)
 CLIMB = "climb"        # 爬梯中
 WAIT = "wait_land"     # 等落地确认
 
-_STUCK_PX = 4          # 窗口位移小于该值 = 没动 (px)
+_STUCK_PX = 12         # V4/05: 物理窗口位移 <12px (双轴) 视为停滞
 _STUCK_REPRESS_S = 1.5  # 没动到该秒数 -> 先重按方向 (2026-10-26: 0.7 太敏感,
                          # 黄点 1px≈8~10 游戏px + 抖动, 正常慢走每 0.7s 就被判"卡死"
                          # -> 满屏重按/解卡跳, 用户观感"很不流畅很呆板"
@@ -205,10 +206,36 @@ class Navigator:
         except (TypeError, ValueError):
             self.climb_jump_hold_ms = _CLIMB_JUMP_HOLD_MS
         self.tol = float(rt.get("tol_px", 5))
+        self.safe_margin_px = max(
+            0.0, float(rt.get("safe_margin_px", 0.0) or 0.0))
+        # down_jump 六阶段参数（默认保持旧 60/90/40；config 可覆盖为 05 时序）
+        self.down_jump_pre_neutral_ms = float(
+            rt.get("down_jump_pre_neutral_ms", 0.0) or 0.0)
+        self.down_jump_down_prep_ms = float(
+            rt.get("down_jump_down_prep_ms", 60.0) or 60.0)
+        self.down_jump_jump_hold_ms = float(
+            rt.get("down_jump_jump_hold_ms", 90.0) or 90.0)
+        self.down_jump_retry_enabled = bool(
+            rt.get("down_jump_retry_enabled", False))
+        self.down_jump_retry_jump_hold_ms = float(
+            rt.get("down_jump_retry_jump_hold_ms", 100.0) or 100.0)
+        self.down_jump_post_down_hold_ms = float(
+            rt.get("down_jump_post_down_hold_ms", 40.0) or 40.0)
+        self.down_jump_post_neutral_ms = float(
+            rt.get("down_jump_post_neutral_ms", 0.0) or 0.0)
+        self.down_jump_wait_land_ms = float(
+            rt.get("down_jump_wait_land_ms", 0.0) or 0.0)
+        self.force_down_alt_enabled = bool(
+            rt.get("force_down_alt_enabled", False))
         self.step_timeout = float(rt.get("step_timeout_s", 6.0))
         self.max_retries = int(rt.get("max_retries", 3))
+        try:
+            self.station_dwell_s = max(
+                0.0, float(rt.get("station_dwell_s", 3.0) or 0.0))
+        except (TypeError, ValueError):
+            self.station_dwell_s = 3.0
         self.max_edge_fails = int(rt.get("max_edge_fails", 2))
-        self.penalty_cost = float(rt.get("penalty_cost", 400))
+        self.penalty_cost = float(rt.get("penalty_cost", 50))
         # 起跳弧线期容差: air_grace 内非目标平台不认 (起跳初期 y 仍贴原平台
         # 吸附带, 当"落回"处理会误重试)
         self.air_grace = float(rt.get("air_grace_s", 1.0))
@@ -228,10 +255,17 @@ class Navigator:
         self._drop_bt = 0.0
         # 朝向回传: loop 装配时接 self._set_facing, 按住/重按方向成功即刻同步账本
         self.on_direction = None
+        # V4/05 P3: 运动 loops 内的优先攻击中断回调（loop 注入）
+        self.priority_interrupt_checker = None
+        self._priority_log_t = 0.0
 
         # 路线执行状态
         self.state = "IDLE"      # IDLE | WALK | LADDER | JUMP | DROP
         self.phase = None        # TO_X | ACT | EDGE | CLIMB | WAIT
+        self.patrol_phase = PatrolPhase.OBSERVE
+        self._patrol_phase_since = 0.0
+        self._patrol_phase_why = "init"
+        self._dwell_until = 0.0
         self.steps: list = []
         self.si = 0              # 当前步下标
         self.goal = None         # 当前目标站桩点
@@ -251,9 +285,11 @@ class Navigator:
         self._t_last_tick = 0.0
         self._t_penalty_decay = 0.0  # 边惩罚衰减计时 (每 60s 减半)
         self._bx = None          # 上一爆发时的 x (卡死判定; 爬梯中存 y)
+        self._by = None          # 卡死判定: 物理 y（05 双轴位移）
         self._bn = 0
         self._best_d = None      # 窗口内离目标最近距离 (抖动免疫的卡死判据)
         self._unstuck = False
+        self._force_down_done = False
         self._repressed = False  # 卡死窗口内是否已重按过方向
         self._t_stuck = 0.0      # 卡死窗口起点时刻 (按时间判卡)
         self._t_off = 0.0        # 离平台起始时刻 (超时重寻路)
@@ -500,6 +536,24 @@ class Navigator:
             return s.get("from_x")
         return None
 
+    def _set_patrol_phase(self, phase, why: str = "") -> None:
+        """P2: 高层巡逻阶段迁移日志（不改变动作时序）。"""
+        if not isinstance(phase, PatrolPhase):
+            try:
+                phase = PatrolPhase(str(phase))
+            except Exception:  # noqa: BLE001
+                return
+        if phase == self.patrol_phase:
+            if why:
+                self._patrol_phase_why = why
+            return
+        old = self.patrol_phase
+        self.patrol_phase = phase
+        self._patrol_phase_since = time.monotonic()
+        self._patrol_phase_why = why
+        print(f"[patrol] {old.value} -> {phase.value}"
+              + (f" ({why})" if why else ""))
+
     # ------------------------------------------------------------ 只读快照
     def intent(self):
         """-> NavIntent（ActionArbiter 唯一可读入口；本步只读，不接管判定）。"""
@@ -558,6 +612,13 @@ class Navigator:
             if _nb and len(self.penalties) != _nb:
                 print(f"[nav] 边惩罚衰减: {_nb} -> {len(self.penalties)} 条")
 
+        # P2 到站驻留：DWELLING 期间不移动、不选下一站；到点回 OBSERVE
+        if self._dwell_until > 0.0:
+            if now < self._dwell_until:
+                return None
+            self._dwell_until = 0.0
+            self._set_patrol_phase(PatrolPhase.OBSERVE, "dwell_done")
+
         # 不在爬梯阶段却还按着爬梯键 (换路/到达/受击后的残留) -> 立即松开,
         # 否则角色会一直往上/下爬 ("原地呆住" 的一种)
         if self.phase != CLIMB and self._climb_dir is not None:
@@ -574,6 +635,7 @@ class Navigator:
         if self.state == "IDLE":
             if dot is None or plat is None:
                 return None                     # 等 loop 定位 (门禁负责拦)
+            self._set_patrol_phase(PatrolPhase.OBSERVE, "idle_observe")
             if not self._pick_goal(now, dot, plat):
                 # 2026-10-25 修"在梯下面发呆": 站桩点全部不可达 (梯子被绕开/全黑) 时
                 # 以前 return None = 站着不动, 用户看到的就是"发呆"。
@@ -850,5 +912,3 @@ class Navigator:
         self._air = False
         return self._fail_step(now, dot, plat,
                                f"{label}落错 p{plat.id}≠p{s['to']}")
-
-

@@ -7,13 +7,44 @@
 
 from nav.executor import _WALK_SEG_MS, _WALK_TIGHT_S, time
 
+def clamp_walk_target(nav, plat, tx, final=False):
+    """V4/05 safe_margin：平台内中间走位目标夹在 [x0+m, x1-m]。"""
+    margin = max(0.0, float(getattr(nav, "safe_margin_px", 0.0) or 0.0))
+    if margin <= 0.0 or plat is None or final:
+        return tx
+    x0 = float(getattr(plat, "x0", 0.0))
+    x1 = float(getattr(plat, "x1", 0.0))
+    if x1 - x0 <= margin * 2.0:
+        return (x0 + x1) / 2.0
+    return max(x0 + margin, min(x1 - margin, float(tx)))
+
+
 def exec_walk(nav, now, dot, plat, target=None, align_tol=None):
     s = nav.steps[nav.si]
     tx = target if target is not None else s["to_x"]
+    if target is None and s.get("op") == "walk":
+        tx = clamp_walk_target(nav, plat, tx,
+                               final=(nav.si >= len(nav.steps) - 1))
     atol = nav.tol if align_tol is None else align_tol
     _tight = nav._dot_src is not None
     _deadline = time.monotonic() + _WALK_TIGHT_S if _tight else 0.0
     while True:
+        # V4/05 P3: 运动紧循环里的优先攻击中断（不经过主循环拍）
+        _pic = getattr(nav, "priority_interrupt_checker", None)
+        if callable(_pic):
+            try:
+                _interrupt = bool(_pic())
+            except Exception:                      # noqa: BLE001
+                _interrupt = False
+            if _interrupt:
+                nav._release_walk()
+                _t = time.monotonic()
+                if _t - float(getattr(nav, "_priority_log_t", 0.0) or 0.0) > 1.0:
+                    nav._priority_log_t = _t
+                    print("[nav] 攻击优先中断: 新鲜怪进入攻击盒 -> "
+                          "松开方向键让行攻击")
+                nav._t_next = _t + 0.05
+                return None
         if nav._yield_to_movement_lock(now):
             return None
         x = dot[0]

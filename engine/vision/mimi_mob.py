@@ -22,6 +22,7 @@ import os
 import re
 import sys
 import threading
+import time
 
 import cv2
 import numpy as np
@@ -1204,6 +1205,8 @@ class MimiMobDetector:
                         "edge_iou": round(float(edge_iou), 3),
                         "spread": (None if spread is None else round(spread, 1)),
                         "tpl_key": _key,
+                        "_seen_t": time.monotonic(),   # V4/05 目标新鲜度基准
+                        "_carry_n": 0,
                         "color_diff": (None if color_diff is None
                                        else round(float(color_diff), 1))})
         # 未扫那半: 用上一帧结果补 (有时候效), 让同一种怪的姿势帧轮转不失明
@@ -1224,7 +1227,9 @@ class MimiMobDetector:
                             dup = True
                             break
                     if not dup:
-                        out.append(dict(d))
+                        nd = dict(d)
+                        nd["_carry_n"] = int(d.get("_carry_n", 0) or 0) + 1
+                        out.append(nd)
                         self.carry_hits += 1
         if self.confirm_frames >= 2:
             out = self._confirm(out)

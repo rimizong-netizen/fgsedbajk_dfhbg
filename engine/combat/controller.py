@@ -80,6 +80,14 @@ class CombatController:
             1, int(_mo0.get("target_acquire_frames", 2) or 2))
         self.target_lost_scans = max(
             1, int(_mo0.get("target_lost_frames", 5) or 5))
+        # V4/05 目标新鲜度：模板观测 age + 连续完整扫描未命中门槛
+        self.tracker_buffer_s = max(
+            0.05, float(_mo0.get("tracker_buffer_time_s", 0.35) or 0.35))
+        self.target_max_misses = max(
+            0, int(_mo0.get("target_max_scan_misses", 2) or 2))
+        self._target_seen_t = 0.0
+        self._target_carry_n = 0
+        self._target_fresh = False
         self.target_unreachable_timeout = float(
             _mo0.get("target_unreachable_timeout_s", 3.0) or 3.0)
         self.target_unreachable_cooldown = float(
@@ -1033,6 +1041,7 @@ class CombatController:
         self._target_missing_n = 0
         self._target_atk = 0
         self._target_unreachable_since = None
+        self._target_fresh = False
 
     @property
     def has_active_target(self) -> bool:
@@ -1063,12 +1072,24 @@ class CombatController:
         """
         target = self._target
         status = self._target_status
-        actionable = target is not None and status == "locked"
+        now = time.monotonic()
+        age = max(0.0, now - self._target_seen_t) \
+            if self._target_seen_t > 0.0 else 0.0
+        fresh = bool(
+            target is not None and status == "locked"
+            and (self._target_seen_t <= 0.0
+                 or (self._target_fresh
+                     and age <= self.tracker_buffer_s
+                     and self._target_carry_n < self.target_max_misses)))
+        actionable = target is not None and status == "locked" and fresh
         return {
             "target": target,
             "status": status,
             "locked": self._locked_target,
             "actionable": actionable,
+            "fresh": fresh,
+            "age_s": age,
+            "carry_n": self._target_carry_n,
             "missing_n": self._target_missing_n,
             "scan_id": self._mobs_scan_id,
             "lock_serial": self._lock_serial,
@@ -1096,6 +1117,22 @@ class CombatController:
             and self._dist(self._c(mob), self._ignored_target_center)
             <= max(1.0, self.target_lock_radius)
         )
+
+    def _mark_target_seen(self, target, now: float) -> None:
+        """目标新鲜度打点（检测器 _seen_t + MIMI carry 次数）。"""
+        try:
+            seen = float(target.get("_seen_t") or now)
+        except (TypeError, ValueError):
+            seen = now
+        self._target_seen_t = seen
+        try:
+            self._target_carry_n = int(target.get("_carry_n", 0) or 0)
+        except (TypeError, ValueError):
+            self._target_carry_n = 0
+        age = max(0.0, now - seen)
+        self._target_fresh = bool(
+            age <= self.tracker_buffer_s
+            and self._target_carry_n < self.target_max_misses)
 
     def _release_unreachable_target(self, now: float) -> None:
         target = self._locked_target or self._target
@@ -1148,6 +1185,7 @@ class CombatController:
                 self._locked_target = target
                 self._target = target
                 self._target_status = "locked"
+                self._mark_target_seen(target, now)
                 self._target_missing_n = 0
                 self._target_acquire_n = 0
                 self._target_acquire_center = None
@@ -1159,6 +1197,7 @@ class CombatController:
             # 攻击线程会对着已经消失的怪继续挥空 (MIMI 契约: 漏检不攻击)。
             self._target = None
             self._target_status = "missing"
+            self._target_fresh = False
             self._target_missing_n += 1
             if self._target_missing_n >= self.target_lost_scans:
                 _was_engaged = self._target_atk > 0
@@ -1170,6 +1209,7 @@ class CombatController:
         if not matches:
             self._target = None
             self._target_status = "searching"
+            self._target_fresh = False
             self._target_acquire_n = 0
             self._target_acquire_center = None
             return None
@@ -1191,6 +1231,7 @@ class CombatController:
         self._locked_target = target
         self._target = target
         self._target_status = "locked"
+        self._mark_target_seen(target, now)
         self._target_unreachable_since = None
         self._target_missing_n = 0
         self._target_acquire_n = 0

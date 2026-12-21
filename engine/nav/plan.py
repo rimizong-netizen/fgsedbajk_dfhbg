@@ -14,6 +14,7 @@
 import time
 
 from nav.executor import TO_X, _step_edge, _step_text
+from nav.patrol_fsm import PatrolPhase
 
 from nav.executor import SimpleNamespace, _BAD_GOAL_RETRY_S, route_text
 
@@ -29,11 +30,18 @@ def begin_step(nav, now: float):
                   "jump": "JUMP", "drop": "DROP", "portal": "PORTAL",
                   "teleport": "TELEPORT"}.get(s["op"], "WALK")
     nav.phase = TO_X
+    _last = nav.si >= len(nav.steps) - 1
+    if _last and s["op"] in ("walk", "link"):
+        nav._set_patrol_phase(PatrolPhase.POSITIONING, "walk_to_station")
+    else:
+        nav._set_patrol_phase(PatrolPhase.EXECUTE, str(s.get("op", "?")))
     nav._t_act = now
     nav._t_next = now                      # 新步立即开始
     nav._attempts = 0
     nav._climb_hits = 0          # 同一步内"挂梯被打断"次数 (>=2 绕开该梯)
     nav._bx, nav._bn, nav._unstuck = None, 0, False
+    nav._by = None
+    nav._force_down_done = False
     nav._best_d = None
     nav._t_stuck = 0.0
     nav._t_off = 0.0
@@ -58,6 +66,7 @@ def next_step(nav, now, dot, plat):
             nav._edge_fails.pop(key, None)
             nav.penalties.pop(key, None)
     nav.si += 1
+    nav._set_patrol_phase(PatrolPhase.VERIFY, "step_arrived")
     if nav.si >= len(nav.steps):
         nav._finish_goal(now)
         return
@@ -73,9 +82,24 @@ def finish_goal(nav, now):
     st = nav.goal
     nav.stats["arrive"] += 1
     print(f"[nav] 到达目标#{nav.goal_i} p{st.platform}@{st.x} — 下一站")
+    try:
+        nav._release_walk()
+        nav._climb_release()
+    except Exception:  # noqa: BLE001
+        pass
+    nav._set_patrol_phase(PatrolPhase.ARRIVED, f"goal#{nav.goal_i}")
     nav.goal, nav.steps, nav.si, nav.state = None, [], 0, "IDLE"
     nav.phase = None
-    nav._t_next = now + 0.02               # 立刻选下一站 (不站桩)
+    dwell = float(getattr(nav, "station_dwell_s", 0.0) or 0.0)
+    if dwell > 0.0:
+        nav._dwell_until = now + dwell
+        nav._t_next = nav._dwell_until
+        nav._set_patrol_phase(PatrolPhase.DWELLING,
+                              f"{dwell:g}s@station")
+    else:
+        nav._dwell_until = 0.0
+        nav._set_patrol_phase(PatrolPhase.OBSERVE, "arrived_no_dwell")
+        nav._t_next = now + 0.02           # 兼容旧行为: 无驻留直接下一站
 
 
 def on_step_plat(nav, plat, s, x, y) -> bool:
@@ -108,6 +132,7 @@ def on_step_plat(nav, plat, s, x, y) -> bool:
 
 def pick_goal(nav, now, dot, plat) -> bool:
     """round-robin 选下一个可达站桩点并寻路 (惩罚生效); 全不可达 False"""
+    nav._set_patrol_phase(PatrolPhase.PLAN, "pick_goal")
     n = len(nav._goals)
     # 拉黑**带期限**: 过期自动重新纳入巡逻。
     # 【实测 2026-10-14】以前只在"全部拉黑"时才清 -> 少数目标一旦拉黑就永久跳过:
@@ -190,6 +215,7 @@ def pick_goal(nav, now, dot, plat) -> bool:
 
 def replan(nav, now, dot, plat, why: str):
     """步失败后同目标重寻路; 仍绕不开失败边 -> 拉黑该站换目标"""
+    nav._set_patrol_phase(PatrolPhase.PLAN, "replan")
     key = _step_edge(nav.steps[nav.si]) if nav.si < len(nav.steps) else None
     nav.steps, nav.si = [], 0
     if nav.goal is None:
@@ -311,6 +337,7 @@ def fail_step(nav, now, dot, plat, reason: str, count=True, hard=False):
         误判会把好边罚到寻路绕开, 最后"无可达目标 -> 本平台来回蹭"。
       - 人在原平台上仍没跳过去 (落回原平台) 才是这条边的锅 -> 照常记账/惩罚。
     """
+    nav._set_patrol_phase(PatrolPhase.RECOVER, str(reason)[:80])
     nav.stats["step_fail"] += 1
     print(f"[nav] 步 {nav.si + 1}/{len(nav.steps)} 失败: {reason}")
     nav._air = False
@@ -407,18 +434,24 @@ def stuck(nav, now, dot, plat, x, tx, aligning) -> bool:
     # 2026-10-25: 战斗正停步打怪/占着移动权时不算卡死 —— 否则每 0.7s 就刷一条
     # "卡死 -> 重按方向"(实机日志满屏), 还会把好步判成失败 (麦嘟嘟走位时不会被
     # 战斗抢方向, 我们边走边打必然走走停停)。
+    y = float(dot[1]) if dot is not None and len(dot) > 1 else None
     if now < getattr(nav, "combat_hold_until", 0.0):
         nav._best_d = abs(x - tx)
         nav._bx = x
+        nav._by = y
         nav._bn, nav._unstuck, nav._repressed = 0, False, False
         nav._t_stuck = now
         return False
     d = abs(x - tx)
     # 进展阈值 2px (不是 3px): 边打边走时角色前进本来就慢, 3px 会误判"没进展"
+    _ymoved = (y is not None and getattr(nav, "_by", None) is not None
+               and abs(y - nav._by) >= 12.0)
     if (nav._best_d is None or d <= nav._best_d - 2
-            or (nav._bx is not None and abs(x - nav._bx) >= 14)):
+            or (nav._bx is not None and abs(x - nav._bx) >= 14)
+            or _ymoved):
         nav._best_d = d
         nav._bx = x
+        nav._by = y
         nav._bn, nav._unstuck, nav._repressed = 0, False, False
         nav._t_stuck = now
     else:
@@ -445,6 +478,15 @@ def stuck(nav, now, dot, plat, x, tx, aligning) -> bool:
     if _atk:
         return False        # 刚攻击过: 再等等, 别解卡跳/别判失败
     if el >= _STUCK_FAIL_S and nav._bn >= _STUCK_FAIL:
+        # V4/05 第三级：解卡跳无效 -> 强制 ↓+跳跃落到底层重置一次
+        if (nav._unstuck and bool(getattr(nav, "force_down_alt_enabled", False))
+                and not bool(getattr(nav, "_force_down_done", False))):
+            nav._force_down_done = True
+            print(f"[nav] 卡死 x={x:.0f}→{tx} 解卡跳无效 -> 强制下跳重置")
+            try:
+                nav.prim.down_jump()
+            except Exception:  # noqa: BLE001
+                pass
         nav._fail_step(now, dot, plat,
                         f"卡死 x={x:.0f}→{tx} {el:.1f}s 位移<{_STUCK_PX}px"
                         + ("" if not nav._unstuck else " (解卡跳无效)"))

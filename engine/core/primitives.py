@@ -132,33 +132,68 @@ class Primitives:
     # ---- M7a 路线原语 ----
     @_serialized
     def down_jump(self, down_ms: float = 60.0, jump_ms: float = 90.0,
-                  tail_ms: float = 40.0) -> bool:
-        """下跳: **↓ + 跳跃键**同按 -> 穿透脚下平台落到下层。
+                  tail_ms: float = 40.0, *,
+                  pre_neutral_ms: float = 0.0,
+                  retry_enabled: bool = False,
+                  retry_jump_hold_ms: float = 0.0,
+                  post_neutral_ms: float = 0.0,
+                  wait_land_ms: float = 0.0,
+                  raw_y_fn=None, baseline_y=None,
+                  drop_px: float = 3.0) -> bool:
+        """下跳六阶段（V4/05）：
+        1 pre-neutral → 2 ↓ 预压 → 3 ↓+Jump 首跳 → 4 raw Y 未下降>drop_px 时补跳
+        → 5 保持 ↓ 后松 → 6 post-neutral / 等待着陆。
 
-        按键顺序按用户实测: **先按住 ↓, 再叠跳跃键** (反过来先跳会变成普通跳,
-        ↓ 就白按了 —— 实机日志"下跳没穿透"就是顺序反了)。
-        游戏里 ↓+跳 是从平台**任意位置**向下穿透, 所以不用先走到边缘。
+        兼容旧调用: down_ms/jump_ms/tail_ms 仍是 3 个主要时长；05 阶段参数
+        由 route 配置传入。raw_y_fn/baseline_y 只有调用方给出时才启用补跳。
         """
         if not self._pass():
             return False
         ok1 = ok2 = False
+        _jump_times = 0
         try:
+            if pre_neutral_ms and pre_neutral_ms > 0:
+                time.sleep(float(pre_neutral_ms) / 1000.0)
             ok1 = self.inj.key_down("down")
-            time.sleep(max(0.0, down_ms) / 1000.0)
+            time.sleep(max(0.0, float(down_ms)) / 1000.0)
             if ok1:                       # ↓ 没按下去就别按跳 (会变成普通跳)
                 ok2 = self.inj.key_down("jump")
-                time.sleep(max(0.0, jump_ms) / 1000.0)
+                _jump_times += 1
+                time.sleep(max(0.0, float(jump_ms)) / 1000.0)
                 self.inj.key_up("jump")
+                # 阶段 4: raw 世界 Y 还没往下掉够 -> 保持 ↓ 再补按一次 Jump
+                if (retry_enabled and raw_y_fn is not None
+                        and baseline_y is not None):
+                    _y = None
+                    try:
+                        _y = float(raw_y_fn())
+                    except Exception:      # noqa: BLE001
+                        _y = None
+                    if _y is None or (_y - float(baseline_y)) < float(drop_px):
+                        _ok3 = self.inj.key_down("jump")
+                        ok2 = bool(ok2 and _ok3)
+                        _jump_times += 1
+                        time.sleep(max(0.0, float(retry_jump_hold_ms)) / 1000.0)
+                        self.inj.key_up("jump")
                 time.sleep(max(0.0, tail_ms) / 1000.0)
         finally:
             # 任何异常/超时都必须把 ↓ 抬起来, 否则角色会一直往下掉
+            try:
+                self.inj.key_up("jump")
+            except Exception:  # noqa: BLE001
+                pass
             try:
                 self.inj.key_up("down")
             except Exception:  # noqa: BLE001
                 pass
         ok = bool(ok1 and ok2)
         self.ops_ok += int(ok)
-        print(f"[drop] 下跳 ↓+跳 (down={bool(ok1)}, jump={bool(ok2)})")
+        if post_neutral_ms and post_neutral_ms > 0:
+            time.sleep(float(post_neutral_ms) / 1000.0)
+        if wait_land_ms and wait_land_ms > 0:
+            time.sleep(float(wait_land_ms) / 1000.0)
+        print(f"[drop] 下跳 ↓+跳 (down={bool(ok1)}, jump={bool(ok2)}, "
+              f"runs={_jump_times}, wait={wait_land_ms:.0f}ms)")
         return ok
 
     @_serialized
@@ -451,4 +486,3 @@ class Primitives:
         self.inj.key_up("pickup")
         self._held_pickup = False
         return True
-

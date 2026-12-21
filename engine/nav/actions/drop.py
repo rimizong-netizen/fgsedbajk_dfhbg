@@ -75,7 +75,27 @@ def exec_drop(nav, now, dot, plat):
         if not nav._drop_jumped:
             nav._drop_jumped = True
             nav._release_walk()
-            nav.prim.down_jump()
+            try:
+                nav.prim.down_jump(
+                    down_ms=float(getattr(nav, "down_jump_down_prep_ms", 60.0)
+                                  or 60.0),
+                    jump_ms=float(getattr(nav, "down_jump_jump_hold_ms", 90.0)
+                                  or 90.0),
+                    tail_ms=float(getattr(nav, "down_jump_post_down_hold_ms", 40.0)
+                                  or 40.0),
+                    pre_neutral_ms=float(
+                        getattr(nav, "down_jump_pre_neutral_ms", 0.0) or 0.0),
+                    retry_enabled=bool(
+                        getattr(nav, "down_jump_retry_enabled", False)),
+                    retry_jump_hold_ms=float(
+                        getattr(nav, "down_jump_retry_jump_hold_ms", 100.0)
+                        or 100.0),
+                    post_neutral_ms=float(
+                        getattr(nav, "down_jump_post_neutral_ms", 0.0) or 0.0),
+                    wait_land_ms=float(
+                        getattr(nav, "down_jump_wait_land_ms", 0.0) or 0.0))
+            except TypeError:                  # 旧测试桩 down_jump(self)
+                nav.prim.down_jump()
             # ★ 用"这一 tick 的 now"重记起跳: 主循环慢 tick 时 now 已过期,
             #   若沿用 EDGE 进入时刻, 起跳宽限会被提前耗掉 -> 误判"没穿透"
             #   (不用 time.monotonic: 离线测试走注入时钟, 混用会让超时判定失效)
