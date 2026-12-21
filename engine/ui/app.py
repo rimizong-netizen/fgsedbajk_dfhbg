@@ -326,8 +326,18 @@ class KingsmanUI(ParamsMixin, PreviewMixin,
             probs.append(f"怪物模板检查异常: {e!r}")
         # 5) 路线
         try:
-            rp = str((cfg.get("route") or {}).get("file") or "").strip()
-            if rp and not os.path.exists(os.path.join("routes", f"{rp}.json")):
+            rt = cfg.get("route") or {}
+            rp = str(rt.get("file") or "").strip()
+            src = str(rt.get("source") or "auto").strip().lower()
+            newmap_on = False
+            if src != "legacy":
+                nm = str(rt.get("newmap_file")
+                         or (cfg.get("world") or {}).get("map_id") or "")
+                if nm and os.path.exists(os.path.join(
+                        "config", "routes_new", f"{nm}.json")):
+                    newmap_on = True
+            if (not newmap_on and rp
+                    and not os.path.exists(os.path.join("routes", f"{rp}.json"))):
                 probs.append(f"路线文件不存在: routes/{rp}.json")
         except Exception:  # noqa: BLE001
             pass

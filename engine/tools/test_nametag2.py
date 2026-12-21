@@ -116,6 +116,16 @@ def main():
         chk(cc.nt2 is not None and s["enabled"] and s["scans"] == 1
             and s["hits"] == 1 and s["last"] and s["last"]["found"],
             f"控制器并行观测接线: {s}")
+        seen = []
+        _orig = cc.namedet.locate
+
+        def _spy(fr):
+            seen.append(fr is frame)
+            return _orig(fr)
+
+        cc.namedet.locate = _spy
+        cc.track_name(frame)
+        chk(seen == [False], "track_name 先拷贝采集帧，检测器读的是同一帧副本")
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
 

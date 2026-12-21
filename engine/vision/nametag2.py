@@ -78,6 +78,10 @@ class PlayerTagLocator:
                                              max(0.45, self.conf - 0.20)))
             self.vote_r = max(1.0, float(pl.get("multipart_vote_radius_px", 6.0)))
             self.min_votes = max(1, int(pl.get("multipart_min_votes", 2) or 2))
+            self.select_min_votes = max(
+                1, int(pl.get("multipart_select_min_votes", 2) or 2))
+            self.parts_color_min = float(
+                pl.get("multipart_parts_color_min", 0.30) or 0.30)
             self.search_pad = max(16, int(pl.get("multipart_search_pad_px", 120)))
             self.topk = max(1, int(pl.get("multipart_topk", 3) or 3))
             self.w_score = float(pl.get("multipart_w_score", 1.0))
@@ -280,6 +284,15 @@ class PlayerTagLocator:
                               "color_frac": cf, "color_med": cm,
                               "votes": len(cl["names"]), "source": "parts",
                               "names": sorted(cl["names"])})
+        if not cands:
+            return PlayerTagHit(found=False)
+        # 精度过滤：子部件簇需要足够投票 + 颜色指纹不能太差才参与选优；
+        # 低色分的 2~3 票簇大多是文字局部/背景误配（实机 DIFF 日志里集中出现）。
+        cands = [c for c in cands
+                 if c["source"] == "full"
+                 or (c["votes"] >= self.select_min_votes
+                     and (not self.color_enabled
+                          or c["color"] >= self.parts_color_min))]
         if not cands:
             return PlayerTagHit(found=False)
         # 联合代价：模板分 + 颜色指纹 + 离画面中心距离（多人同屏时排除别人）

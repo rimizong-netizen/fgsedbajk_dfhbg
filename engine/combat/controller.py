@@ -302,7 +302,17 @@ class CombatController:
 
         # ---------- 参考点 ----------
     def track_name(self, frame) -> None:
-        """检测在锁外执行，锁内只提交结果，避免锚点模板匹配阻塞怪物扫描/UI。"""
+        """检测在锁外执行，锁内只提交结果，避免锚点模板匹配阻塞怪物扫描/UI。
+
+        `cap.latest()` 是零拷贝引用（同一份 ndarray 可能被后续采集复用/改写）；
+        这里先拷贝一次，保证名牌、灯泡、视觉朝向、多部件检测看到同一份像素，
+        不会因采集缓冲更新出现同帧内检测器输入不一致（防御性快照，不改变选点逻辑）。
+        """
+        if frame is not None:
+            try:
+                frame = frame.copy()
+            except Exception:  # noqa: BLE001
+                pass
         hit = self.namedet.locate(frame) if self.namedet is not None else None
         bhit = self.bulbdet.locate(frame) if self.bulbdet is not None else None
         with self._lock:
@@ -464,19 +474,21 @@ class CombatController:
             return
         recovered = self._name_miss >= 6 or self._player_xy is None
         if len(_cands) == 2:
-            c1, c2 = _cands
+            c1, c2 = _cands       # c1=bulb, c2=name
             p1, p2 = c1["xy"], c2["xy"]
             if (abs(p1[0] - p2[0]) + abs(p1[1] - p2[1]) <= self.anchor_tol):
-                chosen = max(_cands, key=lambda c: c["conf"])
-                src = c1["src"] + "+" + c2["src"]
+                # 两者一致时优先名牌：灯泡模板是通用高亮图标、可能匹配到附近
+                # 的其它光效/图标；名牌文字更具体。灯泡只在名牌缺失时兜底。
+                chosen = c2
+                src = "name"
             elif self._player_xy is not None:      # 不一致 -> 取离上次更近的
                 d1 = abs(p1[0] - self._player_xy[0]) + abs(p1[1] - self._player_xy[1])
                 d2 = abs(p2[0] - self._player_xy[0]) + abs(p2[1] - self._player_xy[1])
                 chosen = c1 if d1 <= d2 else c2
                 src = chosen["src"]
             else:
-                chosen = c1
-                src = chosen["src"]
+                chosen = c2
+                src = "name"
         else:
             chosen = _cands[0]
             src = chosen["src"]

@@ -89,6 +89,7 @@ def main():
     assert cc._player_xy is not None, "应定位到角色"
     assert abs(cc._player_xy[0] - want[0]) <= 2 and abs(cc._player_xy[1] - want[1]) <= 2, \
         (cc._player_xy, want)
+    assert cc._anchor_src == "name", f"双锚点一致时应优先名牌: {cc._anchor_src}"
     assert cc.bulb_off is not None, "同帧命中应自动标定灯泡偏移"
     off = cc.bulb_off
     assert abs(off[0] - (want[0] - (BULB[0] + 6))) <= 2, off
