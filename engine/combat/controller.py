@@ -272,28 +272,32 @@ class CombatController:
                 print(f"[name] 灯泡定位: 无模板 ({pl['bulb_template']}), 跳过 — "
                       f"UI 感知页可「框选角色灯泡」")
 
-        # 02 多部件名字牌检测器：先只做**并行观测**（不改现有锚点选择），
-        # 用 [name2] 命中/一致率日志和实机对比确认遮挡场景不退步后再切换。
+        # 02 多部件名字牌检测器：V502 起作为主锚点（强证据才接受，否则回退旧名牌/灯泡）
         self.nt2 = None
         self._nt2_prev = None
         self._nt2_last = None
         self._nt2_n = 0
         self._nt2_ok = 0
-        self._nt2_agree = 0
-        self._nt2_diff = 0
-        self._nt2_new_only = 0
+        self._nt2_fallback = 0
+        self._nt2_reject = 0
         self._nt2_log_t = 0.0
-        self._nt2_diff_log_t = 0.0
-        self._nt2_agree_px = float(pl.get("multipart_agree_px", 24) or 24)
         self._nt2_log_s = float(pl.get("multipart_log_s", 10) or 10)
-        self._nt2_diff_log_s = float(pl.get("multipart_diff_log_s", 2) or 2)
+        self._nt2_anchor_min_score = float(
+            pl.get("multipart_anchor_min_score", 0.70) or 0.70)
+        self._nt2_anchor_min_votes = max(
+            2, int(pl.get("multipart_anchor_min_votes", 3) or 3))
+        self._nt2_anchor_color_min = float(
+            pl.get("multipart_anchor_color_min", 0.25) or 0.25)
         try:
             if bool(pl.get("multipart_enabled", True)):
                 from vision.nametag2 import PlayerTagLocator
                 self.nt2 = PlayerTagLocator(pl)
                 if self.nt2.enabled:
-                    print(f"[name2] 多部件名字牌并行检测器: 模板 {self.nt2.tw}x{self.nt2.th} "
-                          f"部件{len(self.nt2.parts)} 颜色指纹={'开' if self.nt2.color_enabled else '关'}")
+                    print(f"[name2] 多部件名字牌主锚点: 模板 {self.nt2.tw}x{self.nt2.th} "
+                          f"部件{len(self.nt2.parts)} 颜色指纹={'开' if self.nt2.color_enabled else '关'}"
+                          f" 接受门限 score={self._nt2_anchor_min_score:.2f} "
+                          f"votes>={self._nt2_anchor_min_votes} "
+                          f"color>={self._nt2_anchor_color_min:.2f}")
                 else:
                     self.nt2 = None
         except Exception as _e2:              # noqa: BLE001
@@ -313,95 +317,92 @@ class CombatController:
                 frame = frame.copy()
             except Exception:  # noqa: BLE001
                 pass
-        hit = self.namedet.locate(frame) if self.namedet is not None else None
-        bhit = self.bulbdet.locate(frame) if self.bulbdet is not None else None
-        with self._lock:
-            self._commit_name_hits(hit, bhit)
-            xy = self._player_xy
+        xy = None
+        if self.nt2 is not None and self.nt2.enabled:
+            xy = self._nt2_step(frame)
+        if xy is None:
+            # 回退：旧整牌模板 + 灯泡（02 检测器无 prior/弱证据时的兜底）
+            hit = self.namedet.locate(frame) if self.namedet is not None else None
+            bhit = self.bulbdet.locate(frame) if self.bulbdet is not None else None
+            with self._lock:
+                if self.nt2 is not None and self.nt2.enabled:
+                    self._nt2_fallback += 1
+                self._commit_name_hits(hit, bhit)
+                xy = self._player_xy
+                # 用旧锚点给下一拍 02 检测器种 prior（映射回名牌左上角）
+                if (self.nt2 is not None and self.nt2.enabled
+                        and xy is not None):
+                    self._nt2_prev = (
+                        int(round(xy[0] - self.p_offx - self.nt2.tw / 2.0)),
+                        int(round(xy[1] - self.p_offy - self.nt2.th)))
         # 视觉朝向：和锚点同一帧、同一节奏（templates 缺省 -> 引擎 disabled 不执行）
         if self.facing is not None and xy is not None:
             try:
                 self.facing.observe(frame, xy)
             except Exception:  # noqa: BLE001 — 朝向识别异常绝不能拖垮锚点
                 pass
-        if self.nt2 is not None and self.nt2.enabled:
-            self._track_name2(frame, hit, bhit, xy)
 
-    def _track_name2(self, frame, old_hit, old_bhit, anchor_xy) -> None:
-        """并行跑 02 多部件名字牌检测器，只记录对比，不改变现有锚点。"""
+    def _nt2_accept(self, h2) -> bool:
+        if h2 is None or not h2.found:
+            return False
+        if float(h2.score) < self._nt2_anchor_min_score:
+            return False
+        if (self.nt2.color_enabled
+                and float(h2.color_score) < self._nt2_anchor_color_min):
+            return False
+        if h2.source == "parts" and int(h2.votes) < self._nt2_anchor_min_votes:
+            return False
+        return True
+
+    def _nt2_step(self, frame):
+        """02 主锚点一步：接受则提交并返回角色参考点；否则返回 None 让旧锚点兜底。"""
+        if self.nt2 is None or not self.nt2.enabled:
+            return None
+        with self._lock:
+            prev = self._nt2_prev
+        if prev is None:
+            return None
         try:
-            _old_miss = (old_hit is None and old_bhit is None)
-            prev = None
-            if isinstance(old_hit, dict):
-                prev = (old_hit.get("x"), old_hit.get("y"))
-            elif self._nt2_prev is not None:
-                prev = self._nt2_prev
-            if prev is None:
-                # 并行试验阶段不额外做 1080p 全图匹配：老锚点/上次位置给不出
-                # prior 就跳过这一拍（只记一次 miss），CPU 成本可控。
-                with self._lock:
-                    self._nt2_n += 1
-                    self._nt2_last = {"found": False, "skipped": "no_prior"}
-                return
             h2 = self.nt2.locate(frame, prev)
-            d = h2.as_dict() if h2 is not None else {"found": False}
-            if h2 is not None and h2.found and h2.bbox:
-                prev = (h2.bbox[0], h2.bbox[1])
-            _diff_line = None
-            with self._lock:
-                if prev is not None:
-                    self._nt2_prev = prev
-                self._nt2_last = d
-                self._nt2_n += 1
-                if h2 is not None and h2.found:
-                    self._nt2_ok += 1
-                    if _old_miss:
-                        self._nt2_new_only += 1
-                    if anchor_xy is not None:
-                        # nt2 给的是名字牌中心；老锚点是“角色参考点”，换算到同一坐标比较
-                        _px = h2.center[0] + self.p_offx
-                        _py = h2.center[1] + self.nt2.th / 2.0 + self.p_offy
-                        _dpx = abs(_px - anchor_xy[0]) + abs(_py - anchor_xy[1])
-                        if _dpx <= self._nt2_agree_px:
-                            self._nt2_agree += 1
-                        else:
-                            self._nt2_diff += 1
-                _now = time.monotonic()
-                _do_log = _now - self._nt2_log_t >= self._nt2_log_s
-                if _do_log:
-                    self._nt2_log_t = _now
-                    _n, _ok = self._nt2_n, self._nt2_ok
-                    _ag, _df = self._nt2_agree, self._nt2_diff
-                    _no = self._nt2_new_only
-                    _diff_line = None
-                if (h2 is not None and h2.found and anchor_xy is not None):
-                    # 分歧明细：给实机判断“是新检测器误配还是旧锚点已失准”
-                    _dpx2 = abs((h2.center[0] + self.p_offx) - anchor_xy[0]) + \
-                        abs((h2.center[1] + self.nt2.th / 2.0 + self.p_offy) - anchor_xy[1])
-                    if _dpx2 > self._nt2_agree_px and \
-                            _now - self._nt2_diff_log_t >= self._nt2_diff_log_s:
-                        self._nt2_diff_log_t = _now
-                        _c2 = h2.center or (0.0, 0.0)
-                        _diff_line = (
-                            f"[name2] DIFF: old=({anchor_xy[0]:.0f},{anchor_xy[1]:.0f}) "
-                            f"src={self._anchor_src} | new=({_c2[0]:.0f},{_c2[1]:.0f}) "
-                            f"bbox={h2.bbox} score={h2.score:.2f} "
-                            f"color={h2.color_score:.2f}(f={h2.color_frac:.2f},m={h2.color_med:.2f}) "
-                            f"votes={h2.votes} from={h2.source} Δ={_dpx2:.0f}px "
-                            f"old_miss={_old_miss}")
-            if _do_log:
-                _rate = _ok / max(1, _n)
-                _c = d.get("center") or (0, 0)
-                print(f"[name2] 并行: scans={_n} hit={_ok}({_rate:.0%}) "
-                      f"agree={_ag} diff={_df} new_only={_no} | last={d.get('found')} "
-                      f"center=({_c[0]:.0f},{_c[1]:.0f}) score={d.get('score')} "
-                      f"votes={d.get('votes')} src={d.get('source')} "
-                      f"color={d.get('color_score')}"
-                      f"(f={d.get('color_frac')},m={d.get('color_med')})")
-            if _diff_line:
-                print(_diff_line)
         except Exception:  # noqa: BLE001
-            pass
+            h2 = None
+        d = h2.as_dict() if h2 is not None else {"found": False}
+        accepted = bool(h2 is not None and self._nt2_accept(h2))
+        _now = time.monotonic()
+        _line = None
+        with self._lock:
+            self._nt2_last = d
+            self._nt2_n += 1
+            if accepted:
+                self._nt2_ok += 1
+                self._nt2_prev = (int(h2.bbox[0]), int(h2.bbox[1]))
+                self._player_xy = (
+                    float(h2.center[0] + self.p_offx),
+                    float(h2.center[1] + self.nt2.th / 2.0 + self.p_offy))
+                self._name_box = {"x": int(h2.bbox[0]), "y": int(h2.bbox[1]),
+                                  "w": int(h2.bbox[2]), "h": int(h2.bbox[3]),
+                                  "conf": float(h2.score)}
+                self._name_score = float(h2.score)
+                self._name_miss = 0
+                self._anchor_src = "name2"
+            else:
+                self._nt2_reject += 1
+            if _now - self._nt2_log_t >= self._nt2_log_s:
+                self._nt2_log_t = _now
+                _n, _ok = self._nt2_n, self._nt2_ok
+                _fb, _rj = self._nt2_fallback, self._nt2_reject
+                _c = d.get("center") or (0, 0)
+                _line = (f"[name2] 主锚点: scans={_n} hit={_ok}/{_n} "
+                         f"fallback={_fb} reject={_rj} | last={d.get('found')} "
+                         f"center=({_c[0]:.0f},{_c[1]:.0f}) score={d.get('score')} "
+                         f"votes={d.get('votes')} src={d.get('source')} "
+                         f"color={d.get('color_score')}")
+        if _line:
+            print(_line)
+        if accepted:
+            return (float(h2.center[0] + self.p_offx),
+                    float(h2.center[1] + self.nt2.th / 2.0 + self.p_offy))
+        return None
 
     def facing_snapshot(self) -> dict:
         """视觉朝向 + 攻击锁状态（无模板时 valid=False，上层回退注入意图）。"""
@@ -523,12 +524,12 @@ class CombatController:
             }
 
     def nametag2_snapshot(self) -> dict:
-        """多部件名字牌并行观测状态（只读，不改锚点）。"""
+        """多部件名字牌主锚点状态（只读）。"""
         with self._lock:
             return {"last": dict(self._nt2_last) if self._nt2_last else None,
                     "scans": self._nt2_n, "hits": self._nt2_ok,
-                    "agree": self._nt2_agree, "diff": self._nt2_diff,
-                    "new_only": self._nt2_new_only,
+                    "fallback": self._nt2_fallback,
+                    "reject": self._nt2_reject,
                     "enabled": bool(self.nt2 is not None and self.nt2.enabled)}
 
     @staticmethod

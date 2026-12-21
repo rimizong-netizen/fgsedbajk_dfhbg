@@ -63,10 +63,11 @@ def _cc(tmp, name_t, bulb_t, p_offx=0, p_offy=-60):
     cv2.imwrite(bulb_p, bulb_t)
     cfg = {"macro": {"attack_interval_ms": 450, "attack_jitter": 0.18},
            "features": {}, "mob": {},
-           "player": {"enabled": True, "name_template": name_p, "conf": 0.8,
-                      "offset_x": p_offx, "offset_y": p_offy,
-                      "bulb_template": bulb_p, "bulb_conf": 0.8,
-                      "bulb_offset_x": 0, "bulb_offset_y": 0}}
+             "player": {"enabled": True, "name_template": name_p, "conf": 0.8,
+                        "offset_x": p_offx, "offset_y": p_offy,
+                        "bulb_template": bulb_p, "bulb_conf": 0.8,
+                        "bulb_offset_x": 0, "bulb_offset_y": 0,
+                        "multipart_enabled": False}}   # 本文件专测双锚兜底路径
     cc = CombatController(cfg, FakeInj(), None, random.Random(0))
     cc.p_offx = float(p_offx)
     cc.p_offy = float(p_offy)

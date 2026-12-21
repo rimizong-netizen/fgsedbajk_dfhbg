@@ -111,11 +111,6 @@ def main():
         cfg["player"].update({"multipart_enabled": True, "enabled": True,
                               "name_template": p, "conf": 0.75})
         cc = CombatController(cfg, FakeInj(), None, random.Random(0))
-        cc.track_name(frame)
-        s = cc.nametag2_snapshot()
-        chk(cc.nt2 is not None and s["enabled"] and s["scans"] == 1
-            and s["hits"] == 1 and s["last"] and s["last"]["found"],
-            f"控制器并行观测接线: {s}")
         seen = []
         _orig = cc.namedet.locate
 
@@ -125,7 +120,15 @@ def main():
 
         cc.namedet.locate = _spy
         cc.track_name(frame)
+        s1 = cc.nametag2_snapshot()
         chk(seen == [False], "track_name 先拷贝采集帧，检测器读的是同一帧副本")
+        chk(cc.nt2 is not None and s1["enabled"] and s1["fallback"] == 1,
+            f"无 prior 首拍走旧锚点回退并种 prior: {s1}")
+        cc.track_name(frame)
+        s2 = cc.nametag2_snapshot()
+        chk(s2["scans"] == 1 and s2["hits"] == 1 and s2["last"]
+            and s2["last"]["found"] and cc._anchor_src == "name2",
+            f"第二拍 02 检测器接管主锚点: {s2} src={cc._anchor_src}")
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
 
