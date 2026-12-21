@@ -281,9 +281,12 @@ class CombatController:
         self._nt2_ok = 0
         self._nt2_agree = 0
         self._nt2_diff = 0
+        self._nt2_new_only = 0
         self._nt2_log_t = 0.0
+        self._nt2_diff_log_t = 0.0
         self._nt2_agree_px = float(pl.get("multipart_agree_px", 24) or 24)
         self._nt2_log_s = float(pl.get("multipart_log_s", 10) or 10)
+        self._nt2_diff_log_s = float(pl.get("multipart_diff_log_s", 2) or 2)
         try:
             if bool(pl.get("multipart_enabled", True)):
                 from vision.nametag2 import PlayerTagLocator
@@ -312,11 +315,12 @@ class CombatController:
             except Exception:  # noqa: BLE001 — 朝向识别异常绝不能拖垮锚点
                 pass
         if self.nt2 is not None and self.nt2.enabled:
-            self._track_name2(frame, hit, xy)
+            self._track_name2(frame, hit, bhit, xy)
 
-    def _track_name2(self, frame, old_hit, anchor_xy) -> None:
+    def _track_name2(self, frame, old_hit, old_bhit, anchor_xy) -> None:
         """并行跑 02 多部件名字牌检测器，只记录对比，不改变现有锚点。"""
         try:
+            _old_miss = (old_hit is None and old_bhit is None)
             prev = None
             if isinstance(old_hit, dict):
                 prev = (old_hit.get("x"), old_hit.get("y"))
@@ -333,6 +337,7 @@ class CombatController:
             d = h2.as_dict() if h2 is not None else {"found": False}
             if h2 is not None and h2.found and h2.bbox:
                 prev = (h2.bbox[0], h2.bbox[1])
+            _diff_line = None
             with self._lock:
                 if prev is not None:
                     self._nt2_prev = prev
@@ -340,6 +345,8 @@ class CombatController:
                 self._nt2_n += 1
                 if h2 is not None and h2.found:
                     self._nt2_ok += 1
+                    if _old_miss:
+                        self._nt2_new_only += 1
                     if anchor_xy is not None:
                         # nt2 给的是名字牌中心；老锚点是“角色参考点”，换算到同一坐标比较
                         _px = h2.center[0] + self.p_offx
@@ -355,14 +362,34 @@ class CombatController:
                     self._nt2_log_t = _now
                     _n, _ok = self._nt2_n, self._nt2_ok
                     _ag, _df = self._nt2_agree, self._nt2_diff
+                    _no = self._nt2_new_only
+                    _diff_line = None
+                if (h2 is not None and h2.found and anchor_xy is not None):
+                    # 分歧明细：给实机判断“是新检测器误配还是旧锚点已失准”
+                    _dpx2 = abs((h2.center[0] + self.p_offx) - anchor_xy[0]) + \
+                        abs((h2.center[1] + self.nt2.th / 2.0 + self.p_offy) - anchor_xy[1])
+                    if _dpx2 > self._nt2_agree_px and \
+                            _now - self._nt2_diff_log_t >= self._nt2_diff_log_s:
+                        self._nt2_diff_log_t = _now
+                        _c2 = h2.center or (0.0, 0.0)
+                        _diff_line = (
+                            f"[name2] DIFF: old=({anchor_xy[0]:.0f},{anchor_xy[1]:.0f}) "
+                            f"src={self._anchor_src} | new=({_c2[0]:.0f},{_c2[1]:.0f}) "
+                            f"bbox={h2.bbox} score={h2.score:.2f} "
+                            f"color={h2.color_score:.2f}(f={h2.color_frac:.2f},m={h2.color_med:.2f}) "
+                            f"votes={h2.votes} from={h2.source} Δ={_dpx2:.0f}px "
+                            f"old_miss={_old_miss}")
             if _do_log:
                 _rate = _ok / max(1, _n)
                 _c = d.get("center") or (0, 0)
                 print(f"[name2] 并行: scans={_n} hit={_ok}({_rate:.0%}) "
-                      f"agree={_ag} diff={_df} | last={d.get('found')} "
+                      f"agree={_ag} diff={_df} new_only={_no} | last={d.get('found')} "
                       f"center=({_c[0]:.0f},{_c[1]:.0f}) score={d.get('score')} "
                       f"votes={d.get('votes')} src={d.get('source')} "
-                      f"color={d.get('color_score')}")
+                      f"color={d.get('color_score')}"
+                      f"(f={d.get('color_frac')},m={d.get('color_med')})")
+            if _diff_line:
+                print(_diff_line)
         except Exception:  # noqa: BLE001
             pass
 
@@ -489,6 +516,7 @@ class CombatController:
             return {"last": dict(self._nt2_last) if self._nt2_last else None,
                     "scans": self._nt2_n, "hits": self._nt2_ok,
                     "agree": self._nt2_agree, "diff": self._nt2_diff,
+                    "new_only": self._nt2_new_only,
                     "enabled": bool(self.nt2 is not None and self.nt2.enabled)}
 
     @staticmethod

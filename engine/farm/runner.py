@@ -221,9 +221,19 @@ def validate_config(cfg: dict) -> list:
         if p and not os.path.exists(str(p)):
             out.append(f"[{sec}.{key}] 文件不存在: {p}")
 
-    # 8) 路线文件在不在
+    # 8) 路线文件在不在（newmap 生效时 route.file 是官方图名镜像，不再查 legacy routes/）
     rp = _get("route", "file")
-    if rp and not os.path.exists(os.path.join("routes", f"{rp}.json")):
+    _src = str(_get("route", "source") or "auto").strip().lower()
+    _newmap_on = False
+    if _src != "legacy":
+        _nm = str(_get("route", "newmap_file") or
+                  _get("world", "map_id") or "")
+        if _nm and os.path.exists(os.path.join("config", "routes_new",
+                                               f"{_nm}.json")):
+            _newmap_on = True
+    if _newmap_on:
+        pass        # 新路线文件由 app 预检/route 加载负责；legacy route.file 不参与
+    elif rp and not os.path.exists(os.path.join("routes", f"{rp}.json")):
         out.append(f"[route.file] 路线文件不存在: routes/{rp}.json")
 
     return out

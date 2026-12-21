@@ -24,6 +24,8 @@ class PlayerTagHit:
     center: tuple | None = None        # (cx, cy)
     score: float = 0.0
     color_score: float = 0.0
+    color_frac: float = 0.0
+    color_med: float = 0.0
     votes: int = 0
     source: str = ""
     cost: float = 0.0
@@ -34,6 +36,8 @@ class PlayerTagHit:
         return {"found": bool(self.found), "bbox": self.bbox,
                 "center": self.center, "score": round(float(self.score), 3),
                 "color_score": round(float(self.color_score), 3),
+                "color_frac": round(float(self.color_frac), 3),
+                "color_med": round(float(self.color_med), 3),
                 "votes": int(self.votes), "source": self.source,
                 "cost": round(float(self.cost), 4),
                 "candidates": int(self.candidates),
@@ -148,23 +152,36 @@ class PlayerTagLocator:
 
     def _color_score_bgr(self, frame, x, y):
         if not self.color_enabled:
-            return 0.0
+            return 0.0, 0.0, 0.0
         x, y = int(x), int(y)
         if x < 0 or y < 0 or y + self.th > frame.shape[0] or x + self.tw > frame.shape[1]:
-            return 0.0
+            return 0.0, 0.0, 0.0
         crop = frame[y:y + self.th, x:x + self.tw]
         if crop.ndim != 3:
-            return 0.0
+            return 0.0, 0.0, 0.0
         hsv = cv2.cvtColor(crop, cv2.COLOR_BGR2HSV)
         H, S, V = hsv[:, :, 0], hsv[:, :, 1], hsv[:, :, 2]
         bg = (V >= 35) & ~((S < 30) & (V > 200))
         n = int(bg.sum())
         if n < 5:
-            return 0.0
+            return 0.0, 0.0, 0.0
         hd = np.abs(H.astype(np.int16) - int(self.hdom))
         hd = np.minimum(hd, 180 - hd)
         ok = bg & (hd <= self.h_tol) & (S >= self.s_min) & (V >= self.v_min)
-        return float(int(ok.sum())) / float(n)
+        frac = float(int(ok.sum())) / float(n)
+        # 中位色通道：名字牌半透明叠在场景上时逐像素命中率会被拉低，但中位色
+        # 通常稳定。加权合成，既保留颜色指纹的甄别力，又不会把正确的牌判死。
+        med = np.median(hsv[bg].reshape(-1, 3), axis=0)
+        mh = abs(float(med[0]) - self.hdom)
+        mh = min(mh, 180.0 - mh)
+        ms, mv = float(med[1]), float(med[2])
+        dp = mh / max(1.0, self.h_tol)
+        if ms < self.s_min:
+            dp = max(dp, min(1.0, (self.s_min - ms) / max(1.0, self.s_tol)))
+        if mv < self.v_min:
+            dp = max(dp, min(1.0, (self.v_min - mv) / max(1.0, self.v_tol)))
+        med_score = max(0.0, 1.0 - dp)
+        return 0.5 * frac + 0.5 * med_score, frac, med_score
 
     # ------------------------------------------------------------ 主定位
     def locate(self, frame, prev=None) -> PlayerTagHit:
@@ -203,9 +220,10 @@ class PlayerTagLocator:
                 fx, fy = sx0 + x, sy0 + y
                 if fx < 0 or fy < 0 or fx + self.tw > W or fy + self.th > H:
                     continue
-                cs = self._color_score_bgr(frame, fx, fy)
+                cs, cf, cm = self._color_score_bgr(frame, fx, fy)
                 cands.append({"x": fx, "y": fy, "score": float(v),
-                              "color": cs, "votes": 0, "source": "full",
+                              "color": cs, "color_frac": cf,
+                              "color_med": cm, "votes": 0, "source": "full",
                               "names": ["full"]})
         # (b) 子部件候选（仅局部窗口；无 prior 时避免全图 10 份模板的 CPU 成本）
         if local:
@@ -257,8 +275,9 @@ class PlayerTagLocator:
                 except Exception:  # noqa: BLE001
                     pass
                 sc = max(float(np.mean(cl["scores"])), full_corr)
-                cs = self._color_score_bgr(frame, fx, fy)
+                cs, cf, cm = self._color_score_bgr(frame, fx, fy)
                 cands.append({"x": fx, "y": fy, "score": sc, "color": cs,
+                              "color_frac": cf, "color_med": cm,
                               "votes": len(cl["names"]), "source": "parts",
                               "names": sorted(cl["names"])})
         if not cands:
@@ -283,6 +302,8 @@ class PlayerTagLocator:
             found=True, bbox=(int(c["x"]), int(c["y"]), self.tw, self.th),
             center=(float(c["center"][0]), float(c["center"][1])),
             score=float(c["score"]), color_score=float(c["color"]),
+            color_frac=float(c.get("color_frac", 0.0)),
+            color_med=float(c.get("color_med", 0.0)),
             votes=int(c["votes"]), source=str(c["source"]), cost=float(cost),
             candidates=len(cands), names=list(c["names"]))
 
