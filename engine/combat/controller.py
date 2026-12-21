@@ -82,9 +82,9 @@ class CombatController:
             1, int(_mo0.get("target_lost_frames", 5) or 5))
         # V4/05 目标新鲜度：模板观测 age + 连续完整扫描未命中门槛
         self.tracker_buffer_s = max(
-            0.05, float(_mo0.get("tracker_buffer_time_s", 0.35) or 0.35))
+            0.05, float(_mo0.get("tracker_buffer_time_s", 0.50) or 0.50))
         self.target_max_misses = max(
-            0, int(_mo0.get("target_max_scan_misses", 2) or 2))
+            0, int(_mo0.get("target_max_scan_misses", 3) or 3))
         self._target_seen_t = 0.0
         self._target_carry_n = 0
         self._target_fresh = False

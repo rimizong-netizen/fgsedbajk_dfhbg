@@ -554,6 +554,29 @@ class Navigator:
         print(f"[patrol] {old.value} -> {phase.value}"
               + (f" ({why})" if why else ""))
 
+    def _call_down_jump(self):
+        """按 route 配置执行 down_jump；旧测试桩无参时回落无参调用。"""
+        try:
+            return self.prim.down_jump(
+                down_ms=float(getattr(self, "down_jump_down_prep_ms", 60.0)
+                              or 60.0),
+                jump_ms=float(getattr(self, "down_jump_jump_hold_ms", 90.0)
+                              or 90.0),
+                tail_ms=float(getattr(self, "down_jump_post_down_hold_ms", 40.0)
+                              or 40.0),
+                pre_neutral_ms=float(
+                    getattr(self, "down_jump_pre_neutral_ms", 0.0) or 0.0),
+                retry_enabled=bool(
+                    getattr(self, "down_jump_retry_enabled", False)),
+                retry_jump_hold_ms=float(
+                    getattr(self, "down_jump_retry_jump_hold_ms", 100.0) or 100.0),
+                post_neutral_ms=float(
+                    getattr(self, "down_jump_post_neutral_ms", 0.0) or 0.0),
+                wait_land_ms=float(
+                    getattr(self, "down_jump_wait_land_ms", 0.0) or 0.0))
+        except TypeError:
+            return self.prim.down_jump()
+
     # ------------------------------------------------------------ 只读快照
     def intent(self):
         """-> NavIntent（ActionArbiter 唯一可读入口；本步只读，不接管判定）。"""

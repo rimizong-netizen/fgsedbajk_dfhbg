@@ -72,7 +72,7 @@ def main():
     assert sp.state is BotState.ATTACKING, sp
     assert lp.state_snapshot()["state"] == "ATTACKING"
     assert sp.nav_phase == "WALK/-" and sp.target_status == "locked" and sp.attack_box
-    ts_holder.update({"target": None, "status": "searching", "actionable": False})
+    ts_holder.update({"target": None, "status": "killed", "actionable": False})
     lp._pickup_on = True
     sp = lp._observe_combat_fsm(21.0)
     assert sp.state is BotState.LOOTING, sp

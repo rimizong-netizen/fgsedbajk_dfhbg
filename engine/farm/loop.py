@@ -352,6 +352,8 @@ class FarmLoop:
         self.combat = CombatController(cfg, injector, self.prim, self.rng)
         from combat.fsm import CombatFSM
         self.fsm = CombatFSM(log=print)      # 05 P1：只读聚合状态，不参与控制
+        self._loot_until = 0.0               # P5: 击杀后短暂 LOOTING 窗口
+        self._fsm_prev_target_status = ""
         self._frame = None
         self._facing_lock = threading.RLock()
         self._turn_guard_until = 0.0
@@ -1908,6 +1910,11 @@ class FarmLoop:
             except Exception:  # noqa: BLE001
                 ts = {}
             sig["target_status"] = str(ts.get("status") or "")
+            _ts = sig["target_status"]
+            _prev_ts = getattr(self, "_fsm_prev_target_status", "")
+            if _ts in ("killed", "lost") and _prev_ts not in ("killed", "lost"):
+                self._loot_until = now + 1.0
+            self._fsm_prev_target_status = _ts
             fresh = bool(ts.get("actionable"))
             target = ts.get("target")
             in_box = False
@@ -1929,7 +1936,9 @@ class FarmLoop:
         feat = getattr(self, "_feat", None) or {}
         nav_mode = (nav is not None) or bool(getattr(self, "patrol_on", False))
         sig["attack_only"] = bool(feat.get("stand_farm", False) or not nav_mode)
-        sig["loot"] = bool(getattr(self, "_pickup_on", False))
+        sig["loot"] = bool(
+            getattr(self, "_pickup_on", False)
+            and now < float(getattr(self, "_loot_until", 0.0) or 0.0))
         return sig
 
     def _observe_combat_fsm(self, now: float):

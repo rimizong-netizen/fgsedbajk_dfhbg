@@ -479,12 +479,16 @@ def stuck(nav, now, dot, plat, x, tx, aligning) -> bool:
         return False        # 刚攻击过: 再等等, 别解卡跳/别判失败
     if el >= _STUCK_FAIL_S and nav._bn >= _STUCK_FAIL:
         # V4/05 第三级：解卡跳无效 -> 强制 ↓+跳跃落到底层重置一次
+        _key = _step_edge(nav.steps[nav.si]) if nav.si < len(nav.steps) else None
+        _fails = int((getattr(nav, "_edge_fails", {}) or {}).get(_key, 0)) \
+            if _key is not None else 0
         if (nav._unstuck and bool(getattr(nav, "force_down_alt_enabled", False))
+                and _fails >= int(getattr(nav, "max_edge_fails", 2) or 2)
                 and not bool(getattr(nav, "_force_down_done", False))):
             nav._force_down_done = True
             print(f"[nav] 卡死 x={x:.0f}→{tx} 解卡跳无效 -> 强制下跳重置")
             try:
-                nav.prim.down_jump()
+                nav._call_down_jump()
             except Exception:  # noqa: BLE001
                 pass
         nav._fail_step(now, dot, plat,
