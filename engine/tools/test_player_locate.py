@@ -76,14 +76,16 @@ def test_ref(frame, xy, path, dims) -> None:
     cfg["player"] = {**cfg.get("player", {}),
                      "name_template": os.path.join(tmpdir_x, "missing.png")}
     loop = FarmLoop(None, None, None, cfg)
-    assert loop.combat.namedet is None, "[2] 缺模板应静默跳过"
+    assert loop.combat.nt2 is None, "[2] 缺模板应静默跳过"
     cw, ch = loop.combat.ref_pt(frame)
     assert abs(cw - 960) < 1 and abs(ch - 540) < 1, f"[2] 应回退画面中心: {(cw, ch)}"
 
     offx, offy = 17.0, 45.0
-    loop.combat.namedet = NameTagDetector(path, conf=0.75)
-    loop.combat.p_offx = offx
-    loop.combat.p_offy = offy
+    assert loop.combat.rebuild_nt2({
+        "enabled": True, "name_template": path, "conf": 0.75,
+        "offset_x": offx, "offset_y": offy, "miss_max": 2,
+        "multipart_enabled": True, "multipart_anchor_color_min": 0.0,
+    }) is True
     loop.combat.track_name(frame)
     assert loop.combat._player_xy is not None, "[2] 应命中并产生角色参考点"
     exp_x = nx + tw * 0.5 + offx
@@ -101,6 +103,7 @@ def test_ref(frame, xy, path, dims) -> None:
     cw, ch = loop.combat.ref_pt(frame)
     assert abs(cw - 960) < 1 and abs(ch - 540) < 1, "[2] 丢失后应回退画面中心"
 
+    loop.combat._nt2_full_next = 0.0
     loop.combat.track_name(frame)
     assert loop.combat._player_xy is not None and loop.combat._name_miss == 0, "[2] 再命中应恢复角色参考"
     print(f"[2] ref PASS  角色点=({exp_x:.0f},{exp_y:.0f}) "

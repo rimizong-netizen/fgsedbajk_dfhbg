@@ -16,7 +16,6 @@ import threading
 import time
 
 from vision.observer import MobHudObserver
-from vision.name import NameTagDetector     # 模块级: 灯泡/名牌两个分支都要用
 from vision.facing import FacingEngine      # 02 方案: 视觉朝向 + 攻击动作锁
 
 
@@ -66,7 +65,6 @@ class CombatController:
         # 怪物 / 物品 / 名牌
         self.detector = None
         self.itemdet = None
-        self.namedet = None
         self._mobs = []                 # 当前扫描的原始检测 -> 范围/转向/追怪
         self._mobs_all = []             # 当前扫描的原始检测 -> 预览/调试图
         self._mobs_anchor = None        # 与 _mobs 同一扫描批次的角色参考点
@@ -223,25 +221,9 @@ class CombatController:
                   f"hyst={self.facing.hyst} lock={self.facing.lock_s*1000:.0f}ms")
         else:
             print("[face] 未配置左右朝向模板 -> 朝向沿用注入方向账本")
-        if pl.get("enabled", True) and pl.get("name_template"):
-            nd = NameTagDetector(pl["name_template"], conf=float(pl.get("conf", 0.75)))
-            if nd:
-                self.namedet = nd
-                self.p_offx = float(pl.get("offset_x", 0) or 0)
-                self.p_offy = float(pl.get("offset_y", 45))
-                print(f"[name] 名牌定位: {pl['name_template']} conf={pl.get('conf', 0.75)} "
-                      f"offset=({self.p_offx:+.0f},{self.p_offy:+.0f})")
-            else:
-                print(f"[name] 名牌定位: 无模板 ({pl['name_template']}), 跳过 — "
-                      f"UI 感知页可「框选角色名字」")
-
-        # 第二锚点: 头顶灯泡 (可选) — 高对比固定图标, 比文字名牌稳; 与名牌互为备份/互校验
-        self.bulbdet = None
-        self.bulb_off = None          # (dx,dy) 灯泡中心 -> 角色中心 (自动标定)
-        self.bulb_off_cfg = None      # 手填偏移 (0/0 = 自动)
-        self._bulb_off_samples = []   # 自动标定样本 (取中位数, 抗单帧误配)
-        self._bulb_off_logged = False
-        self.anchor_tol = float(pl.get("anchor_tol_px", 80))   # 两锚点一致性容差
+        # V503: 02 名字牌是唯一主锚点；旧整牌 NameTagDetector + 灯泡双锚标定已删除。
+        self.p_offx = float(pl.get("offset_x", 0) or 0)
+        self.p_offy = float(pl.get("offset_y", 45))
         self.miss_max = int(pl.get("miss_max", 45))            # 丢失多少次才回退画面中心
         # 名牌/灯泡扫描频率: 默认 = 怪物扫描频率 (mob.scan_hz), 两者同一节奏。
         # 以前默认 20Hz 比怪物扫描(12Hz)还快: 名牌/TM 全图匹配 10~30ms/次, 白烧一半
@@ -256,21 +238,7 @@ class CombatController:
         if abs(self.anchor_hz - float(getattr(self, "mob_scan_hz", 0) or 0)) > 0.01:
             print(f"[name] 名牌扫描 {self.anchor_hz:g}Hz (显式设置) — "
                   f"怪物扫描 {getattr(self, 'mob_scan_hz', 0):g}Hz")
-        self._anchor_src = None       # 本帧参考点来源 (name/bulb/name+bulb)
-        if pl.get("enabled", True) and pl.get("bulb_template"):
-            bd = NameTagDetector(pl["bulb_template"], conf=float(pl.get("bulb_conf", 0.8)))
-            if bd:
-                self.bulbdet = bd
-                _bx = float(pl.get("bulb_offset_x", 0) or 0)
-                _by = float(pl.get("bulb_offset_y", 0) or 0)
-                if _bx or _by:
-                    self.bulb_off_cfg = (_bx, _by)
-                print(f"[name] 灯泡定位: {pl['bulb_template']} "
-                      f"conf={pl.get('bulb_conf', 0.8)} "
-                      f"{'偏移=自动标定' if self.bulb_off_cfg is None else f'偏移={self.bulb_off_cfg}'}")
-            else:
-                print(f"[name] 灯泡定位: 无模板 ({pl['bulb_template']}), 跳过 — "
-                      f"UI 感知页可「框选角色灯泡」")
+        self._anchor_src = None
 
         # 02 多部件名字牌检测器：V502 起作为主锚点（强证据才接受，否则回退旧名牌/灯泡）
         self.nt2 = None
@@ -280,8 +248,12 @@ class CombatController:
         self._nt2_ok = 0
         self._nt2_fallback = 0
         self._nt2_reject = 0
+        self._nt2_miss_streak = 0
+        self._nt2_full_next = 0.0
         self._nt2_log_t = 0.0
         self._nt2_log_s = float(pl.get("multipart_log_s", 10) or 10)
+        self._nt2_full_interval = max(0.1, float(
+            pl.get("multipart_full_scan_interval_s", 0.75) or 0.75))
         self._nt2_anchor_min_score = float(
             pl.get("multipart_anchor_min_score", 0.70) or 0.70)
         self._nt2_anchor_min_votes = max(
@@ -317,24 +289,20 @@ class CombatController:
                 frame = frame.copy()
             except Exception:  # noqa: BLE001
                 pass
-        xy = None
-        if self.nt2 is not None and self.nt2.enabled:
-            xy = self._nt2_step(frame)
-        if xy is None:
-            # 回退：旧整牌模板 + 灯泡（02 检测器无 prior/弱证据时的兜底）
-            hit = self.namedet.locate(frame) if self.namedet is not None else None
-            bhit = self.bulbdet.locate(frame) if self.bulbdet is not None else None
-            with self._lock:
-                if self.nt2 is not None and self.nt2.enabled:
-                    self._nt2_fallback += 1
-                self._commit_name_hits(hit, bhit)
-                xy = self._player_xy
-                # 用旧锚点给下一拍 02 检测器种 prior（映射回名牌左上角）
-                if (self.nt2 is not None and self.nt2.enabled
-                        and xy is not None):
-                    self._nt2_prev = (
-                        int(round(xy[0] - self.p_offx - self.nt2.tw / 2.0)),
-                        int(round(xy[1] - self.p_offy - self.nt2.th)))
+        _xy = self._nt2_step(frame)
+        with self._lock:
+            if _xy is None:
+                self._nt2_fallback += 1      # 未接受：保持上一锚点（无旧锚回退）
+                self._name_miss += 1
+                if self._name_miss == 30:
+                    print("[name] 名字牌连续30次未命中 — 检查模板是否过期/角色被遮挡")
+                if self._name_miss >= self.miss_max and self._player_xy is not None:
+                    self._player_xy = None
+                    self._name_box = None
+                    self._name_score = None
+                    self._anchor_src = None
+                    print("[name] 名字牌长时间丢失 -> 转身参考回退画面中心")
+            xy = self._player_xy
         # 视觉朝向：和锚点同一帧、同一节奏（templates 缺省 -> 引擎 disabled 不执行）
         if self.facing is not None and xy is not None:
             try:
@@ -355,26 +323,36 @@ class CombatController:
         return True
 
     def _nt2_step(self, frame):
-        """02 主锚点一步：接受则提交并返回角色参考点；否则返回 None 让旧锚点兜底。"""
+        """02 主锚点一步：接受则提交并返回角色参考点；否则返回 None（上层保持旧锚）。"""
         if self.nt2 is None or not self.nt2.enabled:
             return None
+        _now = time.monotonic()
         with self._lock:
             prev = self._nt2_prev
         if prev is None:
-            return None
-        try:
-            h2 = self.nt2.locate(frame, prev)
-        except Exception:  # noqa: BLE001
-            h2 = None
+            # 无 prior（启动/模板热更新/长时间丢失后）：限频全图整牌重捕
+            with self._lock:
+                if _now < self._nt2_full_next:
+                    return None
+                self._nt2_full_next = _now + self._nt2_full_interval
+            try:
+                h2 = self.nt2.locate(frame, None)
+            except Exception:  # noqa: BLE001
+                h2 = None
+        else:
+            try:
+                h2 = self.nt2.locate(frame, prev)
+            except Exception:  # noqa: BLE001
+                h2 = None
         d = h2.as_dict() if h2 is not None else {"found": False}
         accepted = bool(h2 is not None and self._nt2_accept(h2))
-        _now = time.monotonic()
         _line = None
         with self._lock:
             self._nt2_last = d
             self._nt2_n += 1
             if accepted:
                 self._nt2_ok += 1
+                self._nt2_miss_streak = 0
                 self._nt2_prev = (int(h2.bbox[0]), int(h2.bbox[1]))
                 self._player_xy = (
                     float(h2.center[0] + self.p_offx),
@@ -387,13 +365,18 @@ class CombatController:
                 self._anchor_src = "name2"
             else:
                 self._nt2_reject += 1
+                self._nt2_miss_streak += 1
+                if self._nt2_miss_streak >= 3:
+                    # 连续弱候选/丢失：清 prior，下一次改为全图重捕（避开跟错位置）
+                    self._nt2_prev = None
+                    self._nt2_miss_streak = 0
             if _now - self._nt2_log_t >= self._nt2_log_s:
                 self._nt2_log_t = _now
                 _n, _ok = self._nt2_n, self._nt2_ok
                 _fb, _rj = self._nt2_fallback, self._nt2_reject
                 _c = d.get("center") or (0, 0)
                 _line = (f"[name2] 主锚点: scans={_n} hit={_ok}/{_n} "
-                         f"fallback={_fb} reject={_rj} | last={d.get('found')} "
+                         f"hold={_fb} reject={_rj} | last={d.get('found')} "
                          f"center=({_c[0]:.0f},{_c[1]:.0f}) score={d.get('score')} "
                          f"votes={d.get('votes')} src={d.get('source')} "
                          f"color={d.get('color_score')}")
@@ -418,90 +401,6 @@ class CombatController:
             return dict(self.facing.lock(facing, seconds))
         except Exception:  # noqa: BLE001
             return {}
-
-    def _commit_name_hits(self, hit, bhit) -> None:
-        """角色参考点 = 名牌 + 头顶灯泡 **双锚点**。
-
-        灯泡是固定高对比图标, 名牌是文字: 宠物/怪把名牌压住时灯泡往往还看得见,
-        反过来也一样 -> 两个互为备份; 两个都在时互校验 (差太多说明其中一个误配,
-        取离上次更近的那个)。偏移不用手调: 同帧命中时自动标定灯泡->角色中心。
-        """
-        _nc = None
-        if hit is not None:
-            _nc = (hit["x"] + hit["w"] * 0.5 + self.p_offx,
-                   hit["y"] + hit["h"] + self.p_offy)
-        if bhit is not None and _nc is not None and self.bulb_off_cfg is None:
-            _bc = (bhit["x"] + bhit["w"] * 0.5, bhit["y"] + bhit["h"] * 0.5)
-            _dx, _dy = _nc[0] - _bc[0], _nc[1] - _bc[1]
-            # 离谱的配对(多半是其中一个误配)不采; 采够 5 个取中位数后固定下来
-            if abs(_dx) <= 200 and abs(_dy) <= 200 and len(self._bulb_off_samples) < 5:
-                self._bulb_off_samples.append((_dx, _dy))
-                _xs = sorted(s[0] for s in self._bulb_off_samples)
-                _ys = sorted(s[1] for s in self._bulb_off_samples)
-                self.bulb_off = (_xs[len(_xs) // 2], _ys[len(_ys) // 2])
-                if len(self._bulb_off_samples) == 5 and not self._bulb_off_logged:
-                    self._bulb_off_logged = True
-                    print(f"[name] 灯泡偏移标定完成 (5 样本中位数): "
-                          f"({self.bulb_off[0]:+.0f},{self.bulb_off[1]:+.0f})")
-        _cands = []
-        _off = self.bulb_off if self.bulb_off_cfg is None else self.bulb_off_cfg
-        if bhit is not None and _off is not None:
-            _cands.append({
-                "src": "bulb",
-                "xy": (bhit["x"] + bhit["w"] * 0.5 + _off[0],
-                       bhit["y"] + bhit["h"] * 0.5 + _off[1]),
-                "box": dict(bhit),
-                "conf": float(bhit.get("conf", 0.0)),
-            })
-        if _nc is not None:
-            _cands.append({
-                "src": "name",
-                "xy": _nc,
-                "box": dict(hit),
-                "conf": float(hit.get("conf", 0.0)),
-            })
-        if not _cands:
-            self._name_miss += 1
-            self._name_score = None
-            self._anchor_src = None
-            if self._name_miss == 30:
-                print("[name] 名牌+灯泡连续30次未命中 — 检查模板是否过期/角色被遮挡")
-            # 短暂丢失先"保持上次位置"(别立刻退画面中心, 否则参考点乱跳 ->
-            # 攻击框/转身左右乱翻 = 呆/机械); 连续丢失 miss_max 次才回退
-            if self._name_miss >= self.miss_max and self._player_xy is not None:
-                self._player_xy = None
-                self._name_box = None
-                print("[name] 名牌长时间丢失 -> 转身参考回退画面中心")
-            return
-        recovered = self._name_miss >= 6 or self._player_xy is None
-        if len(_cands) == 2:
-            c1, c2 = _cands       # c1=bulb, c2=name
-            p1, p2 = c1["xy"], c2["xy"]
-            if (abs(p1[0] - p2[0]) + abs(p1[1] - p2[1]) <= self.anchor_tol):
-                # 两者一致时优先名牌：灯泡模板是通用高亮图标、可能匹配到附近
-                # 的其它光效/图标；名牌文字更具体。灯泡只在名牌缺失时兜底。
-                chosen = c2
-                src = "name"
-            elif self._player_xy is not None:      # 不一致 -> 取离上次更近的
-                d1 = abs(p1[0] - self._player_xy[0]) + abs(p1[1] - self._player_xy[1])
-                d2 = abs(p2[0] - self._player_xy[0]) + abs(p2[1] - self._player_xy[1])
-                chosen = c1 if d1 <= d2 else c2
-                src = chosen["src"]
-            else:
-                chosen = c2
-                src = "name"
-        else:
-            chosen = _cands[0]
-            src = chosen["src"]
-        self._name_miss = 0
-        self._name_score = chosen["conf"]
-        self._name_box = dict(chosen["box"])
-        self._anchor_src = src
-        self._player_xy = chosen["xy"]
-        if recovered:
-            print(f"[name] 角色参考=({self._player_xy[0]:.0f},"
-                  f"{self._player_xy[1]:.0f}) 来源={src} "
-                  f"conf={self._name_score:.3f}")
 
     def ref_pt(self, frame):
         """转身判定参考点 (cw, ch): 名牌位置 / 回退相机居中"""
@@ -531,6 +430,47 @@ class CombatController:
                     "fallback": self._nt2_fallback,
                     "reject": self._nt2_reject,
                     "enabled": bool(self.nt2 is not None and self.nt2.enabled)}
+
+    def rebuild_nt2(self, player_cfg=None) -> bool:
+        """热更新名字牌模板/阈值：重建 02 名字牌主锚点检测器并清空旧先验。"""
+        pl = dict(player_cfg or self.cfg.get("player") or {})
+        self.p_offx = float(pl.get("offset_x", 0) or 0)
+        self.p_offy = float(pl.get("offset_y", 45))
+        self.miss_max = int(pl.get("miss_max", self.miss_max) or self.miss_max)
+        self._nt2_anchor_min_score = float(
+            pl.get("multipart_anchor_min_score", self._nt2_anchor_min_score)
+            or self._nt2_anchor_min_score)
+        self._nt2_anchor_min_votes = max(
+            2, int(pl.get("multipart_anchor_min_votes",
+                          self._nt2_anchor_min_votes)
+                   or self._nt2_anchor_min_votes))
+        if pl.get("multipart_anchor_color_min") is not None:
+            self._nt2_anchor_color_min = float(
+                pl["multipart_anchor_color_min"])
+        new = None
+        try:
+            if (pl.get("enabled", True) and pl.get("name_template")
+                    and pl.get("multipart_enabled", True)):
+                from vision.nametag2 import PlayerTagLocator
+                loc = PlayerTagLocator(pl)
+                if loc.enabled:
+                    new = loc
+        except Exception as _e:              # noqa: BLE001
+            print(f"[name2] 热更新失败: {_e!r}")
+            new = None
+        with self._lock:
+            self.nt2 = new
+            self._nt2_prev = None
+            self._nt2_last = None
+            self._nt2_full_next = 0.0
+            self._player_xy = None
+            self._name_box = None
+            self._name_miss = 0
+            self._name_score = None
+            self._anchor_src = None
+        print(f"[name2] 热更新主锚点: {'启用 ' + str(new.tw) + 'x' + str(new.th)
+                                      if new is not None else '无模板/关闭'}")
+        return bool(new is not None and new.enabled)
 
     @staticmethod
     def _copy_mobs(items) -> list:
@@ -587,13 +527,7 @@ class CombatController:
             }
 
     def reset_anchor(self) -> None:
-        """热更新名牌模板后清空旧锚点，等待下一帧重新定位。
-
-        2026-10-24 审查修 P1-3: 以前只清 _player_xy, 灯泡的**自动标定差值**
-        (bulb_off = 灯泡中心 - 角色中心) 还留着 -> 改了名牌模板/offset 后两个锚点
-        永远对不上, 而分歧时优先取灯泡 -> 错误锚点长期固化, 转身/射程全错。
-        手填的 bulb_off_cfg 要保留 (那是用户明确指定的)。
-        """
+        """热更新名字牌模板后清空锚点/先验，下一拍全图重捕。"""
         with self._lock:
             self._player_xy = None
             self._name_box = None
@@ -602,10 +536,6 @@ class CombatController:
             self._nt2_prev = None
             self._nt2_last = None
             self._anchor_src = None
-            if self.bulb_off_cfg is None:
-                self.bulb_off = None
-                self._bulb_off_samples = []
-                self._bulb_off_logged = False
 
     # ---------- 扫描线程管理 ----------
     def _ensure_scan_worker(self) -> None:

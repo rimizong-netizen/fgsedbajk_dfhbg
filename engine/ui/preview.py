@@ -248,13 +248,8 @@ class PreviewMixin:
         w, h = box[2] - box[0], box[3] - box[1]
         self.v_bulb_state.set(f"bulb.png ✓ {score:.2f} ({w}x{h})")
         self._append(f"[name] 灯泡模板已保存: {w}x{h}px 回验 {score:.2f} @帧({box[0]},{box[1]}) "
-                     f"— 与名牌互为备份/互校验 (偏移自动标定)\n", "head")
-        if self._session_live() and self.session.loop is not None:
-            lp = self.session.loop
-            bd = NameTagDetector(path, conf=float(pl.get("bulb_conf", 0.8)))
-            if bd:
-                lp.combat.bulbdet = bd
-                lp.combat.bulb_off, lp.combat._bulb_off_logged = None, False
+                     f"— 仅用于预览标注；主锚点已改用多部件名字牌\n", "head")
+        # 02 名字牌主锚点不再使用灯泡模板；这里只保存给预览标注用，不热更新战斗锚点
 
     # ---------------- 掉线对话框模板 (reconnect 第1步) ----------------
     def _pick_disconnect(self):
@@ -600,10 +595,12 @@ class PreviewMixin:
         if self._session_live() and self.session.loop is not None:
             lp = self.session.loop
             pl = self.cfg.get("player") or {}
-            lp.combat.namedet = NameTagDetector(path, conf=float(pl.get("conf", 0.75)))
-            lp.combat.p_offx = float(pl.get("offset_x", 0))
-            lp.combat.p_offy = float(pl.get("offset_y", 45))
-            lp.combat.reset_anchor()
+            if hasattr(lp.combat, "rebuild_nt2"):
+                lp.combat.rebuild_nt2(pl)
+            else:
+                lp.combat.p_offx = float(pl.get("offset_x", 0))
+                lp.combat.p_offy = float(pl.get("offset_y", 45))
+                lp.combat.reset_anchor()
         self._pick_end(None)
 
     def _pick_end(self, msg):

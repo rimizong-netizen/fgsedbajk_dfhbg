@@ -112,23 +112,24 @@ def main():
                               "name_template": p, "conf": 0.75})
         cc = CombatController(cfg, FakeInj(), None, random.Random(0))
         seen = []
-        _orig = cc.namedet.locate
+        _orig = cc.nt2.locate
 
-        def _spy(fr):
+        def _spy(fr, prev=None):
             seen.append(fr is frame)
-            return _orig(fr)
+            return _orig(fr, prev)
 
-        cc.namedet.locate = _spy
+        cc.nt2.locate = _spy
         cc.track_name(frame)
         s1 = cc.nametag2_snapshot()
         chk(seen == [False], "track_name 先拷贝采集帧，检测器读的是同一帧副本")
-        chk(cc.nt2 is not None and s1["enabled"] and s1["fallback"] == 1,
-            f"无 prior 首拍走旧锚点回退并种 prior: {s1}")
+        chk(s1["enabled"] and s1["scans"] == 1 and s1["hits"] == 1
+            and s1["last"] and s1["last"]["found"]
+            and cc._anchor_src == "name2",
+            f"首拍无 prior 全图重捕并接管锚点: {s1} src={cc._anchor_src}")
         cc.track_name(frame)
         s2 = cc.nametag2_snapshot()
-        chk(s2["scans"] == 1 and s2["hits"] == 1 and s2["last"]
-            and s2["last"]["found"] and cc._anchor_src == "name2",
-            f"第二拍 02 检测器接管主锚点: {s2} src={cc._anchor_src}")
+        chk(s2["scans"] == 2 and s2["hits"] == 2 and cc._anchor_src == "name2",
+            f"第二拍局部 prior 继续命中: {s2}")
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
 

@@ -182,8 +182,8 @@ class ParamsMixin:
         bt = str(pl.get("bulb_template") or "vision/templates/player/bulb.png")
         has_bt = os.path.isfile(bt)
         self.v_bulb_state = tk.StringVar(
-            value=(f"{os.path.basename(bt)} ✓ 已截取 (第二锚点)"
-                   if has_bt else "未截取 — 点「框选角色灯泡」(可选, 比名牌稳)"))
+            value=(f"{os.path.basename(bt)} ✓ 已截取 (仅预览)"
+                   if has_bt else "未截取 — 点「框选角色灯泡」(仅预览标注)"))
         self.v_ov_name = tk.BooleanVar(value=True)
         mm = cfg.get("minimap") or {}
         self.v_map_en = tk.BooleanVar(value=bool(mm.get("enabled", True)))
@@ -789,9 +789,11 @@ class ParamsMixin:
             nd = cand if cand else None
         if self._session_live() and self.session.loop is not None:
             lp = self.session.loop
-            lp.combat.namedet = nd
-            lp.combat.p_offx = float(pl.get("offset_x", 0))
-            lp.combat.p_offy = float(pl.get("offset_y", 45))
+            if hasattr(lp.combat, "rebuild_nt2"):
+                lp.combat.rebuild_nt2(pl)
+            else:
+                lp.combat.p_offx = float(pl.get("offset_x", 0))
+                lp.combat.p_offy = float(pl.get("offset_y", 45))
         if self.preview_on and not self._session_live():
             self.preview_nt = nd
         self._refresh_summary()

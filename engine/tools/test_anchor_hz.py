@@ -31,7 +31,7 @@ def main():
     mob_hz = float(getattr(cc, "mob_scan_hz", 0))
     anchor_hz = float(cc.anchor_hz)
     print(f"mob.scan_hz={mob_hz:g}Hz  player.anchor_hz={anchor_hz:g}Hz")
-    assert cc.namedet is not None or cc.bulbdet is not None, "本机没配名牌/灯泡模板"
+    assert cc.nt2 is not None and cc.nt2.enabled, "本机没配名字牌模板 (multipart)"
     assert anchor_hz <= mob_hz + 1e-9, (
         f"名牌扫描 {anchor_hz:g}Hz 比怪物扫描 {mob_hz:g}Hz 还快 (白烧 CPU)")
     assert abs(cc.anchor_s - 1.0 / anchor_hz) < 1e-9, cc.anchor_s
