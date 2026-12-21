@@ -72,21 +72,13 @@ class FarmLoop:
         self.confirm_kill_frames = int((cfg.get("mob") or {}).get("confirm_frames", 2) or 2)
         self.clear_max_wait_s = float(_rt_cfg.get("clear_max_wait_s", 60.0) or 0.0)
         self.no_dps_release_s = float(_rt_cfg.get("no_dps_release_s", 15.0) or 0.0)
-        self._mobs_clear_n = 0
-        self._dps_hp = None
-        self._dps_t = 0.0
-        self._clear_logged = False
         self.max_fight_hold_s = float(_rt_cfg.get("max_fight_hold_s", 20.0) or 0.0)
         self.fight_cooldown_s = float(_rt_cfg.get("fight_cooldown_s", 3.0) or 0.0)
-        self._fight_t0 = 0.0
-        self._fight_cool_until = 0.0
         self.transition_suppress_px = float(
             _rt_cfg.get("transition_suppress_px", 40.0) or 0.0)
         self.use_route_attack_range = bool(_rt_cfg.get("use_route_attack_range", True))
         self.use_route_minimap_rect = bool(_rt_cfg.get("use_route_minimap_rect", True))
         self.close_threat_px = float((cfg.get("mob") or {}).get("close_threat_px", 130) or 0)
-        self._clear_t0 = 0.0
-        self._clear_gave_up = False   # 本次过渡已放弃清怪(超时) -> 别再重新计时
         self._supp_log_t = 0.0
         self._supp_n = 0
         self.jump_every = tuple(m["jump_every_s"])
@@ -260,16 +252,8 @@ class FarmLoop:
         # 简易巡逻 (对齐 Mdd/KING): 走到屏幕边缘掉头, 不依赖路线/小地图/跳跃
         _pt = cfg.get("patrol") or {}
         self.patrol_on = bool(_pt.get("enabled", False))
-        self.patrol_range = tuple(_pt.get("range") or [0.28, 0.72])
-        self.patrol_turn_thres = int(_pt.get("turn_thres", 2))
-        self.patrol_max_leg = float(_pt.get("max_leg_s", 6.0))
-        self.patrol_stuck_s = float(_pt.get("stuck_s", 2.5))
-        self.patrol_jump_every = _pt.get("jump_every_s")
-        self._pt_dir = "left"
-        self._pt_cnt = 0
-        self._pt_ref = None
-        self._pt_turn_t = 0.0
-        self._pt_jump_t = 0.0
+        from nav.patrol_fsm import DegradedPatrol
+        self._degraded_patrol = DegradedPatrol(_pt, self.prim, self.rng)
         self._t_end = None
         self._t_status = 0.0
         self._loop_n = 0
@@ -2525,10 +2509,6 @@ class FarmLoop:
                     self.prim.key_tap(_tk)
                     print(f"[travel] 无怪赶路 -> {_tk}")
 
-            # 不在"过渡前清怪"场景 -> 清等待计时 (下次过渡重新计时)
-            if self.nav is None or not self.nav.clear_before_action:
-                self._clear_t0 = 0.0
-                self._clear_gave_up = False
             # ---- 战斗优先 (对齐麦嘟嘟 handle_combat_priority) ----            # 近身怪先打完再走: 否则"边走边打"被贴身追砍 -> 掉血、打断过渡动作。
             # 只压制导航, 不压制攻击 (攻击线程照常出手)。
             # 战斗优先（1+2+3）：活怪没清掉就一直占住寻路（原来只压 0.25s）
@@ -2552,7 +2532,7 @@ class FarmLoop:
                     and not self.combat.owns_movement
                     and not self._turn_guard_active(now)
                     and now >= self._stand_until):
-                ok = self._patrol_tick(now, self._frame)
+                ok = self._degraded_patrol.tick(self, now, self._frame)
             # ---- 路线导航 (攻击优先: 攻击框内有怪 -> _fight_until 未到则暂停巡逻) ----
             # 例外: **正在爬梯时绝不能被战斗压制暂停** —— 爬梯靠 0.04s 轮询推进,
             # nav.tick 被跳过 = 到顶不判、不松键, 人就卡在梯子上不动。
@@ -2568,7 +2548,7 @@ class FarmLoop:
                              and self._clear_wait_ok(now))):
                 if getattr(self.nav, "degraded_until", 0.0) > now:
                     # 路线某条边反复失败 -> 降级用简易巡逻兜底 (至少还在打怪, 不死循环)
-                    ok = self._patrol_tick(now, self._frame)
+                    ok = self._degraded_patrol.tick(self, now, self._frame)
                 else:
                     _t_sec = time.monotonic()
                     # 战斗正在停步打/占移动权时, 告诉导航这段时间别判卡死
@@ -3439,11 +3419,10 @@ class FarmLoop:
         return h
 
     def _fight_hold(self, now: float, frame) -> bool:
-        """委托 HoldPolicy.fight_hold（Step 6）；镜像 fight_until/mobs_clear_n 回 loop。"""
+        """委托 HoldPolicy.fight_hold（Step 6）；只镜像 loop 需读的 fight_until。"""
         h = self._hold()
         ok = h.fight_hold(now, frame)
         self._fight_until = h.fight_until
-        self._mobs_clear_n = h.mobs_clear_n
         return ok
     def _nav_no_attack(self) -> bool:
         from combat.gates import nav_no_attack as _impl
@@ -3501,10 +3480,7 @@ class FarmLoop:
     def _clear_wait_ok(self, now) -> bool:
         """委托 HoldPolicy.clear_wait_ok（Step 6）。"""
         h = self._hold()
-        ok = h.clear_wait_ok(now)
-        self._mobs_clear_n = h.mobs_clear_n
-        self._clear_gave_up = h.clear_gave_up
-        return ok
+        return h.clear_wait_ok(now)
     def _check_bgr_once(self, frame) -> None:
         """第一帧做一次通道顺序体检 (BGR vs RGB) —— 只做一次, 开销可忽略"""
         if getattr(self, "_bgr_checked", False) or frame is None:
@@ -3667,55 +3643,6 @@ class FarmLoop:
                 print(f"[colorline] 脱线 {c['dist']:.0f}px -> 按 {c['color']} 找回 "
                       f"(第{self._cl_rescue_n}次)")
         return True
-
-    def _patrol_tick(self, now, frame):
-        if frame is None:
-            return None
-        if self._turn_guard_active(now):
-            return None
-        if self.combat.owns_movement:
-            return None
-        cx, _ = self.combat.ref_pt(frame)
-        w = frame.shape[1] or 1
-        ratio = cx / float(w)
-        lo, hi = self.patrol_range
-        if self._pt_dir == "left" and ratio < lo:
-            self._pt_cnt += 1
-        elif self._pt_dir == "right" and ratio > hi:
-            self._pt_cnt += 1
-        else:
-            self._pt_cnt = 0
-        if self._pt_turn_t == 0.0:
-            self._pt_turn_t = now
-        # 到屏幕边缘 或 单方向走太久(相机跟随时比例不变 -> 兜底) -> 掉头
-        turn = (self._pt_cnt > self.patrol_turn_thres
-                or now - self._pt_turn_t > self.patrol_max_leg)
-        # 卡住逃逸 (可选): 角色屏幕位置长时间不变 -> 反方向跳一次
-        stuck = False
-        if self.patrol_stuck_s > 0:
-            if self._pt_ref is None:
-                self._pt_ref = (cx, now)
-            else:
-                px, pt = self._pt_ref
-                if abs(cx - px) > 6:
-                    self._pt_ref = (cx, now)
-                elif now - pt > self.patrol_stuck_s:
-                    self._pt_ref = (cx, now)
-                    stuck = True
-        if turn or stuck:
-            self._pt_dir = "right" if self._pt_dir == "left" else "left"
-            self._pt_cnt = 0
-            self._pt_turn_t = now
-            print(f"[patrol] {'卡住' if stuck else '到边缘'} -> 掉头 {self._pt_dir}")
-            if stuck:
-                self.prim.jump()
-                self.prim.walk(self._pt_dir, 160)
-                return True
-        if self.patrol_jump_every and now >= self._pt_jump_t:
-            self._pt_jump_t = now + self.rng.uniform(*self.patrol_jump_every)
-            self.prim.jump()
-        self._set_facing(self._pt_dir)
-        return self.prim.walk_start(self._pt_dir)
 
     # ---- 看门狗: 屏幕位移卡死超时 -> 随机动作 (借鉴 is_player_stuck) ----
     def _watchdog(self, now) -> bool:

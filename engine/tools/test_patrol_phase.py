@@ -8,7 +8,7 @@ sys.path.insert(0, ROOT)
 sys.path.insert(0, os.path.join(ROOT, "tools"))
 os.chdir(ROOT)
 
-from nav.patrol_fsm import PatrolPhase          # noqa: E402
+from nav.patrol_fsm import PatrolPhase, DegradedPatrol  # noqa: E402
 import test_navigator as tn                    # noqa: E402
 
 
@@ -50,6 +50,48 @@ def main():
     assert nav2._dwell_until == 0.0
     assert nav2.patrol_phase is not PatrolPhase.DWELLING, nav2.patrol_phase
     print(f"[4] dwell=0 旧行为（到站立即下一站） PASS {nav2.patrol_phase.value}")
+
+    # 5) 旧 loop._patrol_tick 已迁入 nav.patrol_fsm.DegradedPatrol
+    class _H:
+        def __init__(self):
+            self.face = None
+            self.combat = type("C", (), {
+                "owns_movement": False,
+                "ref_pt": lambda self_, frame: (10.0, 0.0),
+            })()
+
+        def _set_facing(self, d):
+            self.face = d
+
+        def _turn_guard_active(self, now):
+            return False
+
+    class _P:
+        def __init__(self):
+            self.moves = []
+            self.jumps = 0
+
+        def walk_start(self, d):
+            self.moves.append(d)
+            return True
+
+        def jump(self):
+            self.jumps += 1
+
+        def walk(self, d, ms):
+            self.moves.append((d, ms))
+
+    import random
+    _h, _p = _H(), _P()
+    _dp = DegradedPatrol({"range": [0.28, 0.72], "turn_thres": 2,
+                          "max_leg_s": 60.0, "stuck_s": 0.0,
+                          "jump_every_s": None}, _p, random.Random(0))
+    _frame = type("F", (), {"shape": (1080, 100, 3)})()
+    for _t in (1.0, 2.0, 3.0):
+        assert _dp.tick(_h, _t, _frame) is True
+    assert _p.moves[:2] == ["left", "left"] and _p.moves[2] == "right", _p.moves
+    assert _h.face == "right", _h.face
+    print("[5] DegradedPatrol 从 loop 迁出且掉头行为一致 PASS")
     print("PATROL PHASE PASS")
 
 

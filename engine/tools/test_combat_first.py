@@ -72,7 +72,7 @@ def test_fight_hold():
     lp.combat_first = True
     lp.confirm_kill_frames = 2
     lp._fight_until = 0.0
-    lp._mobs_clear_n = 0
+    lp._hold().mobs_clear_n = 0
     lp._frame = object()
     lp.combat = _Combat(in_box=1, nearby=0)
     now = 100.0
@@ -83,14 +83,14 @@ def test_fight_hold():
     print("  有怪 -> 持续占用 PASS（不再只压 0.25s）")
 
     lp.combat = _Combat(in_box=0, nearby=1)          # 只有中距离怪（engage_range 内、攻击框外）
-    lp._mobs_clear_n = 0
+    lp._hold().mobs_clear_n = 0
     assert lp._fight_hold(now + 2, lp._frame) is True, "第1帧还不能放行（confirm 帧）"
     assert lp._fight_hold(now + 2.5, lp._frame) is False, \
         "攻击框外的远怪不应占用寻路（用户口径：攻击范围有怪才打）"
     print("  engage 内但框外的远怪 -> 不占位 PASS")
 
     lp.combat = _Combat(in_box=0, nearby=0)          # 清空
-    lp._mobs_clear_n = 0                              # 关键：从"已清空"重新计数
+    lp._hold().mobs_clear_n = 0                              # 关键：从"已清空"重新计数
     assert lp._fight_hold(now + 3, lp._frame) is True, "第 1 帧清空还不放行（confirm=2）"
     assert lp._fight_hold(now + 35, lp._frame) is False, "连续 2 帧清空 -> 放行"
     print("  清空需连续 2 帧确认 PASS")
@@ -105,9 +105,9 @@ def test_fight_timeout():
     lp.max_fight_hold_s = 5.0
     lp.fight_cooldown_s = 3.0
     lp._fight_until = 0.0
-    lp._mobs_clear_n = 0
-    lp._fight_t0 = 0.0
-    lp._fight_cool_until = 0.0
+    lp._hold().mobs_clear_n = 0
+    lp._hold()._fight_t0 = 0.0
+    lp._hold()._fight_cool_until = 0.0
     lp._frame = object()
     lp.log = lambda m: None
     lp.combat = _Combat(in_box=1)
@@ -127,12 +127,12 @@ def test_clear_wait():
     lp.clear_wait_s = 3.0
     lp.clear_max_wait_s = 60.0
     lp.no_dps_release_s = 15.0
-    lp._mobs_clear_n = 0
-    lp._dps_hp = None
-    lp._dps_t = 0.0
-    lp._clear_gave_up = False
-    lp._clear_t0 = 0.0
-    lp._clear_logged = False
+    lp._hold().mobs_clear_n = 0
+    lp._hold()._dps_hp = None
+    lp._hold()._dps_t = 0.0
+    lp._hold().clear_gave_up = False
+    lp._hold()._clear_t0 = 0.0
+    lp._hold()._clear_logged = False
     lp.st = {"hp": 500.0}
     lp._frame = object()
     lp.log = lambda m: None
@@ -141,9 +141,9 @@ def test_clear_wait():
     assert lp._clear_wait_ok(104.0) is True, "超过 3s 仍要等（新语义）"
     assert lp._clear_wait_ok(110.0) is True, "10s 无伤害仍要等（未到 15s 兜底）"
     # HP 一直不掉 -> 15s 无 DPS，兜底放行
-    lp._dps_t = 100.0
+    lp._hold()._dps_t = 100.0
     ok = lp._clear_wait_ok(116.0)
-    assert ok is False and lp._clear_gave_up is True, "无伤害 15s 兜底放行"
+    assert ok is False and lp._hold().clear_gave_up is True, "无伤害 15s 兜底放行"
     print("  3s 不再硬走 + 15s 无伤害兜底放行 PASS")
 
     lp2 = FarmLoop.__new__(FarmLoop)
@@ -152,12 +152,12 @@ def test_clear_wait():
     lp2.clear_wait_s = 3.0
     lp2.clear_max_wait_s = 60.0
     lp2.no_dps_release_s = 999.0
-    lp2._mobs_clear_n = 0
-    lp2._dps_hp = None
-    lp2._dps_t = 0.0
-    lp2._clear_gave_up = False
-    lp2._clear_t0 = 100.0
-    lp2._clear_logged = False
+    lp2._hold().mobs_clear_n = 0
+    lp2._hold()._dps_hp = None
+    lp2._hold()._dps_t = 0.0
+    lp2._hold().clear_gave_up = False
+    lp2._hold()._clear_t0 = 100.0
+    lp2._hold()._clear_logged = False
     lp2.st = {"hp": 500.0}
     lp2._frame = object()
     lp2.log = lambda m: None

@@ -188,12 +188,12 @@ def test_clear_wait():
     loop.no_dps_release_s = 15.0
     loop.combat_first = True
     loop.confirm_kill_frames = 2
-    loop._clear_t0 = 0.0
-    loop._mobs_clear_n = 0
-    loop._dps_hp = None
-    loop._dps_t = 0.0
-    loop._clear_gave_up = False
-    loop._clear_logged = False
+    loop._hold()._clear_t0 = 0.0
+    loop._hold().mobs_clear_n = 0
+    loop._hold()._dps_hp = None
+    loop._hold()._dps_t = 0.0
+    loop._hold().clear_gave_up = False
+    loop._hold()._clear_logged = False
     loop.st = {"hp": 500.0}
     loop.log = lambda m: None
     loop._frame = object()
@@ -211,12 +211,12 @@ def test_clear_wait():
     loop2.no_dps_release_s = 15.0
     loop2.combat_first = True
     loop2.confirm_kill_frames = 2
-    loop2._clear_t0 = 0.0
-    loop2._mobs_clear_n = 0
-    loop2._dps_hp = None
-    loop2._dps_t = 0.0
-    loop2._clear_gave_up = False
-    loop2._clear_logged = False
+    loop2._hold()._clear_t0 = 0.0
+    loop2._hold().mobs_clear_n = 0
+    loop2._hold()._dps_hp = None
+    loop2._hold()._dps_t = 0.0
+    loop2._hold().clear_gave_up = False
+    loop2._hold()._clear_logged = False
     loop2.st = {"hp": 500.0}
     loop2.log = lambda m: None
     loop2._frame = object()
@@ -225,13 +225,13 @@ def test_clear_wait():
     assert loop2._clear_wait_ok(t2) is True, "有怪：开始等"
     assert loop2._clear_wait_ok(t2 + 1.2) is True, "超过 1s 仍然要等（关键变化）"
     assert loop2._clear_wait_ok(t2 + 5.0) is True, "5s 仍在等"
-    assert loop2._clear_t0 != 0.0, "超时不再把计时清零"
+    assert loop2._hold()._clear_t0 != 0.0, "超时不再把计时清零"
 
     # 无伤害 15s -> 兜底放行
-    loop2._dps_hp = 500.0
-    loop2._dps_t = t2
+    loop2._hold()._dps_hp = 500.0
+    loop2._hold()._dps_t = t2
     assert loop2._clear_wait_ok(t2 + 16.0) is False, "15s 无伤害 -> 兜底放行"
-    assert loop2._clear_gave_up is True
+    assert loop2._hold().clear_gave_up is True
 
     # 绝对上限
     loop3 = _loop()
@@ -240,12 +240,12 @@ def test_clear_wait():
     loop3.no_dps_release_s = 999.0
     loop3.combat_first = True
     loop3.confirm_kill_frames = 2
-    loop3._clear_t0 = 0.0
-    loop3._mobs_clear_n = 0
-    loop3._dps_hp = None
-    loop3._dps_t = 0.0
-    loop3._clear_gave_up = False
-    loop3._clear_logged = False
+    loop3._hold()._clear_t0 = 0.0
+    loop3._hold().mobs_clear_n = 0
+    loop3._hold()._dps_hp = None
+    loop3._hold()._dps_t = 0.0
+    loop3._hold().clear_gave_up = False
+    loop3._hold()._clear_logged = False
     loop3.st = {"hp": 500.0}
     loop3.log = lambda m: None
     loop3._frame = object()
