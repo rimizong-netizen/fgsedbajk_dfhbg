@@ -8,7 +8,7 @@ capture:
   size:
   - 1920
   - 1080
-  fps: 50
+  fps: 60
   fallback:
   - - 1280
     - 720
