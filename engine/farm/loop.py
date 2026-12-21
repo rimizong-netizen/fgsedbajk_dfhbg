@@ -2516,6 +2516,7 @@ class FarmLoop:
                 if (self.close_threat_px > 0 and self.nav is not None
                         and self._feat.get("attack", True)
                         and not self._nav_no_attack()
+                        and not self._nav_transition_priority()
                         and not self.nav.clear_before_action):
                     _td = self.combat.target_delta(self._frame)
                     if _td is not None and abs(_td[0]) <= self.close_threat_px:
@@ -2536,16 +2537,7 @@ class FarmLoop:
             # ---- 路线导航 (攻击优先: 攻击框内有怪 -> _fight_until 未到则暂停巡逻) ----
             # 例外: **正在爬梯时绝不能被战斗压制暂停** —— 爬梯靠 0.04s 轮询推进,
             # nav.tick 被跳过 = 到顶不判、不松键, 人就卡在梯子上不动。
-            elif (self.nav is not None and self._feat.get("walk", True) and not _sf
-                    and (self._nav_climbing()
-                         or (now >= self._fight_until
-                             and now >= self._stand_until))  # 左右夹怪: 原地打
-                    and (self._nav_climbing() or self._nav_can_move(now))
-                    and not (self._feat.get("attack", True)
-                             and self.monster_clear
-                             and self.nav.clear_before_action
-                             and self.combat.mob_near(self._frame)
-                             and self._clear_wait_ok(now))):
+            elif self._route_nav_allowed(now, _sf):
                 if getattr(self.nav, "degraded_until", 0.0) > now:
                     # 路线某条边反复失败 -> 降级用简易巡逻兜底 (至少还在打怪, 不死循环)
                     ok = self._degraded_patrol.tick(self, now, self._frame)
@@ -3436,6 +3428,46 @@ class FarmLoop:
         if self.nav is None:
             return False
         return str(getattr(self.nav, "state", "")).upper() == "LADDER"
+
+    def _nav_drop_critical(self) -> bool:
+        """下跳关键瞬间（走出边缘/起跳宽限）: 攻击禁刀，导航也不能被战斗 hold 暂停。"""
+        nav = getattr(self, "nav", None)
+        try:
+            return bool(nav is not None and getattr(nav, "drop_critical", False))
+        except Exception:                          # noqa: BLE001
+            return False
+
+    def _nav_transition_priority(self) -> bool:
+        """爬梯/起跳/下跳/落地等待/出边缘段: 导航优先，战斗 hold 不得暂停。"""
+        if self._nav_climbing():
+            return True
+        nav = getattr(self, "nav", None)
+        if nav is None:
+            return False
+        try:
+            return bool(self._nav_drop_critical()
+                        or getattr(nav, "mid_air", False)
+                        or getattr(nav, "ground_edge_move", False))
+        except Exception:                          # noqa: BLE001
+            return False
+
+    def _route_nav_allowed(self, now: float, stand_farm: bool = False) -> bool:
+        """路线导航本拍是否可跑：爬梯/下跳关键段不被战斗 hold 暂停。"""
+        nav = getattr(self, "nav", None)
+        if nav is None or not self._feat.get("walk", True) or stand_farm:
+            return False
+        prio = self._nav_transition_priority()
+        if not (prio or (now >= self._fight_until and now >= self._stand_until)):
+            return False
+        if not (prio or self._nav_can_move(now)):
+            return False
+        if (not prio and self._feat.get("attack", True)
+                and self.monster_clear
+                and nav.clear_before_action
+                and self.combat.mob_near(self._frame)
+                and self._clear_wait_ok(now)):
+            return False
+        return True
 
     def _priority_attack_pending(self) -> bool:
         """V4/05 P3: 运动 tight loop 里的攻击优先检查器（只读）。"""
