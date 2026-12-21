@@ -2614,6 +2614,10 @@ class FarmLoop:
             return
         with self._facing_lock:
             self._facing = direction
+        try:
+            self.combat.set_facing_intent(direction)
+        except Exception:                              # noqa: BLE001
+            pass
 
     def _lock_facing_during_attack(self, facing=None, duration_s=None) -> None:
         """02 攻击动作锁：攻击后锁住朝向，视觉在此期间不翻转。"""
@@ -3625,4 +3629,3 @@ class FarmLoop:
             self._wd_until = now + 0.5
             return True
         return False
-

@@ -199,6 +199,9 @@ def do_attack(host, now, frame):
         _dir = host.combat.target_dir(frame, target=_target)
         if host._face_gate(now, _facing, _dx, _dir):
             return          # 本帧只转身/等朝向生效，下一帧再出手
+        _in_box = getattr(host.combat, "in_attack_box", None)
+        if callable(_in_box) and not _in_box(_target, frame, _facing):
+            return          # 02 主攻击盒：背向/超出当前朝向的攻击盒，不出刀
 
         host._attack_target(
             now, frame, allow_reverse=(host.nav is None), target=_target)

@@ -17,6 +17,7 @@ import time
 
 from vision.observer import MobHudObserver
 from vision.facing import FacingEngine      # 02 方案: 视觉朝向 + 攻击动作锁
+from vision.mainview import MainViewResult, make_attack_boxes
 
 
 class CombatController:
@@ -239,6 +240,12 @@ class CombatController:
             print(f"[name] 名牌扫描 {self.anchor_hz:g}Hz (显式设置) — "
                   f"怪物扫描 {getattr(self, 'mob_scan_hz', 0):g}Hz")
         self._anchor_src = None
+        self._facing_intent = "right"
+        try:
+            _bs = pl.get("mainview_body_px") or [60, 100]
+            self._body_w, self._body_h = float(_bs[0]), float(_bs[1])
+        except Exception:  # noqa: BLE001
+            self._body_w, self._body_h = 60.0, 100.0
 
         # 02 多部件名字牌检测器：V502 起作为主锚点（强证据才接受，否则回退旧名牌/灯泡）
         self.nt2 = None
@@ -402,6 +409,63 @@ class CombatController:
         except Exception:  # noqa: BLE001
             return {}
 
+    def set_facing_intent(self, direction: str) -> None:
+        """注入意图账本（无朝向模板/视觉未确认时的朝向回退）。"""
+        if direction in ("left", "right"):
+            self._facing_intent = direction
+
+    def current_facing(self) -> str:
+        fs = self.facing_snapshot()
+        if fs.get("valid") and fs.get("facing") in ("left", "right"):
+            return str(fs["facing"])
+        return str(self._facing_intent)
+
+    def _attack_boxes_at(self, px, py, facing=None, band_y=None):
+        """当前朝向下的主攻击盒/回身盒/前后游击盒（参数跟随 engage/band 热更新）。"""
+        mo = self.cfg.get("mob") or {}
+        band = self.band_y if self.band_y > 0 else 320.0
+        reach = self.engage
+        _arx = mo.get("attack_reach_x")
+        if _arx is not None:
+            reach = float(_arx)
+        _up = mo.get("attack_reach_y_up")
+        _dn = mo.get("attack_reach_y_down")
+        up = float(_up) if _up is not None else band
+        dn = float(_dn) if _dn is not None else band
+        if band_y and band_y > 0:
+            up = dn = float(band_y)
+        _bh = mo.get("attack_behind_x")
+        behind = float(_bh) if _bh is not None else 40.0
+        _near = mo.get("skirmish_near_px")
+        near = float(_near) if _near is not None else float(self.reverse_max_dist)
+        return make_attack_boxes(
+            px, py, facing or self.current_facing(),
+            reach_x=reach, reach_y_up=up, reach_y_down=dn,
+            behind_x=behind, skirmish_near=near)
+
+    @staticmethod
+    def _box_contains(box, mx, my) -> bool:
+        if box is None:
+            return False
+        x, y, w, h = box
+        return x <= mx <= x + w and y <= my <= y + h
+
+    def in_attack_box(self, mob, frame=None, facing=None) -> bool:
+        """目标中心是否在当前朝向的主攻击盒（不是回身盒）。"""
+        if mob is None:
+            return False
+        if frame is not None:
+            px, py = self.ref_pt(frame)
+        else:
+            with self._lock:
+                xy = self._player_xy
+            if xy is None:
+                return False
+            px, py = xy
+        boxes = self._attack_boxes_at(px, py, facing or self.current_facing())
+        mx, my = self._c(mob)
+        return self._box_contains(boxes.attack, mx, my)
+
     def ref_pt(self, frame):
         """转身判定参考点 (cw, ch): 名牌位置 / 回退相机居中"""
         with self._lock:
@@ -430,6 +494,47 @@ class CombatController:
                     "fallback": self._nt2_fallback,
                     "reject": self._nt2_reject,
                     "enabled": bool(self.nt2 is not None and self.nt2.enabled)}
+
+    def main_view_result(self, facing=None) -> MainViewResult:
+        """打包一帧主视口结果（V4/02 MainViewResult，不可变）。"""
+        t0 = time.perf_counter()
+        with self._lock:
+            xy = self._player_xy
+            nbox = dict(self._name_box) if self._name_box is not None else None
+            mobs = self._copy_mobs(self._mobs)
+            target = self._target
+            if target is None:
+                target = self._locked_target
+            target_cp = dict(target) if target is not None else None
+        fs = self.facing_snapshot()
+        fdir = facing if facing in ("left", "right") else (
+            fs["facing"] if fs.get("valid") and fs.get("facing") in ("left", "right")
+            else self._facing_intent)
+        fconf = float(fs.get("confidence", 0.0) or 0.0) if fs.get("valid") else 0.0
+        fl = bool(fs.get("locked", False))
+        pos = pbox = fbox = None
+        boxes = None
+        if xy is not None:
+            pos = (int(round(xy[0])), int(round(xy[1])))
+            bw, bh = max(1, int(round(self._body_w))), max(1, int(round(self._body_h)))
+            pbox = (int(round(xy[0] - bw / 2.0)),
+                    int(round(xy[1] - bh / 2.0)), bw, bh)
+            if nbox is not None:
+                fbox = (int(nbox["x"]), int(nbox["y"]),
+                        int(nbox["w"]), int(nbox["h"]))
+            boxes = self._attack_boxes_at(xy[0], xy[1], fdir)
+        proc = (time.perf_counter() - t0) * 1000.0
+        return MainViewResult(
+            player_found=pos is not None,
+            player_pos=pos, player_bbox=pbox, feature_bbox=fbox,
+            facing_direction=fdir, facing_confidence=fconf,
+            is_facing_locked=fl,
+            attack_box=boxes.attack if boxes else None,
+            rear_attack_box=boxes.rear_attack if boxes else None,
+            front_skirmish_box=boxes.front_skirmish if boxes else None,
+            rear_skirmish_box=boxes.rear_skirmish if boxes else None,
+            monsters=list(mobs), locked_target=target_cp,
+            proc_time_ms=float(proc), timestamp=time.time())
 
     def rebuild_nt2(self, player_cfg=None) -> bool:
         """热更新名字牌模板/阈值：重建 02 名字牌主锚点检测器并清空旧先验。"""
@@ -1158,14 +1263,15 @@ class CombatController:
         return self._center_in_engage_at(mob, self.ref_pt(frame), band_y)
 
     def _center_in_engage_at(self, mob, anchor, band_y=None) -> bool:
-        """目标中心是否落在指定角色参考点的交战矩形内。"""
+        """目标中心是否落在交战矩形内（attack ∪ rear，等价旧的左右对称范围）。"""
         if mob is None or anchor is None or self.engage <= 0:
             return False
         cx, cy = anchor
         mx, my = self._c(mob)
-        _band = (float(band_y) if band_y and band_y > 0
-                 else (self.band_y if self.band_y > 0 else 320.0))
-        return abs(mx - cx) <= self.engage and abs(my - cy) <= _band
+        boxes = self._attack_boxes_at(cx, cy, self.current_facing(),
+                                      band_y=band_y)
+        return (self._box_contains(boxes.attack, mx, my)
+                or self._box_contains(boxes.rear_attack, mx, my))
 
     def _overlap(self, m, box):
         """怪框与攻击框的交集面积 (px^2)"""
@@ -1320,10 +1426,12 @@ class CombatController:
         mx, my = self._c(target)
         if self.band_y > 0 and abs(my - cy) > self.band_y:
             return None
-        if abs(mx - cx) <= self.reverse_max_dist:
-            # 目标在右 -> 往左退; 反之往右退 (拉开距离)
-            self._reverse_cd_until = now + self.reverse_cd_s
-            return "left" if mx >= cx else "right"
+        boxes = self._attack_boxes_at(cx, cy, facing)
+        if (self._box_contains(boxes.front_skirmish, mx, my)
+                or self._box_contains(boxes.rear_skirmish, mx, my)):
+              # 目标在右 -> 往左退; 反之往右退 (拉开距离)
+              self._reverse_cd_until = now + self.reverse_cd_s
+              return "left" if mx >= cx else "right"
         return None
 
     # ---------- Buff / 攻击时机 ----------
