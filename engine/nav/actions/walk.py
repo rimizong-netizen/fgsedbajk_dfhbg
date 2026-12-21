@@ -18,11 +18,20 @@ def clamp_walk_target(nav, plat, tx, final=False):
         return (x0 + x1) / 2.0
     return max(x0 + margin, min(x1 - margin, float(tx)))
 
+def should_clamp_walk(nav, s) -> bool:
+    """仅平台内纯走位才夹安全裕量；要接 跳/落/梯/平接 的走向边缘步不能夹。"""
+    if s.get("op") != "walk":
+        return False
+    if nav.si + 1 >= len(nav.steps):
+        return True
+    nxt = nav.steps[nav.si + 1]
+    return str((nxt or {}).get("op") or "") == "walk"
+
 
 def exec_walk(nav, now, dot, plat, target=None, align_tol=None):
     s = nav.steps[nav.si]
     tx = target if target is not None else s["to_x"]
-    if target is None and s.get("op") == "walk":
+    if target is None and should_clamp_walk(nav, s):
         tx = clamp_walk_target(nav, plat, tx,
                                final=(nav.si >= len(nav.steps) - 1))
     atol = nav.tol if align_tol is None else align_tol

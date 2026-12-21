@@ -9,7 +9,7 @@ sys.path.insert(0, ROOT)
 sys.path.insert(0, os.path.join(ROOT, "tools"))
 os.chdir(ROOT)
 
-from nav.actions.walk import clamp_walk_target       # noqa: E402
+from nav.actions.walk import clamp_walk_target, should_clamp_walk  # noqa: E402
 from core.primitives import Primitives               # noqa: E402
 
 
@@ -39,6 +39,12 @@ def main():
     assert clamp_walk_target(nav, plat, 290.0) == 275.0
     assert clamp_walk_target(nav, plat, 10.0) == 25.0
     assert clamp_walk_target(nav, plat, 290.0, final=True) == 290.0
+    _n1 = SimpleNamespace(si=0, steps=[{"op": "walk"}, {"op": "drop"}])
+    _n2 = SimpleNamespace(si=0, steps=[{"op": "walk"}, {"op": "walk"}])
+    _n3 = SimpleNamespace(si=0, steps=[{"op": "walk"}, {"op": "link"}])
+    assert should_clamp_walk(_n1, _n1.steps[0]) is False
+    assert should_clamp_walk(_n2, _n2.steps[0]) is True
+    assert should_clamp_walk(_n3, _n3.steps[0]) is False
     print("[1] safe_margin 中间走位夹紧/终点站不夹 PASS")
 
     import core.primitives as P

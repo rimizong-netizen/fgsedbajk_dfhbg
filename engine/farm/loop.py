@@ -3473,6 +3473,17 @@ class FarmLoop:
                 if (getattr(nav, "mid_air", False)
                         or getattr(nav, "drop_critical", False)):
                     return False
+            _now = time.monotonic()
+            if self._turn_guard_active(_now):
+                return False
+            try:
+                if self._nav_combat_suppressed(_now, has_mobs=True):
+                    return False
+            except Exception:                  # noqa: BLE001
+                pass
+            _dl = getattr(self, "_deadlines", None) or {}
+            if _now < float(_dl.get("atk", 0.0) or 0.0):
+                return False              # 攻击冷却未到 -> 不打断走路
             frame = getattr(self, "_frame", None)
             if frame is None:
                 return False

@@ -1134,6 +1134,25 @@ class CombatController:
             age <= self.tracker_buffer_s
             and self._target_carry_n < self.target_max_misses)
 
+    def _mob_fresh(self, mob, now: float = None) -> bool:
+        """检测项是否新鲜（无 _seen_t 的旧测试桩按 legacy 视为新鲜）。"""
+        if mob is None:
+            return False
+        try:
+            seen = float(mob.get("_seen_t") or 0.0)
+        except (TypeError, ValueError):
+            seen = 0.0
+        if seen <= 0.0:
+            return True
+        _now = time.monotonic() if now is None else float(now)
+        if _now - seen > self.tracker_buffer_s:
+            return False
+        try:
+            carry = int(mob.get("_carry_n", 0) or 0)
+        except (TypeError, ValueError):
+            carry = 0
+        return carry < self.target_max_misses
+
     def _release_unreachable_target(self, now: float) -> None:
         target = self._locked_target or self._target
         if target is None:
@@ -1288,6 +1307,7 @@ class CombatController:
             self._locked_target = best
             self._target = best
             self._target_status = "locked"
+            self._mark_target_seen(best, now)
             self._target_missing_n = 0
             self._target_acquire_n = 0
             self._target_acquire_center = None
@@ -1305,7 +1325,8 @@ class CombatController:
 
     def _center_in_engage_at(self, mob, anchor, band_y=None) -> bool:
         """目标中心是否落在交战矩形内（attack ∪ rear，等价旧的左右对称范围）。"""
-        if mob is None or anchor is None or self.engage <= 0:
+        if (mob is None or anchor is None or self.engage <= 0
+                or not self._mob_fresh(mob)):
             return False
         cx, cy = anchor
         mx, my = self._c(mob)

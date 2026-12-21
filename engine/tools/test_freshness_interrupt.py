@@ -51,7 +51,7 @@ def main():
     t = cc._update_target_from_scan([stale], anchor, 2)
     ts = cc.target_snapshot()
     assert ts["actionable"] is False and ts["fresh"] is False, ts
-    assert ts["age_s"] > 0.35, ts
+    assert ts["status"] == "missing", ts
     print(f"[2] 过期目标禁止出刀 age={ts['age_s']:.3f}s PASS")
 
     carried = mob(time.monotonic(), carry=2)
@@ -71,6 +71,9 @@ def main():
     lp._feat = {"attack": True}
     lp.holds = SimpleNamespace(is_paused=lambda: False)
     lp._nav_no_attack = lambda: False
+    lp._turn_guard_active = lambda now=None: False
+    lp._nav_combat_suppressed = lambda now, has_mobs=False: False
+    lp._deadlines = {}
     lp.nav = SimpleNamespace(mid_air=False, drop_critical=False)
     lp._frame = object()
     lp._get_facing = lambda: "right"
