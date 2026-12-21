@@ -21,6 +21,8 @@ def exec_ladder(nav, now, dot, plat):
 
     if nav.phase == TO_X:
         x = dot[0]
+        # 梯前近身对位窗口禁止攻击，防止攻击/转身把对位反复打折
+        nav._climb_aligning = abs(float(x) - float(ld.x)) <= 12.0
         # ★ N3: 走向梯位要有时间预算(被墙挡住时否则无限等; 实测 9 分钟原地不动)
         _to0 = float(getattr(nav, "_lad_to_x0", 0.0) or 0.0)
         if _to0 <= 0.0:
@@ -340,7 +342,7 @@ def exec_ladder(nav, now, dot, plat):
             return ok
         elif _dz <= max(nav.climb_jump_range, _CLIMB_JUMP_RANGE) or \
                 (nav._climb_mounts >= _CLIMB_JUMP_FORCE
-                 and _dz <= nav.climb_jump_range * 2):
+                 and _dz <= max(nav.climb_jump_range, _CLIMB_JUMP_RANGE) + 1.0):
             # ③ 朝梯子跳抓 + 按住 ↑ (Δ<0.5 时原地跳)。
             #    2026-10-27: 去掉"退到一侧"—— 多走一步反而把起跳点拉远,
             #    实测同一梯子"有时一次挂上, 有时连跳 6 次不挂"。
@@ -356,7 +358,10 @@ def exec_ladder(nav, now, dot, plat):
                 # 双保险: 每隔一次换成"按住 ↑ 朝梯子走进去"
                 # (有的梯子跳抓死活挂不上, 走进去反而直接挂)
                 try:
-                    nav.prim.walk(jump_dir, 320.0)
+                    # 走近抓用短步: 旧 320ms 在 Δ3~6 时直接冲过梯子另一侧,
+                    # 引发来回对位/跳抓失败循环 (日志 x=41→32 后反向)。
+                    nav.prim.walk(
+                        jump_dir, max(45.0, nav.burst_s * 0.6))
                 except Exception:   # noqa: BLE001
                     nav.prim.climb_mount(jump_dir, nav.air_ms,
                                           climb_key=dirn)

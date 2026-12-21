@@ -40,6 +40,7 @@ def begin_step(nav, now: float):
     nav._attempts = 0
     nav._climb_hits = 0          # 同一步内"挂梯被打断"次数 (>=2 绕开该梯)
     nav._bx, nav._bn, nav._unstuck = None, 0, False
+    nav._climb_aligning = False
     nav._by = None
     nav._force_down_done = False
     nav._best_d = None

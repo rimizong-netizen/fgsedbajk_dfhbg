@@ -299,6 +299,7 @@ class Navigator:
         self._climb_last_y = None    # 上次有进展的 y
         self._climb_progress_t = 0.0  # 上次有进展的时刻
         self._climb_mounted = False  # 是否已挂上梯子 (y 开始变化)
+        self._climb_aligning = False # 梯前 12px 内对位: 禁刀，防攻击打断对位
         self._climb_ref_y = None     # 进入 CLIMB 时的 y (判"挂上"基准)
         self._climb_mounts = 0       # 跳抓尝试计数
         self._climb_stalls = 0       # 单次爬梯内"未到顶停滞 -> 重抓"次数 (上限见常量)

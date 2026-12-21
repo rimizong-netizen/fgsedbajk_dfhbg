@@ -26,7 +26,8 @@ def nav_no_attack(host) -> bool:
         # V511: 进入 climb 阶段（跳抓/抓空/重抓窗口）也禁刀; 只禁 climb，
         # TO_X 对位仍允许攻击。抓梯瞬间被攻击/转身打断会导致爬梯无进展原地跳。
         return bool(getattr(host.nav, "_climb_mounted", False)
-                    or str(getattr(host.nav, "phase", "")).upper() == "CLIMB")
+                    or str(getattr(host.nav, "phase", "")).upper() == "CLIMB"
+                    or getattr(host.nav, "_climb_aligning", False))
     return False
 
 

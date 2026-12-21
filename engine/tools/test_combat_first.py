@@ -178,6 +178,10 @@ def main():
     lp.nav.phase = "climb"
     assert lp._nav_no_attack() is True, "climb 抓梯阶段必须禁打"
     print("[1b] climb 抓梯阶段禁打 PASS")
+    lp = _loop(state="LADDER", mounted=False, ax=100.0)
+    lp.nav._climb_aligning = True
+    assert lp._nav_no_attack() is True, "梯前 12px 对位必须禁打"
+    print("[1c] 梯前近身对位禁打 PASS")
 
     # [2] 挂上了 -> 禁打
     lp = _loop(state="LADDER", mounted=True, ax=100.0)
