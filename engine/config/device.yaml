@@ -2,7 +2,7 @@ capture:
   warmup: false
   source_name: USB2 Video
   vid_pid: VID_345F&PID_2131
-  backend: auto
+  backend: dshow
   fourcc: MJPG
   raw_decode: true
   size:

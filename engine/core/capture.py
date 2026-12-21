@@ -204,7 +204,11 @@ class CaptureThread:
         if not (self._shm_cfg or {}).get('enabled'):
             return
         name = str(backend or '').lower()
-        if name in ('dshow', 'vfw') and not getattr(self, '_backend_warned', False):
+        _fps = float(getattr(self, "_cap_fps_reported", 0.0) or 0.0)
+        # 只有协商回来的帧率偏低才告警：USB3 下 DSHOW 能拿 YUY2 1080p60（实测 60fps），
+        # USB2 下 DSHOW 只有 ~9fps。不再无条件吓人。
+        if (name in ('dshow', 'vfw') and 0 < _fps < 50
+                and not getattr(self, '_backend_warned', False)):
             self._backend_warned = True
             print(f'[shm] ⚠ 当前采集后端 = {name.upper()}（1080p MJPG 实测 ~9fps），'
                   f'共享内存输出 FPS 会被它限制；'
@@ -324,11 +328,10 @@ class CaptureThread:
                         cap.set(_k, _v)
                     except Exception:               # noqa: BLE001
                         pass
-            else:
-                try:
-                    cap.set(_cv.CAP_PROP_BUFFERSIZE, 1)
-                except Exception:                   # noqa: BLE001
-                    pass
+            try:
+                self._buffersize_set = 1 if cap.set(_cv.CAP_PROP_BUFFERSIZE, 1) else 0
+            except Exception:                       # noqa: BLE001
+                self._buffersize_set = 0
             # 校验实际协商结果 (旧代码从不校验 -> 可能落到超带宽格式还不知道)
             try:
                 _fcc_i = int(cap.get(_cv.CAP_PROP_FOURCC) or 0)
@@ -342,6 +345,7 @@ class CaptureThread:
                 _gf = float(cap.get(_cv.CAP_PROP_FPS) or 0.0)
             except Exception:                       # noqa: BLE001
                 _gw, _gh, _gf = 0, 0, 0.0
+            self._cap_fps_reported = float(_gf or 0.0)
             # ★ V383: 校验只认"尺寸对不对 + 暖机是否真读到帧"。
             #   FOURCC 只记录不否决: MSMF 常把 FOURCC 读回 0/未知, DSHOW 又可能给 YUY2,
             #   硬性要求 "==MJPG" 会把**本来能用的后端**判死 (V382 就是这么全灭的)。
@@ -371,10 +375,11 @@ class CaptureThread:
                     ok, fr = False, None
                 if ok and fr is not None:
                     if _raw_pending:
-                        if self._raw_nv12_to_bgr(fr) is not None:
-                            self._raw_mode = "nv12"
+                        _raw_kind = self._raw_kind(fr)
+                        if _raw_kind:
+                            self._raw_mode = _raw_kind
                             print(f"[capture] 原始帧直取 {name}: CONVERT_RGB=0 "
-                                  f"NV12->BGR 自解码 (绕开驱动内串行转换)")
+                                  f"{_raw_kind.upper()}->BGR 自解码 (绕开驱动内串行转换)")
                             return cap
                         # 驱动没给 NV12 -> 切回驱动内转换，下一帧重新验证是 BGR
                         _raw_pending = False
@@ -410,17 +415,36 @@ class CaptureThread:
         except Exception:                           # noqa: BLE001
             return False
 
-    def _raw_nv12_to_bgr(self, frame):
-        """MSMF CONVERT_RGB=0 原始帧（NV12）-> BGR；不是 NV12/形状不符返回 None。"""
+    def _raw_kind(self, frame):
+        """MSMF CONVERT_RGB=0 原始帧格式：1920*1080*3/2=NV12；*2=YUY2。不符合返回 None。"""
         try:
             if frame is None:
                 return None
             arr = np.ascontiguousarray(frame)
-            need = int(self._w) * int(self._h) * 3 // 2
-            if arr.dtype != np.uint8 or arr.size != need:
+            px = int(self._w) * int(self._h)
+            if arr.dtype != np.uint8:
                 return None
-            yuv = arr.reshape(int(self._h) * 3 // 2, int(self._w))
-            out = cv2.cvtColor(yuv, cv2.COLOR_YUV2BGR_NV12)
+            if arr.size == px * 3 // 2:
+                return "nv12"
+            if arr.size == px * 2:
+                return "yuy2"
+            return None
+        except Exception:                           # noqa: BLE001
+            return None
+
+    def _raw_nv12_to_bgr(self, frame):
+        """MSMF CONVERT_RGB=0 原始帧（NV12 或 YUY2）-> BGR；格式/形状不符返回 None。"""
+        try:
+            kind = self._raw_kind(frame)
+            if not kind:
+                return None
+            arr = np.ascontiguousarray(frame)
+            if kind == "nv12":
+                yuv = arr.reshape(int(self._h) * 3 // 2, int(self._w))
+                out = cv2.cvtColor(yuv, cv2.COLOR_YUV2BGR_NV12)
+            else:
+                yuv = arr.reshape(int(self._h), int(self._w), 2)
+                out = cv2.cvtColor(yuv, cv2.COLOR_YUV2BGR_YUY2)
             return out if self._is_bgr_frame(out) else None
         except Exception:                           # noqa: BLE001
             return None

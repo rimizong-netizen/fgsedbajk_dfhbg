@@ -88,14 +88,15 @@ def main():
             if status != 1:
                 continue
             found += 1
+            usb3 = (speed == 3) or (bcd_usb >= 0x0300)
             print(f"  port {port:>2}: speed={speed} {SPEED.get(speed, '?')} "
                   f"vid:pid={vid:04x}:{pid:04x} bcdUSB=0x{bcd_usb:04x} "
-                  f"addr={addr}")
+                  f"addr={addr}  link={'USB3/SuperSpeed' if usb3 else 'USB2/更低'}")
         k32.CloseHandle(wt.HANDLE(hd))
     if not found:
         print("没有读到任何已连接端口（需要管理员权限？）")
-    print("提示: 采集卡 vid:pid=345f:2131；speed 必须是 3 (SuperSpeed)、"
-          "bcdUSB=0x0300 才是真正跑在 USB3")
+    print("提示: 采集卡 vid:pid=345f:2131；看 link=USB3/SuperSpeed"
+          "（bcdUSB>=0x0300 或 ACPI 路径 SSxx 即 SuperSpeed；旧 Speed 字段在 SS 下可能仍报 2）")
     return 0
 
 

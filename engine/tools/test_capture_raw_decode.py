@@ -90,6 +90,10 @@ def t1_decode_unit():
                 f"中性灰解码正常（min={out.min()} max={out.max()} mean={out.mean():.1f}）")
     chk(cap._raw_nv12_to_bgr(None) is None, "None 输入返回 None")
     chk(cap._raw_nv12_to_bgr(np.zeros((2, 3), np.uint8)) is None, "形状不符返回 None")
+    yuy2 = np.full((180, 320, 2), 128, np.uint8)
+    out2 = cap._raw_nv12_to_bgr(yuy2)
+    chk(out2 is not None and out2.shape == (180, 320, 3),
+        f"YUY2 -> BGR 形状 {None if out2 is None else out2.shape}")
 
 
 def t2_raw_mode_open_and_loop():
@@ -100,6 +104,7 @@ def t2_raw_mode_open_and_loop():
     cap = None
     try:
         cap = C.CaptureThread("config/device.yaml")
+        cap._backend = "msmf"          # 自检与当前 device.yaml 的后端选择无关
         ok = cap._open()
         chk(ok and cap._raw_mode == "nv12", f"open={ok} raw_mode={cap._raw_mode}")
         chk(FakeRawCap.made and FakeRawCap.made[0] == cv2.CAP_MSMF,
@@ -132,6 +137,7 @@ def t3_fallback_to_converted_bgr():
     cap = None
     try:
         cap = C.CaptureThread("config/device.yaml")
+        cap._backend = "msmf"
         ok = cap._open()
         chk(ok and cap._raw_mode is None, f"open={ok} raw_mode={cap._raw_mode}（回退驱动转换）")
         chk(float(cap._cap.props.get(cv2.CAP_PROP_CONVERT_RGB, 1)) == 1.0,
