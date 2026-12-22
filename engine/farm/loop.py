@@ -2050,6 +2050,29 @@ class FarmLoop:
             self._t_end = now + minutes * 60.0
         self._schedule(now, first=True)
         next_vision = now
+        try:
+            from core.winfocus import foreground_title, ensure_game_foreground
+            _wc = self.cfg.get("window") or {}
+            _kws = _wc.get("game_title_keywords") or [
+                "冒险岛", "MapleStory", "怀旧服"]
+            _fg = foreground_title()
+            if bool(_wc.get("auto_focus_game", True)):
+                _fg2, _found, _sw = ensure_game_foreground(_kws)
+                if _sw:
+                    print(f"[focus] 已切到游戏窗口: {_fg2!r}")
+                else:
+                    _fg2 = _fg2 or _fg
+                _fg = _fg2
+                if not _found:
+                    print("[focus] 未按标题找到游戏窗口 — 请把游戏窗口切前台，"
+                          "或在 config/farm.yaml 的 window.game_title_keywords 填入标题")
+            print(f"[focus] 当前前台窗口: {_fg!r} — KMBox 输入只作用于前台窗口，"
+                  "挂机时请保持游戏在前台")
+            if "kingsman" in _fg.lower() or "deepseek" in _fg.lower():
+                print("[focus] 警告: 当前前台是本工具/控制台，不是游戏窗口; "
+                      "角色不会收到移动/攻击输入，请点击游戏窗口")
+        except Exception:                          # noqa: BLE001
+            pass
         # 扫描线程绑定帧源: 独立按 mob.scan_hz 跑 (不受主循环几 Hz 影响)
         self.combat.start(lambda: self.cap.latest()[0])
         self._atk_thread = threading.Thread(target=self._attack_loop,
@@ -3716,7 +3739,26 @@ class FarmLoop:
         if now - rt > self.wd_timeout:
             self._wd_ref = (x, y, now)
             self.stats["unstuck"] = self.stats.get("unstuck", 0) + 1
-            print(f"[watchdog] 原地 {self.wd_timeout:.0f}s -> 随机动作破解")
+            try:
+                from core.winfocus import foreground_title, ensure_game_foreground
+                _fgt = foreground_title()
+            except Exception:                  # noqa: BLE001
+                _fgt = ""
+            try:
+                _wc = self.cfg.get("window") or {}
+                if bool(_wc.get("auto_focus_game", True)):
+                    _kws = _wc.get("game_title_keywords") or [
+                        "冒险岛", "MapleStory", "怀旧服"]
+                    _fg2, _found, _sw = ensure_game_foreground(_kws)
+                    if _sw:
+                        print(f"[focus] 输入停滞且前台非游戏 -> 已切回: {_fg2!r}")
+                        _fgt = _fg2
+            except Exception:                  # noqa: BLE001
+                pass
+            print(f"[watchdog] 原地 {self.wd_timeout:.0f}s -> 随机动作破解 "
+                  f"(前台窗口={_fgt!r})" +
+                  (" **非游戏窗口?**" if ("kingsman" in _fgt.lower()
+                                           or "deepseek" in _fgt.lower()) else ""))
             self.prim.jump()
             self.prim.walk(self.rng.choice(["left", "right"]),
                            max(120.0, self.walk_ms / 2.0))
