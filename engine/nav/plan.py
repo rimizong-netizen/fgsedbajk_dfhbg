@@ -92,6 +92,9 @@ def finish_goal(nav, now):
     nav.goal, nav.steps, nav.si, nav.state = None, [], 0, "IDLE"
     nav.phase = None
     dwell = float(getattr(nav, "station_dwell_s", 0.0) or 0.0)
+    # 本平台来回走等兜底伪目标(-1)不是站桩点: 不驻留，避免无意义原地站 3s
+    if int(getattr(nav, "goal_i", -1)) < 0:
+        dwell = 0.0
     if dwell > 0.0:
         nav._dwell_until = now + dwell
         nav._t_next = nav._dwell_until

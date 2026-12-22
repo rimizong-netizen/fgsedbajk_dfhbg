@@ -15,6 +15,7 @@ def main():
     lp.prim = SimpleNamespace(held_climb=None)
     lp._feat = {"walk": True, "attack": False}
     lp.monster_clear = False
+    lp.combat = SimpleNamespace(owns_movement=False)
     lp._frame = object()
     lp._fight_until = 0.0
     lp._stand_until = 0.0
@@ -38,6 +39,22 @@ def main():
     assert lp._nav_climbing() is True
     assert lp._route_nav_allowed(10.0) is True
     lp.nav.mid_air = True
+
+    # 战斗 hold 期间延长 nav.combat_hold_until（避免恢复后被误判卡死跳）
+    lp.nav.mid_air = False
+    lp.nav.drop_critical = False
+    lp.nav.ground_edge_move = False
+    lp.nav.state = "WALK"
+    lp.nav.phase = None
+    lp._stand_until = 0.0
+    lp._fight_until = 10.5
+    lp.nav.combat_hold_until = 0.0
+    lp._mark_nav_combat_hold(10.0)
+    assert lp.nav.combat_hold_until >= 10.35, lp.nav.combat_hold_until
+    lp.nav.combat_hold_until = 0.0
+    lp.nav.mid_air = True
+    lp._mark_nav_combat_hold(10.0)
+    assert lp.nav.combat_hold_until == 0.0, "过渡优先级段不应被 hold 拉伸"
     print("ROUTE NAV GATE PASS")
 
 

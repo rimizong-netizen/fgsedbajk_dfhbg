@@ -2528,6 +2528,9 @@ class FarmLoop:
                 # 计时; 单纯慢循环(>1.2s/tick)不许清超时与卡死窗口
                 self.nav.paused_hint = bool(self.holds.is_paused()
                                             or not (self.st or {}).get("gate"))
+                # 战斗 hold/停步打期间导航会被跳过: 必须先在这里延长 combat_hold_until,
+                # 否则恢复后卡死窗口把战斗停顿算成"没动" -> 误重按/误解卡跳 (呆滞卡顿)
+                self._mark_nav_combat_hold(now)
             if (self.patrol_on and self._feat.get("walk", True) and not _sf
                     and now >= self._fight_until
                     and not self.combat.owns_movement
@@ -2543,14 +2546,6 @@ class FarmLoop:
                     ok = self._degraded_patrol.tick(self, now, self._frame)
                 else:
                     _t_sec = time.monotonic()
-                    # 战斗正在停步打/占移动权时, 告诉导航这段时间别判卡死
-                    try:
-                        _hold = max(float(self._stand_until or 0.0),
-                                    (now + 0.25) if self.combat.owns_movement else 0.0)
-                        if _hold > getattr(self.nav, "combat_hold_until", 0.0):
-                            self.nav.combat_hold_until = _hold
-                    except Exception:  # noqa: BLE001
-                        pass
                     try:
                         if self.cl is not None:
                             ok = self._colorline_tick(now)
@@ -3450,6 +3445,19 @@ class FarmLoop:
                         or getattr(nav, "ground_edge_move", False))
         except Exception:                          # noqa: BLE001
             return False
+
+    def _mark_nav_combat_hold(self, now: float) -> None:
+        """战斗 hold/停步打会跳过 nav.tick: 先把 combat_hold_until 推后，
+        恢复后卡死窗口才不会把战斗停顿算成"没动"。过渡优先段不推。"""
+        nav = getattr(self, "nav", None)
+        if nav is None or self._nav_transition_priority():
+            return
+        if (self.combat.owns_movement
+                or now < float(self._fight_until or 0.0)
+                or now < float(self._stand_until or 0.0)):
+            nav.combat_hold_until = max(
+                float(getattr(nav, "combat_hold_until", 0.0) or 0.0),
+                now + 0.35)
 
     def _route_nav_allowed(self, now: float, stand_farm: bool = False) -> bool:
         """路线导航本拍是否可跑：爬梯/下跳关键段不被战斗 hold 暂停。"""
