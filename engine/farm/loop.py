@@ -338,6 +338,7 @@ class FarmLoop:
         self.fsm = CombatFSM(log=print)      # 05 P1：只读聚合状态，不参与控制
         self._loot_until = 0.0               # P5: 击杀后短暂 LOOTING 窗口
         self._fsm_prev_target_status = ""
+        self._startup_jump_done = False
         self._frame = None
         self._facing_lock = threading.RLock()
         self._turn_guard_until = 0.0
@@ -2056,7 +2057,7 @@ class FarmLoop:
             _kws = _wc.get("game_title_keywords") or [
                 "冒险岛", "MapleStory", "怀旧服"]
             _fg = foreground_title()
-            if bool(_wc.get("auto_focus_game", True)):
+            if bool(_wc.get("auto_focus_game", False)):
                 _fg2, _found, _sw = ensure_game_foreground(_kws)
                 if _sw:
                     print(f"[focus] 已切到游戏窗口: {_fg2!r}")
@@ -2066,11 +2067,11 @@ class FarmLoop:
                 if not _found:
                     print("[focus] 未按标题找到游戏窗口 — 请把游戏窗口切前台，"
                           "或在 config/farm.yaml 的 window.game_title_keywords 填入标题")
-            print(f"[focus] 当前前台窗口: {_fg!r} — KMBox 输入只作用于前台窗口，"
-                  "挂机时请保持游戏在前台")
+            print(f"[focus] 本机前台窗口: {_fg!r} — 单机模式需游戏在前台；"
+                  "双机 KMBox 网络注入不受本机前台影响")
             if "kingsman" in _fg.lower() or "deepseek" in _fg.lower():
-                print("[focus] 警告: 当前前台是本工具/控制台，不是游戏窗口; "
-                      "角色不会收到移动/攻击输入，请点击游戏窗口")
+                print("[focus] 提示: 本机前台是本工具/控制台; 单机模式请点一下游戏窗口，"
+                      "双机模式可忽略")
         except Exception:                          # noqa: BLE001
             pass
         # 扫描线程绑定帧源: 独立按 mob.scan_hz 跑 (不受主循环几 Hz 影响)
@@ -2544,6 +2545,23 @@ class FarmLoop:
                     _td = self.combat.target_delta(self._frame)
                     if _td is not None and abs(_td[0]) <= self.close_threat_px:
                         self._fight_until = max(self._fight_until, now + 0.25)
+
+            # 启动时若人挂在绳梯上: 先松方向/松爬梯再原地起跳，避免第一拍走位无效
+            # 把角色困在绳上 (旧版开局会自动跳下绳)。
+            if (not getattr(self, "_startup_jump_done", False)
+                    and self._frame is not None
+                    and (self.st or {}).get("gate", False)
+                    and not self.holds.is_paused()
+                    and not self._nav_climbing()):
+                self._startup_jump_done = True
+                try:
+                    self.prim.release_direction()
+                    if getattr(self.prim, "held_climb", None) is not None:
+                        self.prim.climb_stop()
+                    self.prim.jump()
+                    print("[startup] 起始复位: 松方向+起跳（挂在绳梯上会自动脱绳）")
+                except Exception:                  # noqa: BLE001
+                    pass
 
             # ---- 简易巡逻 (Mdd 式; 不依赖路线/小地图/跳跃) ----
             if self.nav is not None:
@@ -3746,7 +3764,7 @@ class FarmLoop:
                 _fgt = ""
             try:
                 _wc = self.cfg.get("window") or {}
-                if bool(_wc.get("auto_focus_game", True)):
+                if bool(_wc.get("auto_focus_game", False)):
                     _kws = _wc.get("game_title_keywords") or [
                         "冒险岛", "MapleStory", "怀旧服"]
                     _fg2, _found, _sw = ensure_game_foreground(_kws)
@@ -3759,6 +3777,12 @@ class FarmLoop:
                   f"(前台窗口={_fgt!r})" +
                   (" **非游戏窗口?**" if ("kingsman" in _fgt.lower()
                                            or "deepseek" in _fgt.lower()) else ""))
+            try:
+                self.prim.release_direction()   # 先松方向: 挂绳时按着方向+跳可能不脱绳
+                if getattr(self.prim, "held_climb", None) is not None:
+                    self.prim.climb_stop()
+            except Exception:                  # noqa: BLE001
+                pass
             self.prim.jump()
             self.prim.walk(self.rng.choice(["left", "right"]),
                            max(120.0, self.walk_ms / 2.0))
