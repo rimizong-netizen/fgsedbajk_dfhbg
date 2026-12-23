@@ -88,6 +88,28 @@ class CombatController:
         self._target_seen_t = 0.0
         self._target_carry_n = 0
         self._target_fresh = False
+        self.tracker_enabled = bool(_mo0.get("mob_tracker_enabled", False))
+        self.tracker_hold_s = max(
+            0.0, float(_mo0.get("tracker_hold_ms", 150) or 0) / 1000.0)
+        self.mob_tracker = None
+        self.target_selector = None
+        self._tracks = []
+        self._scan_generation = 0
+        self._last_tracker_scan_id = 0
+        if self.tracker_enabled:
+            try:
+                from vision.mob_tracker import MobTracker, TargetSelector
+                self.mob_tracker = MobTracker(
+                    match_radius_px=float(
+                        _mo0.get("tracker_match_radius_px", 65) or 65),
+                    tracker_buffer_time_s=self.tracker_buffer_s,
+                    max_full_scan_misses=self.target_max_misses)
+                self.target_selector = TargetSelector(
+                    hold_s=self.tracker_hold_s,
+                    max_age_s=self.tracker_buffer_s)
+            except Exception as _e:                  # noqa: BLE001
+                print(f"[mob] MOT 初始化失败, 回退单目标状态机: {_e!r}")
+                self.tracker_enabled = False
         self.target_unreachable_timeout = float(
             _mo0.get("target_unreachable_timeout_s", 3.0) or 3.0)
         self.target_unreachable_cooldown = float(
@@ -864,6 +886,7 @@ class CombatController:
                 if self.detector is not None and self.feat.get("mob", True):
                     with self._lock:
                         anchor = self._player_xy
+                        _gen = self._scan_generation
                     if anchor is None:
                         _h, _w = frame.shape[:2]
                         anchor = (_w * 0.5, _h * 0.5)
@@ -888,7 +911,7 @@ class CombatController:
                     self._scan_cpu_ms = _cms
                     self._scan_cpu_avg = (_cms if self._scan_cpu_avg <= 0
                                           else self._scan_cpu_avg * 0.8 + _cms * 0.2)
-                    if dets is not None:
+                    if dets is not None and _gen == self._scan_generation:
                         try:
                             self._commit_mobs_scan(dets, anchor)
                         except Exception as e:  # noqa: BLE001
@@ -1019,8 +1042,65 @@ class CombatController:
             self._scan_n += 1
             self._mobs_scan_id = self._scan_n
             self._mobs_anchor = tuple(anchor) if anchor is not None else None
-            self._update_target_from_scan(
-                dets, self._mobs_anchor, self._mobs_scan_id)
+            if self.tracker_enabled and self.mob_tracker is not None:
+                self._commit_tracker_scan(dets, self._mobs_anchor)
+            else:
+                self._update_target_from_scan(
+                    dets, self._mobs_anchor, self._mobs_scan_id)
+
+    def _commit_tracker_scan(self, dets, anchor) -> None:
+        """03 §5–§7: 检测批次 -> MobTracker -> TargetSelector -> 单目标快照。"""
+        if self._mobs_scan_id <= self._last_tracker_scan_id:
+            return
+        self._last_tracker_scan_id = self._mobs_scan_id
+        now = time.monotonic()
+        self.mob_tracker.update(
+            dets, now=now, scan_id=self._mobs_scan_id, full_scan=True)
+        self._tracks = self.mob_tracker.target_snapshot(now)
+        self._apply_tracker_selection(now, anchor)
+
+    def _apply_tracker_selection(self, now, anchor=None) -> None:
+        px, py = anchor if anchor is not None else (None, None)
+        if px is None:
+            with self._lock:
+                _xy = self._player_xy
+            if _xy is not None:
+                px, py = _xy
+        facing = self.current_facing()
+        selected = None
+        if px is not None:
+            def _in_box(d, _player_xy, _facing):
+                boxes = self._attack_boxes_at(px, py, _facing)
+                cx, cy = self._c(d)
+                return self._box_contains(boxes.attack, cx, cy)
+            selected = self.target_selector.select(
+                self.mob_tracker.tracks, (px, py), facing,
+                now=now, in_box=_in_box)
+        if selected is None:
+            self._target = None
+            self._locked_target = None
+            self._target_status = "searching"
+            self._target_fresh = False
+            self._target_acquire_n = 0
+            self._target_missing_n = 0
+            self._target_unreachable_since = None
+            return
+        d = selected.as_dict()
+        d["conf"] = d.get("score", 0.0)
+        d["_seen_t"] = float(selected.last_update_ts or now)
+        d["_carry_n"] = 0
+        old_id = getattr(self._target, "track_id", None) if isinstance(
+            self._target, dict) else None
+        if old_id != selected.track_id:
+            self._lock_serial += 1
+            self._target_unreachable_since = None
+            self._target_atk = 0
+        self._target = d
+        self._locked_target = d
+        self._target_status = "locked"
+        self._target_seen_t = float(selected.last_update_ts or now)
+        self._target_carry_n = 0
+        self._target_fresh = bool(selected.is_fresh_for_attack)
 
     # ---------- 目标几何 (统一 YOLO 中心点 / 模板左上角) ----------
     def _c(self, m):
@@ -1038,6 +1118,15 @@ class CombatController:
         return ((a[0] - b[0]) ** 2 + (a[1] - b[1]) ** 2) ** 0.5
 
     def _clear_locked_target(self, status: str) -> None:
+        self._scan_generation += 1
+        if getattr(self, "mob_tracker", None) is not None:
+            try:
+                self.mob_tracker.reset()
+                if self.target_selector is not None:
+                    self.target_selector.reset()
+                self._tracks = []
+            except Exception:  # noqa: BLE001
+                pass
         self._locked_target = None
         self._target = None
         self._target_status = status
@@ -1285,6 +1374,14 @@ class CombatController:
         """
         now = time.monotonic() if now is None else now
         with self._lock:
+            if self.tracker_enabled:
+                if (self._target_status == "locked"
+                        and self._target is not None):
+                    return self._target
+                self._tracks = (self.mob_tracker.target_snapshot(now)
+                                if self.mob_tracker is not None else [])
+                self._apply_tracker_selection(now)
+                return self._target
             if self._target_status == "locked" and self._target is not None:
                 return self._target
             # ★ 只接管"原目标丢失(missing)"：acquiring 的确认帧必须保留

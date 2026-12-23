@@ -143,6 +143,9 @@ mob:
   mimi_pyramid_scale: 0.6
   mimi_pyramid_threshold:
   mimi_pyramid_fallback: false
+  mob_tracker_enabled: true
+  tracker_match_radius_px: 65
+  tracker_hold_ms: 150
 player:
   enabled: true
   job: ''
