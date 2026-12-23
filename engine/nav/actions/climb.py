@@ -281,6 +281,16 @@ def exec_ladder(nav, now, dot, plat):
     elif now - nav._t_mount >= nav._gap:
         nav._t_mount = now
         if not nav._climb_mounted:
+            _dz0 = abs(float(x) - float(ld.x))
+            _near0 = _dz0 <= max(
+                float(getattr(nav, "climb_jump_range", _CLIMB_JUMP_RANGE)
+                      or _CLIMB_JUMP_RANGE), _CLIMB_JUMP_RANGE) + 1.0
+            if nav._climb_mounts >= _CLIMB_MOUNT_MAX and not (
+                    nav._climb_mounts == _CLIMB_MOUNT_MAX and _near0):
+                nav._climb_release()
+                return nav._climb_regrab(
+                    time.monotonic(), dot, plat, s, ld, y, goal_p)
+        if not nav._climb_mounted:
             nav._climb_mounts += 1
         nav._climb_dir = dirn
         # 2026-10-26 流畅性: 之前"站定/退到一侧/跳"共用 1.0s 间隔 -> 到位后还要
@@ -337,7 +347,9 @@ def exec_ladder(nav, now, dot, plat):
             # ★ 横向没对齐（>trigger）就先走近，绝不歪着跳+按↑（隐藏门就在旁边）
             _d = "right" if float(ld.x) > float(x) else "left"
             nav._t_next = now + nav.burst_s * 0.5
-            nav._climb_mounts += 1          # 计入预算，防原地无限对位
+            # _climb_mounts 已在动作入口统一 +1；这里不要再重复计数
+            # (旧实现每次走近扣 2 次预算，3 次对位就把 6 次抓梯预算耗尽，
+            #  日志表现为“爬梯靠近 #6 -> 立即 无进展 -> 脱离重抓”的死循环)
             ok = nav.prim.walk(_d, max(45.0, nav.burst_s * 600.0))
             if ok:
                 nav.last_dir = _d
@@ -478,9 +490,6 @@ def exec_ladder(nav, now, dot, plat):
                     print(f"[nav] 爬梯已挂上 y={y2:.0f} -> 按住{dirn}到 {goal_p.y}")
             else:
                 nav._climb_up_t = 0.0
-                if nav._climb_mounts >= _CLIMB_MOUNT_MAX:
-                    nav._climb_release()
-                    return nav._climb_regrab(time.monotonic(), dot2, plat2, s, ld, y2, goal_p)
         else:
             # 挂上后: **只按住升降, 绝不跳** (实测: 在梯顶跳抓会直接跳出梯外摔下去)
             # 进度精度 1px (4px 会把慢爬误判成停滞 -> 触发重跳抓 -> 摔)
