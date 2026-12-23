@@ -1032,6 +1032,14 @@ def _make_mimi(cfg, selected_only, verbose, only, exclude):
         match_metric=str(mo.get("mimi_match_metric", "ccoeff")),
         auto_scale=bool(mo.get("mimi_auto_scale", False)),
         scales=mo.get("mimi_scales") or [1.0],
+        nms_iou=_num(mo, "mimi_nms_iou", 0.35),
+        nms_gap=_num(mo, "mimi_nms_gap", 18.0),
+        pyramid=bool(mo.get("mimi_pyramid", False)),
+        pyramid_scale=_num(mo, "mimi_pyramid_scale", 0.6),
+        pyramid_threshold=(
+            None if mo.get("mimi_pyramid_threshold") in (None, "")
+            else _num(mo, "mimi_pyramid_threshold", 0.0)),
+        pyramid_fallback=bool(mo.get("mimi_pyramid_fallback", False)),
         confirm_gap_ms=int(mo.get("mimi_confirm_gap_ms", 200) or 200),
         sprite_scale=float(mo.get("mimi_sprite_scale", 3.0) or 3.0),
         native_scale=float(mo.get("mimi_native_scale", 1.1) or 1.1),

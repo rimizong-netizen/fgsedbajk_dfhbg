@@ -76,7 +76,7 @@ SHOT_SCALE = 1.0             # **真实画面截的**模板: 已经是显示尺�
 GAME_ROI_W = 1920
 GAME_ROI_H = 1000
 MAX_PER_TPL = 8              # 一张模板一帧最多报几个命中
-NMS_IOU = 0.20
+NMS_IOU = 0.35
 NMS_GAP = 18.0
 
 _CV_THREAD_LOCK = threading.Lock()
@@ -228,11 +228,25 @@ class MimiMobDetector:
     palette_min=0.0, grad_min=0.0, color_corr_min=0.55,
                  auto_scale=False, sprite_scale=3.0, native_scale=1.1,
                  scales=None, confirm_gap_ms=200,
+                 nms_iou=None, nms_gap=None,
+                 pyramid=False, pyramid_scale=0.6,
+                 pyramid_threshold=None, pyramid_fallback=False,
                  **_ignored):
         self.root = root
         self.threshold = float(threshold)
         self.mirror = bool(mirror)
         self.max_per_tpl = max(1, int(max_per_tpl))
+        self.nms_iou = float(NMS_IOU if nms_iou is None else nms_iou)
+        self.nms_gap = float(NMS_GAP if nms_gap is None else nms_gap)
+        self.pyramid = bool(pyramid)
+        try:
+            _ps = float(pyramid_scale)
+        except (TypeError, ValueError):
+            _ps = 0.6
+        self.pyramid_scale = min(0.8, max(0.3, _ps))
+        self.pyramid_threshold = (None if pyramid_threshold is None
+                                  else float(pyramid_threshold))
+        self.pyramid_fallback = bool(pyramid_fallback)
         self.canny_lo = int(canny_lo)
         self.canny_hi = int(canny_hi)
         self.scale = float(scale) if scale else SCALE
@@ -760,6 +774,35 @@ class MimiMobDetector:
                 for _i, (name, tpl, thr, _sc, _src, _mean)
                 in enumerate(self.templates)
             ]
+        self._pyramid_by_key = {}
+        if self.pyramid:
+            for _key, _name, _oriented, _thr, _mean in self._prepared_templates:
+                _new = []
+                for _ent in _oriented:
+                    _tpl, _msk, _idx, _gr = (_ent[0], _ent[1],
+                                             _ent[2] if len(_ent) > 2 else None,
+                                             _ent[3] if len(_ent) > 3 else None)
+                    _ct = cv2.resize(
+                        _tpl, None, fx=self.pyramid_scale,
+                        fy=self.pyramid_scale, interpolation=cv2.INTER_AREA)
+                    _cm = None
+                    if _msk is not None:
+                        _cm = cv2.resize(
+                            _msk, (_ct.shape[1], _ct.shape[0]),
+                            interpolation=cv2.INTER_NEAREST)
+                    _cg = None
+                    if _gr is not None:
+                        _cg = cv2.resize(
+                            _gr, (_ct.shape[1], _ct.shape[0]),
+                            interpolation=cv2.INTER_AREA)
+                    if min(_ct.shape[:2]) >= 3:
+                        _new.append((_ct, _cm, _idx, _cg))
+                if _new:
+                    _cth = (self.pyramid_threshold
+                            if self.pyramid_threshold is not None
+                            else max(0.25, float(_thr) * 0.75))
+                    self._pyramid_by_key[_key] = (
+                        _key, _name, tuple(_new), _cth, _mean)
         if self.verbose:
             _d = ", ".join(f"{k}×{v}" for k, v in self.loaded_dirs[:8])
             print(f"[mob] MIMI 引擎: {self.count} 张模板 ({len(self.loaded_dirs)} 种) "
@@ -877,7 +920,7 @@ class MimiMobDetector:
         return True
 
     def _scan_one(self, band, tpl, msk, threshold, gray_t=None,
-                  x0=0, y0=0):
+                  x0=0, y0=0, band_bin=None, small_gray=None):
         """一张方向模板在一个区域里找峰 -> (resp, higher_better)
 
         掩码度量 = 二值余弦相似度 (自己算, 不用 OpenCV 带 mask 的归一化):
@@ -888,7 +931,8 @@ class MimiMobDetector:
         metric = str(self.match_metric or "").lower()
         if metric == "gray_ccoeff":
             # 麦嘟嘟口径: 灰度 TM_CCOEFF_NORMED (与背景边缘多少无关)
-            _g = getattr(self, "_small_gray", None)
+            _g = (small_gray if small_gray is not None
+                  else getattr(self, "_small_gray", None))
             _gt = gray_t if gray_t is not None else None
             if _g is not None and _gt is not None:
                 try:
@@ -907,7 +951,33 @@ class MimiMobDetector:
                             return r.astype(np.float32), True
                 except Exception:  # noqa: BLE001
                     pass
-        return cv2.matchTemplate(band, tpl, cv2.TM_CCOEFF_NORMED), True
+        if msk is not None and metric in ("masked_cos", "masked_ccorr"):
+            tb = (tpl > 0).astype(np.float32)
+            if msk is not None:
+                tb = tb * (msk > 0).astype(np.float32)
+            ib = band_bin if band_bin is not None else self._band_bin
+            try:
+                num = cv2.matchTemplate(ib, tb, cv2.TM_CCORR)
+            except Exception:  # noqa: BLE001
+                return np.zeros((1, 1), np.float32), True
+            th, tw = tpl.shape
+            tpl_e = float(tb.sum())
+            if tpl_e <= 0:
+                return num, True
+            # 模板边缘太少 -> "空对空"也能得 1.00 (岩石/天空刷满分假框的根源)
+            if tpl_e < MIN_TPL_EDGES:
+                return np.full(num.shape, -1.0, np.float32), True
+            win = self._window_sums(ib, tw, th, num.shape)
+            den = np.sqrt(tpl_e * np.maximum(win, 1.0))
+            score = (num / np.maximum(den, 1e-6)).astype(np.float32)
+            # 实际重合的像素太少 -> 判死 (避免"窗口里只有几个边缘"凑出高分)
+            score[num < MIN_OVERLAP] = -1.0
+            return score, True
+        if msk is not None and metric == "masked_sqdiff":
+            resp = cv2.matchTemplate(band, tpl, cv2.TM_SQDIFF_NORMED, mask=msk)
+            return resp, False
+        resp = cv2.matchTemplate(band, tpl, cv2.TM_CCOEFF_NORMED)
+        return resp, True
 
     @staticmethod
     def _masked_gray_ccoeff(sub, tmpl, mask):
@@ -941,36 +1011,10 @@ class MimiMobDetector:
         score = num / np.maximum(den, 1e-6)
         score[den <= 1e-6] = -1.0
         return np.clip(score, -1.0, 1.0).astype(np.float32)
-        if msk is not None and metric in ("masked_cos", "masked_ccorr"):
-            tb = (tpl > 0).astype(np.float32)
-            if msk is not None:
-                tb = tb * (msk > 0).astype(np.float32)
-            ib = self._band_bin
-            try:
-                num = cv2.matchTemplate(ib, tb, cv2.TM_CCORR)
-            except Exception:  # noqa: BLE001
-                return np.zeros((1, 1), np.float32), True
-            th, tw = tpl.shape
-            tpl_e = float(tb.sum())
-            if tpl_e <= 0:
-                return num, True
-            # 模板边缘太少 -> "空对空"也能得 1.00 (岩石/天空刷满分假框的根源)
-            if tpl_e < MIN_TPL_EDGES:
-                return np.full(num.shape, -1.0, np.float32), True
-            win = self._window_sums(ib, tw, th, num.shape)
-            den = np.sqrt(tpl_e * np.maximum(win, 1.0))
-            score = (num / np.maximum(den, 1e-6)).astype(np.float32)
-            # 实际重合的像素太少 -> 判死 (避免"窗口里只有几个边缘"凑出高分)
-            score[num < MIN_OVERLAP] = -1.0
-            return score, True
-        if msk is not None and metric == "masked_sqdiff":
-            resp = cv2.matchTemplate(band, tpl, cv2.TM_SQDIFF_NORMED, mask=msk)
-            return resp, False
-        resp = cv2.matchTemplate(band, tpl, cv2.TM_CCOEFF_NORMED)
-        return resp, True
 
     def _scan_region(self, small, oriented_templates, threshold,
-                     x0=0, y0=0, x1=None, y1=None):
+                     x0=0, y0=0, x1=None, y1=None,
+                     band_bin=None, small_gray=None, allow_gates=True):
         """在 small[y0:, x0:] 的区域里做匹配, 返回 (sx, sy, score, th, tw, iou)。
 
         坐标是 **small 的绝对坐标** (内部把区域偏移加回去), 全图扫描就是 x0=y0=0。
@@ -994,12 +1038,14 @@ class MimiMobDetector:
                 continue
             try:
                 resp, _higher = self._scan_one(
-                    band, tpl, msk, threshold, gray_t=_gray_t, x0=x0, y0=y0)
+                    band, tpl, msk, threshold, gray_t=_gray_t, x0=x0, y0=y0,
+                    band_bin=band_bin, small_gray=small_gray)
             except Exception:  # noqa: BLE001  (某些 OpenCV 不支持带掩码的该度量)
                 try:
                     resp, _higher = self._scan_one(
                         band, tpl, None, threshold, gray_t=_gray_t,
-                        x0=x0, y0=y0)
+                        x0=x0, y0=y0, band_bin=band_bin,
+                        small_gray=small_gray)
                 except Exception:  # noqa: BLE001
                     continue
             for _ in range(self.max_per_tpl):
@@ -1041,7 +1087,8 @@ class MimiMobDetector:
                 # 结构闸 (替代"调阈值"): 调色板 + 梯度方向
                 # ---------------------------------------------------------
                 _meta = self._tpl_meta.get(_idx) if _idx is not None else None
-                if _meta is not None and self._small_bgr is not None:
+                if (_meta is not None and allow_gates
+                        and self._small_bgr is not None):
                     _g_t, _m_t, _h_t = _meta[0], _meta[1], _meta[2]
                     _clr_t = _meta[3] if len(_meta) > 3 else None
                     _ok = True
@@ -1161,6 +1208,47 @@ class MimiMobDetector:
         return [(sx, sy, sc, name, th, tw, mean_bgr, iou, key)
                 for sx, sy, sc, th, tw, iou in peaks]
 
+    def _match_template_pyramid(self, small, prepared, coarse_prepared,
+                                coarse_small, coarse_bin, coarse_gray):
+        """0.6x 粗检候选 -> 原 small 分辨率 ROI 精检（03 §4）。"""
+        key, name, oriented_templates, threshold, mean_bgr = prepared
+        _ck, _cn, coriented, cth, _cm = coarse_prepared
+        cpeaks = self._scan_region(
+            coarse_small, coriented, cth, 0, 0,
+            band_bin=coarse_bin, small_gray=coarse_gray,
+            allow_gates=False)
+        peaks = []
+        if cpeaks:
+            scale = max(0.1, float(self.pyramid_scale))
+            tw_max = max((t[0].shape[1] if isinstance(t, tuple) else t.shape[1]
+                          for t in oriented_templates), default=0)
+            th_max = max((t[0].shape[0] if isinstance(t, tuple) else t.shape[0]
+                          for t in oriented_templates), default=0)
+            _cap = max(4, int(self.max_per_tpl) * 2)
+            for cp in sorted(cpeaks, key=lambda t: t[2], reverse=True):
+                if len(peaks) >= _cap:
+                    break
+                _sx, _sy, _sc, _th, _tw, _iou = cp
+                cx = (_sx + _tw / 2.0) / scale
+                cy = (_sy + _th / 2.0) / scale
+                x0 = max(0, int(cx - tw_max / 2.0 - self.local_pad))
+                y0 = max(0, int(cy - th_max / 2.0 - self.local_pad))
+                x1 = min(small.shape[1], int(cx + tw_max / 2.0 + self.local_pad))
+                y1 = min(small.shape[0], int(cy + th_max / 2.0 + self.local_pad))
+                if x0 < x1 and y0 < y1:
+                    peaks.extend(self._scan_region(
+                        small, oriented_templates, threshold,
+                        x0, y0, x1, y1))
+        elif self.pyramid_fallback:
+            peaks = self._scan_region(small, oriented_templates, threshold,
+                                      0, 0)
+        if peaks:
+            best = max(peaks, key=lambda t: t[2])
+            self._hit_cache[key] = (best[0] + best[4] // 2,
+                                    best[1] + best[3] // 2)
+        return [(sx, sy, sc, name, th, tw, mean_bgr, iou, key)
+                for sx, sy, sc, th, tw, iou in peaks]
+
     def detect(self, frame):
         if frame is None or not self.templates or self._closed:
             return []
@@ -1183,6 +1271,24 @@ class MimiMobDetector:
             self._small_bgr = None
             self._small_gray = None
         self._win_cache = {}
+        self._pyramid_small = None
+        self._pyramid_bin = None
+        self._pyramid_gray = None
+        if self.pyramid and self._pyramid_by_key:
+            try:
+                self._pyramid_small = cv2.resize(
+                    small, None, fx=self.pyramid_scale,
+                    fy=self.pyramid_scale, interpolation=cv2.INTER_AREA)
+                self._pyramid_bin = (
+                    self._pyramid_small > 0).astype(np.float32)
+                if self._small_gray is not None:
+                    self._pyramid_gray = cv2.resize(
+                        self._small_gray,
+                        (self._pyramid_small.shape[1],
+                         self._pyramid_small.shape[0]),
+                        interpolation=cv2.INTER_AREA)
+            except Exception:  # noqa: BLE001
+                self._pyramid_small = None
         inv = 1.0 / self.scale
         raw = []
         # 只取一次引用: close() 可能在中途把 self._executor 置 None/shutdown,
@@ -1198,18 +1304,46 @@ class MimiMobDetector:
             if ex is not None:
                 cv2.setNumThreads(1)
             batch, skipped = self._pick_batch()
+            _pairs = None
+            if self._pyramid_small is not None:
+                _pairs = []
+                for item in batch:
+                    cp = self._pyramid_by_key.get(item[0])
+                    _pairs.append((item, cp))
             if ex is not None:
-                chunks = list(ex.map(
-                    lambda item: self._match_template(small, item),
-                    batch,
-                ))
+                if _pairs is not None:
+                    chunks = list(ex.map(
+                        lambda pair: (
+                            self._match_template_pyramid(
+                                small, pair[0], pair[1], self._pyramid_small,
+                                self._pyramid_bin, self._pyramid_gray)
+                            if pair[1] is not None
+                            else self._match_template(small, pair[0])),
+                        _pairs))
+                else:
+                    chunks = list(ex.map(
+                        lambda item: self._match_template(small, item),
+                        batch,
+                    ))
                 peaks = [peak for chunk in chunks for peak in chunk]
             else:
-                peaks = [
-                    peak
-                    for item in batch
-                    for peak in self._match_template(small, item)
-                ]
+                if _pairs is not None:
+                    peaks = [
+                        peak
+                        for pair in _pairs
+                        for peak in (
+                            self._match_template_pyramid(
+                                small, pair[0], pair[1], self._pyramid_small,
+                                self._pyramid_bin, self._pyramid_gray)
+                            if pair[1] is not None
+                            else self._match_template(small, pair[0]))
+                    ]
+                else:
+                    peaks = [
+                        peak
+                        for item in batch
+                        for peak in self._match_template(small, item)
+                    ]
             for sx, sy, score, name, th, tw, mean_bgr, _iou, _key in peaks:
                 raw.append((ox + sx * inv, oy + sy * inv, tw * inv, th * inv,
                             score, name, mean_bgr, _iou, _key))
@@ -1248,7 +1382,8 @@ class MimiMobDetector:
                 union = w * h + ow * oh - inter
                 gap = ((left + right - ox1 - ox2) ** 2
                        + (top + bottom - oy1 - oy2) ** 2) ** 0.5 / 2.0
-                if (union and inter / union >= NMS_IOU) or gap < NMS_GAP:
+                if ((union and inter / union >= self.nms_iou)
+                        or gap < self.nms_gap):
                     dup = True
                     break
             if dup:

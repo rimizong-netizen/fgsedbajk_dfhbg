@@ -137,6 +137,12 @@ mob:
   target_max_scan_misses: 3
   auto_exclude_rois: true
   exclude_rects: []
+  mimi_nms_iou: 0.35
+  mimi_nms_gap: 18.0
+  mimi_pyramid: false
+  mimi_pyramid_scale: 0.6
+  mimi_pyramid_threshold:
+  mimi_pyramid_fallback: false
 player:
   enabled: true
   job: ''

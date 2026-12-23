@@ -373,6 +373,41 @@ def check_template_meta_and_explicit_exclude(tmp):
             det2.close()
 
 
+def check_pyramid_and_multiscale(tmp):
+    print("=== 11) 金字塔粗检+精检 / 多尺度模板 / NMS 配置 ===")
+    name = "1000008_金字塔"
+    source = np.zeros((90, 110), np.uint8)
+    cv2.circle(source, (55, 45), 28, 255, 5)
+    cv2.line(source, (25, 62), (85, 30), 255, 4)
+    _write_template(tmp, name, "stand__0.png", source)
+    _selected(tmp, [name])
+    frame = np.zeros((360, 640, 3), np.uint8)
+    cv2.circle(frame, (170, 150), 40, (180, 180, 180), 7)
+    cv2.line(frame, (120, 180), (220, 110), (220, 220, 220), 6)
+    base = dict(verbose=False, supplemental_assets=False, workers=1)
+    serial = MimiMobDetector(tmp, **base)
+    pyr = MimiMobDetector(tmp, pyramid=True, pyramid_fallback=False, **base)
+    try:
+        exp = serial.detect(frame)
+        got = pyr.detect(frame)
+        def _stable(rows):
+            return [{k: v for k, v in d.items() if k != "_seen_t"}
+                    for d in rows]
+        chk(len(exp) >= 1 and _stable(exp) == _stable(got),
+            f"金字塔无 fallback 命中与串行一致 (serial={len(exp)} pyr={len(got)})")
+        chk(serial.nms_iou == 0.35 and pyr.nms_iou == 0.35,
+            f"默认 NMS IoU=0.35 (serial={serial.nms_iou})")
+    finally:
+        serial.close()
+        pyr.close()
+    multi = MimiMobDetector(tmp, scales=[0.9, 1.0, 1.1], **base)
+    try:
+        chk(multi.count == 3 and len(multi.template_meta) == 3,
+            f"多尺度模板加载 3 份并保留元数据 (count={multi.count})")
+    finally:
+        multi.close()
+
+
 def main():
     with tempfile.TemporaryDirectory(prefix="kingsman_mimi_test_") as tmp:
         sub = os.path.join(tmp, "defaults")
@@ -395,6 +430,8 @@ def main():
         check_masked_gray_ccoeff(sub)
         sub = os.path.join(tmp, "meta")
         check_template_meta_and_explicit_exclude(sub)
+        sub = os.path.join(tmp, "pyramid")
+        check_pyramid_and_multiscale(sub)
     check_real_library()
 
     print(f"\nPASS {len(OK)} / FAIL {len(BAD)}"
