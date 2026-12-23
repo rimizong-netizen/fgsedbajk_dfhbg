@@ -688,8 +688,6 @@ def make_detector(cfg=None, selected_only=True, verbose=True, only=None, exclude
             exclude = _manual
         elif bool(mo0.get("auto_exclude_rois", True)):
             exclude = auto_exclude_rects(cfg, verbose=False) or None
-    if engine == "hpbar":                 # 血条检测(纯 OpenCV, 不是 YOLO) 保留
-        return _make_hpbar(cfg, verbose=verbose)
     if engine not in ("mimi", ""):
         if verbose:
             print(f"[mob] engine={engine!r} 已停用(怪物 YOLO 识别已删除) -> 改用 MIMI 模板识别")
@@ -697,15 +695,7 @@ def make_detector(cfg=None, selected_only=True, verbose=True, only=None, exclude
     _mimi_only = _make_mimi(cfg, selected_only, verbose, only, exclude)
     if _mimi_only is None:
         return None
-    if mo0.get("hpbar_assist"):
-        _hp = _make_hpbar(cfg, verbose=False)
-        if _hp is not None:
-            if verbose:
-                print("[mob] MIMI + 血条补框 (模板漏掉的怪用血条兜底; 不含 YOLO)")
-            return HybridMobDetector(_mimi_only, _NullYolo(), verbose=False,
-                                     hpbar=_hp)
     return _mimi_only
-    return _make_mimi(cfg, selected_only, verbose, only, exclude)
 
 
 def apply_detector_cfg(det, cfg: dict) -> bool:
@@ -755,175 +745,6 @@ def apply_detector_cfg(det, cfg: dict) -> bool:
                 except (TypeError, ValueError):
                     pass
     return ok
-
-
-class _NullYolo:
-    """空 YOLO：怪物 YOLO 已删除，但 Hybrid 包装还用它做"血条补框"的占位"""
-
-    def detect(self, frame):
-        return []
-
-    def close(self):
-        pass
-
-
-class HybridMobDetector:
-    """模板 + YOLO 融合: 模板优先 (带种类名), YOLO 只补"模板没覆盖到的怪"。"""
-
-    def __init__(self, mimi, yolo, merge_px=None, verbose=True, hpbar=None,
-                 unlabeled_min=None):
-        self.mimi = mimi
-        self.yolo = yolo
-        # YOLO 只会报"mob"(没有种类名)。它自己的 conf 门槛通常只有 0.25~0.35,
-        # 于是草丛/树枝这种 0.30~0.45 的框会被当成怪冒出来（用户截图: "mob 0.38"）。
-        # 这条门槛只约束**没有模板命中**的 YOLO-only 结果: 默认 0.65。
-        self.unlabeled_min = float(0.65 if unlabeled_min is None
-                                   else unlabeled_min)
-        self.unlabeled_dropped = 0
-        # 血条补框 (照 ADS 的 with_enemy_hp_bar): 模板/YOLO 都被掉落物挡住时,
-        # 怪物血条往往还露着 -> 用血条连通域反推一个框补进结果
-        self.hpbar = hpbar
-        self.hpbar_added = 0
-        # 合并判据用"模板中心落在 YOLO 框内(外扩 8px)"而不是固定 40px 中心距:
-        # YOLO 的框偏大且中心常偏下 15~25px (实测), 40px 会把同一只怪算成两只,
-        # 而真正相邻的两只怪中心只差 ~100px, 固定半径又容易误并。
-        self.merge_px = float(merge_px if merge_px is not None else 40.0)
-        self.merge_pad = 8.0
-        self.center_coords = False
-        self.threshold = getattr(mimi, "threshold", 0.5)
-        # count/loaded_dirs 只反映**模板** (界面会显示"模板 N 张 (M 种)"),
-        # YOLO 是一个类别, 混进去会显示成 "25 张 (4 种)" -> 误导
-        self.count = int(getattr(mimi, "count", 0))
-        self.loaded_dirs = list(getattr(mimi, "loaded_dirs", []) or [])
-        self.yolo_loaded = True
-        self._verbose = verbose
-        if verbose:
-            print(f"[mob] hybrid: 模板 {getattr(mimi, 'count', 0)} 张 + YOLO, "
-                  f"中心距 {self.merge_px:.0f}px 内视为同一只")
-
-    def __getattr__(self, name):
-        """把未知属性透传给内部引擎 (界面会读 templates / lib_scale / _roi_of 等)。
-
-        __getattr__ 只在正常查找失败时才调用, 所以不会影响自身属性;
-        用 self.__dict__.get 取子引擎, 避免 __init__ 期间的递归。
-        """
-        for src in ("mimi", "yolo"):
-            obj = self.__dict__.get(src)
-            if obj is not None:
-                try:
-                    return getattr(obj, name)
-                except AttributeError:
-                    pass
-        raise AttributeError(
-            f"{type(self).__name__!r} object has no attribute {name!r}")
-
-    def detect(self, frame):
-        out = list(self.mimi.detect(frame) or [])
-        if self.hpbar is not None:
-            out = self._merge_hpbar(frame, out)
-        try:
-            extra = self.yolo.detect(frame) or []
-        except Exception as e:  # noqa: BLE001 — YOLO 挂了不能影响模板识别
-            if self._verbose:
-                print(f"[mob] YOLO 推理异常(已忽略): {e!r}")
-            return out
-        for d in extra:
-            dup = False
-            _x0, _y0 = d["x"] - self.merge_pad, d["y"] - self.merge_pad
-            _x1 = d["x"] + d["w"] + self.merge_pad
-            _y1 = d["y"] + d["h"] + self.merge_pad
-            for m in out:
-                mx = m["x"] + m["w"] / 2.0
-                my = m["y"] + m["h"] / 2.0
-                # ① 模板中心落在 YOLO 框内 -> 同一只
-                if _x0 <= mx <= _x1 and _y0 <= my <= _y1:
-                    dup = True
-                    break
-                # ② 中心距很近 (框都很小时兜底)
-                cx = d["x"] + d["w"] / 2.0
-                cy = d["y"] + d["h"] / 2.0
-                if (cx - mx) ** 2 + (cy - my) ** 2 <= 24.0 ** 2:
-                    dup = True
-                    break
-            if not dup:
-                _cf = float(d.get("conf", 0) or 0)
-                if _cf < self.unlabeled_min:
-                    # 没有模板命中 + 置信度不够 -> 不当作怪(草丛/枝条/背景物)
-                    self.unlabeled_dropped += 1
-                    continue
-                d = dict(d)
-                d["name"] = "mob"          # YOLO 不分种类
-                d["yolo"] = True
-                out.append(d)
-        out.sort(key=lambda z: -float(z.get("conf", 0)))
-        return out
-
-    def _merge_hpbar(self, frame, out):
-        """血条 -> 补框: 只补"现有框都没盖住"的血条 (已识别到的怪不重复报)。"""
-        try:
-            hits = self.hpbar.detect(frame) or []
-        except Exception:  # noqa: BLE001 — 血条引擎挂了不能影响主识别
-            return out
-        if not hits:
-            return out
-        added = 0
-        for h in hits:
-            hx = h.get("x")
-            hy = h.get("y")
-            hw = h.get("w") or 0
-            hh = h.get("h") or 0
-            if hx is None or hy is None:
-                continue
-            hcx, hcy = hx + hw / 2.0, hy + hh / 2.0
-            dup = False
-            for m in out:
-                mx = m["x"] + m["w"] / 2.0
-                my = m["y"] + m["h"] / 2.0
-                # 现有框中心落在血条框附近 (外扩 24px) -> 已经识别到了
-                if (abs(mx - hcx) <= hw / 2.0 + 24 and abs(my - hcy) <= hh / 2.0 + 24):
-                    dup = True
-                    break
-            if dup:
-                continue
-            d = {"name": "hpbar", "x": int(hx), "y": int(hy),
-                 "w": int(hw), "h": int(hh),
-                 "box": (int(hx), int(hy), int(hw), int(hh)),
-                 "conf": _num(h, "conf", 0.5),
-                 "hpbar": True}
-            out.append(d)
-            added += 1
-        if added:
-            self.hpbar_added += added
-        return out
-
-    def close(self):
-        for d in (self.mimi, self.yolo, self.hpbar):
-            try:
-                if d is not None and hasattr(d, "close"):
-                    d.close()
-            except Exception:  # noqa: BLE001
-                pass
-
-
-def _make_hpbar(cfg, verbose=True):
-    """血条检测引擎 (绿色种子法); 配置项 mob.hpbar_* 可调"""
-    from vision.mob_hpbar import HpBarMobDetector
-    mo = (cfg or {}).get("mob") or {}
-    try:
-        bgr = mo.get("hpbar_bgr") or (71, 204, 64)
-        if isinstance(bgr, str):
-            bgr = tuple(int(x) for x in bgr.replace("[", "").replace("]", "").split(","))
-        return HpBarMobDetector(
-            bgr=bgr,
-            tol=int(mo.get("hpbar_tol", 38) or 38),
-            min_w=int(mo.get("hpbar_min_w", 16) or 16),
-            max_w=int(mo.get("hpbar_max_w", 90) or 90),
-            verbose=verbose,
-        )
-    except Exception as e:  # noqa: BLE001
-        if verbose:
-            print(f"[hpbar] 初始化失败: {e!r}")
-        return None
 
 
 def map_overrides(cfg, verbose=False):

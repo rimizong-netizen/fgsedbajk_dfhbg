@@ -109,7 +109,6 @@ mob:
   mimi_scan_split: 1
   mimi_stale_ms: 120
   min_color_spread: 0
-  hpbar_assist: false
   travel_skill_keys: ''
   travel_skill_gap_s: 0.6
   yolo_model: weights/best.onnx
@@ -118,11 +117,6 @@ mob:
   yolo_iou: 0.45
   yolo_imgsz: 320
   yolo_tiles: 2
-  hpbar_bgr:
-  - 71
-  - 204
-  - 64
-  hpbar_tol: 38
   yolo_persist: 3
   yolo_min_w: 40
   yolo_max_w: 220
