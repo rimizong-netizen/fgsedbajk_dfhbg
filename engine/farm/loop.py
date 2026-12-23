@@ -2879,7 +2879,13 @@ class FarmLoop:
                 nav = getattr(self, "nav", None)
                 airborne = bool(nav is not None and (
                     getattr(nav, "mid_air", False) or getattr(nav, "airborne", False)
-                    or getattr(nav, "_climb_mounted", False)))
+                    or getattr(nav, "_climb_mounted", False)
+                    or getattr(nav, "drop_critical", False)
+                    or getattr(nav, "ground_edge_move", False)
+                    or str(getattr(nav, "state", "")).upper() in
+                    ("JUMP", "DROP", "LADDER")
+                    or "DROP" in str(getattr(nav, "phase", "")).upper()
+                    or "WAIT" in str(getattr(nav, "phase", "")).upper()))
                 if prev is not None and not airborne and abs(y - prev) > 12.0:
                     dy_bad = True
                 self._dot_prev_y = y
