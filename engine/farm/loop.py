@@ -47,13 +47,6 @@ class FarmLoop:
         self.hp_t = float(p["hp_threshold"])
         self.mp_t = float(p["mp_threshold"])
         self.pot_cd = int(p.get("cooldown_ms", 1000)) / 1000.0
-        # 看门狗
-        _wd = cfg.get("watchdog") or {}
-        self.wd_enable = bool(_wd.get("enable", True))
-        self.wd_range = float(_wd.get("range", 10))
-        self.wd_timeout = float(_wd.get("timeout", 10))
-        self._wd_ref = None        # (x, y, t)
-        self._wd_until = 0.0
         # 战斗↔导航互斥: 攻击后短暂压制导航 (麦嘟嘟 COMBAT_NAVIGATION_HOLD_SEC)
         self._combat_until = 0.0
         self._chase_until = 0.0
@@ -2499,12 +2492,6 @@ class FarmLoop:
                 self._tick_auto_pickup(now)
             self._sec["combat"] += time.monotonic() - _t_sec
 
-            # ---- 看门狗: 长时间原地不动 -> 随机动作破解 (路线模式也启用!
-            # 否则导航卡在"不可达目标->原地转圈"时永远解不开 = 到后面不动了) ----
-            if (self.wd_enable and not self.combat.owns_movement
-                    and self._watchdog(now)):
-                continue
-
             # ---- 动作链: buff / 攻击 与 巡逻 并行 (攻击不打断路线) ----
             ok = None
             _sf = self._feat.get("stand_farm", False)     # 站桩打怪: 只转身攻击不移动
@@ -3741,72 +3728,3 @@ class FarmLoop:
                 print(f"[colorline] 脱线 {c['dist']:.0f}px -> 按 {c['color']} 找回 "
                       f"(第{self._cl_rescue_n}次)")
         return True
-
-    # ---- 看门狗: 屏幕位移卡死超时 -> 随机动作 (借鉴 is_player_stuck) ----
-    def _watchdog(self, now) -> bool:
-        if self._frame is None:
-            return False
-        # 路线模式已有导航自己的卡死恢复/解卡跳；旧的随机跳+随机走是legacy
-        # 兜底，继续并行只会和导航/攻击抢方向键 (表现为动一下停一下)。
-        if getattr(self, "nav", None) is not None:
-            self._wd_ref = None
-            return False
-        if self._turn_guard_active(now):
-            self._wd_ref = None
-            return False
-        if self.combat.owns_movement:
-            self._wd_ref = None
-            return False
-        # 导航正在跳/爬(空中段): 随机跳+随机走会松开导航按住的方向键, 把跳一半的
-        # 起跳打断 -> 落回原平台 (上跳失败). 空中段交给导航自己的超时收口。
-        if self.nav is not None and self.nav.mid_air:
-            self._wd_ref = None
-            return False
-        # 刚攻击过: 角色被攻击动作定住是正常现象, 别乱插随机跳+随机走
-        if now - getattr(self, "_last_atk_t", 0.0) < 1.2:
-            self._wd_ref = None
-            return False
-        if now < self._wd_until:
-            return True
-        x, y = self.combat.ref_pt(self._frame)
-        if self._wd_ref is None:
-            self._wd_ref = (x, y, now)
-            return False
-        rx, ry, rt = self._wd_ref
-        if abs(x - rx) + abs(y - ry) > self.wd_range:
-            self._wd_ref = (x, y, now)
-            return False
-        if now - rt > self.wd_timeout:
-            self._wd_ref = (x, y, now)
-            self.stats["unstuck"] = self.stats.get("unstuck", 0) + 1
-            try:
-                from core.winfocus import foreground_title, ensure_game_foreground
-                _fgt = foreground_title()
-            except Exception:                  # noqa: BLE001
-                _fgt = ""
-            try:
-                _wc = self.cfg.get("window") or {}
-                if bool(_wc.get("auto_focus_game", False)):
-                    _kws = _wc.get("game_title_keywords") or [
-                        "冒险岛", "MapleStory", "怀旧服"]
-                    _fg2, _found, _sw = ensure_game_foreground(_kws)
-                    if _sw:
-                        print(f"[focus] 输入停滞且需要本机聚焦 -> 已切回: {_fg2!r}")
-                        _fgt = _fg2
-            except Exception:                  # noqa: BLE001
-                pass
-            print(f"[watchdog] 原地 {self.wd_timeout:.0f}s -> 随机动作破解 "
-                  f"(本机前台={_fgt!r}; 双机可忽略，持续不动请查游戏机焦点/KMBox)")
-            try:
-                self.prim.release_direction()   # 先松方向: 挂绳时按着方向+跳可能不脱绳
-                if getattr(self.prim, "held_climb", None) is not None:
-                    self.prim.climb_stop()
-            except Exception:                  # noqa: BLE001
-                pass
-            self.prim.jump()
-            _wd = self.rng.choice(["left", "right"])
-            self.prim.walk(_wd, max(120.0, self.walk_ms / 2.0))
-            self._set_facing(_wd)
-            self._wd_until = now + 0.5
-            return True
-        return False
