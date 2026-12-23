@@ -250,7 +250,12 @@ def check_parallel_parity(tmp):
     try:
         expected = serial.detect(frame)
         actual = parallel.detect(frame)
-        chk(actual == expected, f"workers=4 与 workers=1 完全一致: {actual}")
+        # _seen_t 是生成时刻，不参与几何/分数一致性比较
+        def _stable(rows):
+            return [{k: v for k, v in d.items() if k != "_seen_t"}
+                    for d in rows]
+        chk(_stable(actual) == _stable(expected),
+            f"workers=4 与 workers=1 完全一致: {actual}")
     finally:
         serial.close()
         parallel.close()
@@ -271,7 +276,13 @@ def check_real_library():
     chk(det is not None and det.count > 0,
         f"正式检测器加载 {det.count if det else 0} 张模板")
     if det:
-        # V085: 阈值以 mob.detect_conf (感知页「相似度阈值」) 为准, 旧键 mimi_threshold 仅回退
+        ex = list(getattr(det, "exclude", None) or [])
+        chk(len(ex) >= 4,
+            f"正式检测器自动排除区 {len(ex)} 个 (rois -> minimap/HUD)")
+        chk(any(x1 <= 100 and y1 <= 100 and x2 >= 150 and y2 >= 150
+                for (x1, y1, x2, y2) in ex),
+            "自动排除区包含小地图区域")
+            # V085: 阈值以 mob.detect_conf (感知页「相似度阈值」) 为准, 旧键 mimi_threshold 仅回退
         _mo = (cfg or {}).get("mob") or {}
         _want = float(_mo.get("detect_conf") or _mo.get("mimi_threshold") or 0.50)
         # 逐图参数 (routes 里的 params) 优先级高于全局: 用户在感知页"写入本图"过后,
@@ -298,6 +309,32 @@ def check_real_library():
         f"正式野猪检测器加载补充模板 {supplement_count} 张 (换库后可为 0)")
 
 
+def check_masked_gray_ccoeff(tmp):
+    print("=== 9) gray_ccoeff + Alpha 掩码：透明区不参与归一化 ===")
+    # 模板：中间 16x16 随机人脸特征；外圈是透明区(灰度值故意设成 240)
+    rng = np.random.default_rng(20261223)
+    tmpl = np.full((24, 24), 240, np.uint8)
+    tmpl[4:20, 4:20] = rng.integers(30, 220, (16, 16), dtype=np.uint8)
+    mask = np.zeros((24, 24), np.uint8)
+    mask[4:20, 4:20] = 255
+    # 画面：真实目标只在掩码内部匹配，透明区背景是 30（与模板透明区 240 不同）
+    img = np.full((80, 80), 30, np.uint8)
+    x0, y0 = 30, 30
+    img[y0 + 4:y0 + 20, x0 + 4:x0 + 20] = tmpl[4:20, 4:20]
+    ms = MimiMobDetector._masked_gray_ccoeff(img, tmpl, mask)
+    plain = cv2.matchTemplate(img, tmpl, cv2.TM_CCOEFF_NORMED)
+    chk(ms.shape == plain.shape, f"掩码响应尺寸 {ms.shape} = {plain.shape}")
+    chk(float(ms[y0, x0]) > 0.99,
+        f"掩码灰度相关真实位置 >0.99 (实际 {float(ms[y0, x0]):.3f})")
+    chk(float(ms[y0, x0]) > float(plain[y0, x0]) + 0.2,
+        f"掩码相关显著高于无掩码 ({float(ms[y0, x0]):.3f} vs "
+        f"{float(plain[y0, x0]):.3f})")
+    chk(np.isfinite(ms).all(), "掩码响应无 NaN/Inf")
+    mask_zero = np.zeros((24, 24), np.uint8)
+    ms0 = MimiMobDetector._masked_gray_ccoeff(img, tmpl, mask_zero)
+    chk(np.isfinite(ms0).all(), "空掩码回退普通相关且无 NaN/Inf")
+
+
 def main():
     with tempfile.TemporaryDirectory(prefix="kingsman_mimi_test_") as tmp:
         sub = os.path.join(tmp, "defaults")
@@ -316,6 +353,8 @@ def main():
         check_probe(sub)
         sub = os.path.join(tmp, "workers")
         check_parallel_parity(sub)
+        sub = os.path.join(tmp, "masked_gray")
+        check_masked_gray_ccoeff(sub)
     check_real_library()
 
     print(f"\nPASS {len(OK)} / FAIL {len(BAD)}"

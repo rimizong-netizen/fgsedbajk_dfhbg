@@ -822,7 +822,8 @@ class MimiMobDetector:
                     pass
         return True
 
-    def _scan_one(self, band, tpl, msk, threshold, gray_t=None):
+    def _scan_one(self, band, tpl, msk, threshold, gray_t=None,
+                  x0=0, y0=0):
         """一张方向模板在一个区域里找峰 -> (resp, higher_better)
 
         掩码度量 = 二值余弦相似度 (自己算, 不用 OpenCV 带 mask 的归一化):
@@ -839,16 +840,53 @@ class MimiMobDetector:
                 try:
                     th0, tw0 = _gt.shape[:2]
                     if band.shape[0] >= th0 and band.shape[1] >= tw0:
-                        y0 = getattr(self, "_band_y0", 0)
-                        x0 = getattr(self, "_band_x0", 0)
                         sub = _g[y0:y0 + band.shape[0], x0:x0 + band.shape[1]]
                         if sub.shape[:2] == band.shape[:2]:
+                            if msk is not None and self.use_mask:
+                                try:
+                                    return self._masked_gray_ccoeff(
+                                        sub, _gt, msk), True
+                                except Exception:      # noqa: BLE001
+                                    pass
                             r = cv2.matchTemplate(sub, _gt,
                                                   cv2.TM_CCOEFF_NORMED)
                             return r.astype(np.float32), True
                 except Exception:  # noqa: BLE001
                     pass
-            return cv2.matchTemplate(band, tpl, cv2.TM_CCOEFF_NORMED), True
+        return cv2.matchTemplate(band, tpl, cv2.TM_CCOEFF_NORMED), True
+
+    @staticmethod
+    def _masked_gray_ccoeff(sub, tmpl, mask):
+        """灰度 NCC 的掩码版本。
+
+        模板透明区在实景里不存在，不能拿它去和背景做归一化相关；这里只对
+        mask>0 的像素计算模板均值/方差与窗口相关，分母用同一掩码下的局部
+        灰度方差。返回值仍是 [-1,1]，可直接和阈值比较。
+        """
+        img = np.asarray(sub, dtype=np.float32)
+        t = np.asarray(tmpl, dtype=np.float32)
+        m = (np.asarray(mask) > 0).astype(np.float32)
+        if m.shape[:2] != t.shape[:2]:
+            m = cv2.resize(m, (t.shape[1], t.shape[0]),
+                           interpolation=cv2.INTER_NEAREST)
+        n = float(m.sum())
+        if n < 8.0 or img.shape[0] < t.shape[0] or img.shape[1] < t.shape[1]:
+            return cv2.matchTemplate(img, t, cv2.TM_CCOEFF_NORMED)
+        tmean = float((t * m).sum() / n)
+        tm = (t - tmean) * m
+        tvar = float((tm * tm).sum())
+        if tvar <= 1e-6:
+            return np.full((img.shape[0] - t.shape[0] + 1,
+                            img.shape[1] - t.shape[1] + 1),
+                           -1.0, np.float32)
+        num = cv2.matchTemplate(img, tm, cv2.TM_CCORR)
+        si = cv2.matchTemplate(img, m, cv2.TM_CCORR)
+        si2 = cv2.matchTemplate(img * img, m, cv2.TM_CCORR)
+        ivar = np.maximum(si2 - (si * si) / n, 0.0)
+        den = np.sqrt(ivar * tvar)
+        score = num / np.maximum(den, 1e-6)
+        score[den <= 1e-6] = -1.0
+        return np.clip(score, -1.0, 1.0).astype(np.float32)
         if msk is not None and metric in ("masked_cos", "masked_ccorr"):
             tb = (tpl > 0).astype(np.float32)
             if msk is not None:
@@ -901,12 +939,13 @@ class MimiMobDetector:
             if th > bh or tw > bw:
                 continue
             try:
-                resp, _higher = self._scan_one(band, tpl, msk, threshold,
-                                               gray_t=_gray_t)
+                resp, _higher = self._scan_one(
+                    band, tpl, msk, threshold, gray_t=_gray_t, x0=x0, y0=y0)
             except Exception:  # noqa: BLE001  (某些 OpenCV 不支持带掩码的该度量)
                 try:
-                    resp, _higher = self._scan_one(band, tpl, None, threshold,
-                                                   gray_t=_gray_t)
+                    resp, _higher = self._scan_one(
+                        band, tpl, None, threshold, gray_t=_gray_t,
+                        x0=x0, y0=y0)
                 except Exception:  # noqa: BLE001
                     continue
             for _ in range(self.max_per_tpl):
