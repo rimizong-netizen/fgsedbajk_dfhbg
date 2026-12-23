@@ -335,6 +335,44 @@ def check_masked_gray_ccoeff(tmp):
     chk(np.isfinite(ms0).all(), "空掩码回退普通相关且无 NaN/Inf")
 
 
+def check_template_meta_and_explicit_exclude(tmp):
+    print("=== 10) 模板元数据/自动锚点 + 显式 exclude_rects ===")
+    name = "1000007_元数据"
+    rgba = np.zeros((96, 96, 4), np.uint8)
+    rgba[:, :, 3] = 0
+    rgba[10:86, 10:86, 3] = 255
+    rng = np.random.default_rng(7)
+    rgba[14:82, 14:82, :3] = rng.integers(20, 230, (68, 68, 3), dtype=np.uint8)
+    _write_template(tmp, name, "stand__0.png", rgba)
+    _selected(tmp, [name])
+    det = MimiMobDetector(tmp, verbose=False, supplemental_assets=False)
+    meta = det.template_meta.get(0)
+    chk(meta is not None and meta.get("source_type") == "sprite"
+        and meta.get("has_alpha") is True,
+        f"RGBA Sprite 模板元数据: {meta}")
+    anc = meta.get("anchor") if meta else None
+    chk(anc is not None and len(anc) == 4
+        and 0 <= anc[0] < 96 and 0 <= anc[1] < 96,
+        f"自动锚点框合法: {anc}")
+    chk(cv2.countNonZero(np.asarray(rgba[:, :, 3])) > 0,
+        "锚点测试模板带透明边界")
+
+    import copy
+    with open(os.path.join(ROOT, "config", "farm.yaml"), encoding="utf-8") as f:
+        cfg = yaml.safe_load(f) or {}
+    cfg = copy.deepcopy(cfg)
+    cfg["mob"] = dict(cfg.get("mob") or {})
+    cfg["mob"]["engine"] = "mimi"
+    cfg["mob"]["exclude_rects"] = [[1, 2, 30, 40]]
+    det2 = moblib.make_detector(cfg, selected_only=False, verbose=False)
+    try:
+        chk(det2 is not None and list(det2.exclude or []) == [(1, 2, 30, 40)],
+            f"显式 mob.exclude_rects 覆盖生效: {getattr(det2, 'exclude', None)}")
+    finally:
+        if det2 is not None:
+            det2.close()
+
+
 def main():
     with tempfile.TemporaryDirectory(prefix="kingsman_mimi_test_") as tmp:
         sub = os.path.join(tmp, "defaults")
@@ -355,6 +393,8 @@ def main():
         check_parallel_parity(sub)
         sub = os.path.join(tmp, "masked_gray")
         check_masked_gray_ccoeff(sub)
+        sub = os.path.join(tmp, "meta")
+        check_template_meta_and_explicit_exclude(sub)
     check_real_library()
 
     print(f"\nPASS {len(OK)} / FAIL {len(BAD)}"

@@ -32,6 +32,42 @@ from core.imgio import imread_u          # Windows 中文路径: cv2.imread 会�
 # masked_cos 的可靠性下限 (2026-11-22: 治'空对空=1.00'假框)
 MIN_TPL_EDGES = 24      # 模板有效边缘像素下限
 MIN_OVERLAP = 10        # 命中像素数下限
+
+
+def auto_extract_anchor_feature(gray, alpha=None):
+    """V4/03 §3.2: 用 Sobel 梯度能量在上半身找稳定锚点框。
+
+    只对带 Alpha 的精灵图有意义；截屏模板没有透明边界，返回 None。
+    """
+    if gray is None or alpha is None:
+        return None
+    g = np.asarray(gray)
+    a = np.asarray(alpha)
+    if g.ndim != 2 or a.shape[:2] != g.shape[:2]:
+        return None
+    h, w = g.shape[:2]
+    m = (a > 50).astype(np.uint8)
+    if int(m.sum()) < 16:
+        return None
+    m = cv2.erode(m, np.ones((3, 3), np.uint8))
+    if int(m.sum()) < 16:
+        return None
+    gx = cv2.Sobel(g, cv2.CV_32F, 1, 0, ksize=3)
+    gy = cv2.Sobel(g, cv2.CV_32F, 0, 1, ksize=3)
+    mag = np.sqrt(gx * gx + gy * gy) * m.astype(np.float32)
+    fw = max(16, int(w * 0.32))
+    fh = max(14, int(h * 0.32))
+    fw = min(fw, w)
+    fh = min(fh, h)
+    top = mag[:max(1, int(h * 0.75)), :]
+    if top.shape[0] < fh or w < fw:
+        return None
+    kernel = np.ones((fh, fw), dtype=np.float32)
+    energy = cv2.filter2D(top, -1, kernel, borderType=cv2.BORDER_CONSTANT)
+    _, _, _, loc = cv2.minMaxLoc(energy)
+    fx = max(0, min(w - fw, int(loc[0]) - fw // 2))
+    fy = max(0, min(h - fh, int(loc[1]) - fh // 2))
+    return (fx, fy, fw, fh)
 CANNY_LO = 60
 CANNY_HI = 140
 SCALE = 0.25                 # 帧和模板统一缩到 1/4 (MIMI 原值)
@@ -302,6 +338,7 @@ class MimiMobDetector:
         self.bad_files = []
         self.dup_files = []
         self.skipped = 0
+        self.template_meta = {}
         self._hist = []              # 上一帧框中心 (连续帧确认用)
         self._last_t = 0.0
         self.reload()
@@ -409,6 +446,7 @@ class MimiMobDetector:
                     self.skipped += 1
                     continue
                 _tpl_mask = None
+                _anchor = None
                 if _bgra is not None:
                     if _bgra.ndim == 3 and _bgra.shape[2] == 4:
                         g = cv2.cvtColor(cv2.cvtColor(_bgra, cv2.COLOR_BGRA2BGR),
@@ -416,6 +454,10 @@ class MimiMobDetector:
                         _al = _bgra[:, :, 3]
                         if float((_al < 8).mean()) > 0.08:
                             _tpl_mask = (_al > 8).astype(np.uint8) * 255
+                            try:
+                                _anchor = auto_extract_anchor_feature(g, _al)
+                            except Exception:      # noqa: BLE001
+                                _anchor = None
                     elif _bgra.ndim == 3:
                         g = cv2.cvtColor(_bgra, cv2.COLOR_BGR2GRAY)
                     else:
@@ -560,6 +602,13 @@ class MimiMobDetector:
                     _idx = len(self.templates)
                     self.templates.append((name, _e2, thr, self.scale, _src,
                                            _mean_bgr))
+                    self.template_meta[_idx] = {
+                        "idx": _idx, "name": name, "source": f,
+                        "source_type": ("sprite" if _tpl_mask is not None
+                                        else "screenshot"),
+                        "has_alpha": bool(_tpl_mask is not None),
+                        "anchor": _anchor, "scale": float(_sm),
+                    }
                     self._tpl_masks[_idx] = _m2
                     # 同尺度的灰度/掩码/直方图 (给调色板 + 梯度闸用)
                     try:
@@ -668,6 +717,11 @@ class MimiMobDetector:
                         _bgr2 = None
                     self.templates.append((d, edges, thr, self.scale, source,
                                            _bgr2))
+                    self.template_meta[len(self.templates) - 1] = {
+                        "idx": len(self.templates) - 1, "name": d,
+                        "source": fp, "source_type": "screenshot",
+                        "has_alpha": False, "anchor": None, "scale": 1.0,
+                    }
                     self.loaded_files.append((d, source, self.scale,
                                               edges.shape[1], edges.shape[0]))
                     n += 1

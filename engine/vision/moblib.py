@@ -672,9 +672,22 @@ def make_detector(cfg=None, selected_only=True, verbose=True, only=None, exclude
         except Exception as e:  # noqa: BLE001 —— 选怪失败不能挡住识别
             if verbose:
                 print(f"[mob] 按图选怪失败(沿用现有清单): {e!r}")
-    # V107: 没显式传 exclude -> 自动用 rois (小地图/血条/HUD)
-    if exclude is None and bool(mo0.get("auto_exclude_rois", True)):
-        exclude = auto_exclude_rects(cfg, verbose=False) or None
+    # V107: 没显式传 exclude -> 先读 mob.exclude_rects 显式覆盖，
+    # 否则自动用 rois (小地图/血条/HUD)
+    if exclude is None:
+        _manual_ex = mo0.get("exclude_rects") or []
+        _manual = []
+        if isinstance(_manual_ex, (list, tuple)):
+            for _r in _manual_ex:
+                try:
+                    if len(_r) == 4:
+                        _manual.append(tuple(int(float(v)) for v in _r))
+                except (TypeError, ValueError):
+                    continue
+        if _manual:
+            exclude = _manual
+        elif bool(mo0.get("auto_exclude_rois", True)):
+            exclude = auto_exclude_rects(cfg, verbose=False) or None
     if engine == "hpbar":                 # 血条检测(纯 OpenCV, 不是 YOLO) 保留
         return _make_hpbar(cfg, verbose=verbose)
     if engine not in ("mimi", ""):

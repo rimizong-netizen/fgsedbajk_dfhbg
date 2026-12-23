@@ -135,6 +135,8 @@ mob:
   attack_behind_x: 40
   tracker_buffer_time_s: 0.5
   target_max_scan_misses: 3
+  auto_exclude_rois: true
+  exclude_rects: []
 player:
   enabled: true
   job: ''
