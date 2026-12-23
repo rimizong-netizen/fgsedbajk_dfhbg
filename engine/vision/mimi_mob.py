@@ -1093,7 +1093,10 @@ class MimiMobDetector:
                     _clr_t = _meta[3] if len(_meta) > 3 else None
                     _ok = True
                     # 同坐标取彩色块 (band 与 _small_bgr 同一坐标系)
-                    _pc = self._small_bgr[sy:sy + th, sx:sx + tw]
+                    # 结构闸也用整帧 small 下的绝对坐标；局部扫描时 band 有
+                    # x0/y0 偏移，漏加偏移会拿错画面并误杀真实命中。
+                    _pc = self._small_bgr[y0 + sy:y0 + sy + th,
+                                          x0 + sx:x0 + sx + tw]
                     if _pc.shape[:2] == (th, tw) and _pc.size:
                         _msel = (_m_t > 0) if _m_t is not None else \
                             np.ones((th, tw), bool)
