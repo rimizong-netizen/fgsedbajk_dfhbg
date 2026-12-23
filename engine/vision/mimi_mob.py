@@ -915,7 +915,7 @@ class MimiMobDetector:
         return True
 
     def _scan_one(self, band, tpl, msk, threshold, gray_t=None,
-                  x0=0, y0=0, band_bin=None, small_gray=None):
+                  x0=0, y0=0, band_bin=None, small_gray=None, idx=None):
         """一张方向模板在一个区域里找峰 -> (resp, higher_better)
 
         掩码度量 = 二值余弦相似度 (自己算, 不用 OpenCV 带 mask 的归一化):
@@ -935,7 +935,12 @@ class MimiMobDetector:
                     if band.shape[0] >= th0 and band.shape[1] >= tw0:
                         sub = _g[y0:y0 + band.shape[0], x0:x0 + band.shape[1]]
                         if sub.shape[:2] == band.shape[:2]:
-                            if msk is not None and self.use_mask:
+                            _alpha = bool(
+                                msk is not None and self.use_mask
+                                and idx is not None
+                                and (self.template_meta.get(idx) or {}).get(
+                                    "has_alpha", False))
+                            if _alpha:
                                 try:
                                     return self._masked_gray_ccoeff(
                                         sub, _gt, msk), True
@@ -1034,13 +1039,13 @@ class MimiMobDetector:
             try:
                 resp, _higher = self._scan_one(
                     band, tpl, msk, threshold, gray_t=_gray_t, x0=x0, y0=y0,
-                    band_bin=band_bin, small_gray=small_gray)
+                    band_bin=band_bin, small_gray=small_gray, idx=_idx)
             except Exception:  # noqa: BLE001  (某些 OpenCV 不支持带掩码的该度量)
                 try:
                     resp, _higher = self._scan_one(
                         band, tpl, None, threshold, gray_t=_gray_t,
                         x0=x0, y0=y0, band_bin=band_bin,
-                        small_gray=small_gray)
+                        small_gray=small_gray, idx=_idx)
                 except Exception:  # noqa: BLE001
                     continue
             for _ in range(self.max_per_tpl):
