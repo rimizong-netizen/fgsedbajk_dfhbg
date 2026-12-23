@@ -1,0 +1,62 @@
+{
+ "map_id": "101030103",
+ "profile": "default",
+ "canvas": [
+  115,
+  92
+ ],
+ "platforms": [
+  {
+   "id": 0
+  },
+  {
+   "id": 4
+  },
+  {
+   "id": 7
+  }
+ ],
+ "ropes": [
+  {
+   "rid": 5,
+   "up": 4,
+   "down": 0
+  },
+  {
+   "rid": 6,
+   "up": 7,
+   "down": 4
+  }
+ ],
+ "links": [
+  {
+   "id": 0,
+   "kind": "drop",
+   "a": 4,
+   "ax": 73.3,
+   "b": 0,
+   "bx": 7.4
+  },
+  {
+   "id": 1,
+   "kind": "drop",
+   "a": 7,
+   "ax": 68.5,
+   "b": 0,
+   "bx": 7.4
+  }
+ ],
+ "patrol": [
+  0,
+  4,
+  7
+ ],
+ "stations": [],
+ "patrol_auto": true,
+ "lit_platforms": [
+  "0",
+  "4",
+  "7"
+ ],
+ "no_up_zones": []
+}
