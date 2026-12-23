@@ -381,11 +381,18 @@ def exec_ladder(nav, now, dot, plat):
                 nav._climb_dir = None
                 _off = max(1.0, min(3.0, float(
                     getattr(nav, "climb_jump_offset", 2.0) or 2.0)))
-                nav._step_aside(x, ld, _off)
-                nav._gap = 0.18
-                print(f"[nav] 爬梯正对中心 -> 退一侧再跳 "
-                      f"(x={x:.0f} 梯x={ld.x} Δ{_dz:.0f})")
-                return None
+                if nav._climb_mounts <= 1:
+                    nav._step_aside(x, ld, _off)
+                    nav._gap = 0.18
+                    print(f"[nav] 爬梯正对中心 -> 退一侧再跳 "
+                          f"(x={x:.0f} 梯x={ld.x} Δ{_dz:.0f})")
+                    return None
+                # 已经退过一次仍回到梯心（角色可能其实挂在梯上/横向被挡）：
+                # 不再原地反复 walk，改为交替侧向跳抓，下一拍由 y 位移确认。
+                nav._climb_side = 1 - int(getattr(nav, "_climb_side", 0))
+                jump_dir = "left" if nav._climb_side == 0 else "right"
+                print(f"[nav] 爬梯退侧无效 -> 强制侧向跳抓 "
+                      f"{jump_dir} (x={x:.0f} 梯x={ld.x})")
             try:
                 nav.prim.climb_start(dirn)
             except Exception:       # noqa: BLE001 — 测试桩可能没有
