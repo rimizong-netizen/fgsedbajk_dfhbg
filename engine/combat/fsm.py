@@ -67,7 +67,7 @@ class CombatFSM:
         """根据一组只读信号推进状态（优先级：停止/暂停 > 脱困 > 攻击 > 拾取 >
         靠近 > 仅攻击待命 > 巡逻）。只记录迁移，不执行动作。"""
         if target_fresh and in_attack_box:
-            self._attack_hold_until = now + 0.35
+            self._attack_hold_until = now + 0.65
         if not running:
             new, why = BotState.IDLE, "stopped"
         elif paused:

@@ -3746,6 +3746,11 @@ class FarmLoop:
     def _watchdog(self, now) -> bool:
         if self._frame is None:
             return False
+        # 路线模式已有导航自己的卡死恢复/解卡跳；旧的随机跳+随机走是legacy
+        # 兜底，继续并行只会和导航/攻击抢方向键 (表现为动一下停一下)。
+        if getattr(self, "nav", None) is not None:
+            self._wd_ref = None
+            return False
         if self._turn_guard_active(now):
             self._wd_ref = None
             return False

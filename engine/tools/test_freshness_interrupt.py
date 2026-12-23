@@ -48,22 +48,28 @@ def main():
     print(f"[1] 新鲜目标可攻击 age={ts['age_s']:.3f}s PASS")
 
     stale = mob(time.monotonic() - 1.0)
-    t = cc._update_target_from_scan([stale], anchor, 2)
-    ts = cc.target_snapshot()
+    cc2 = _cc()
+    cc2._update_target_from_scan([stale], anchor, 1)
+    ts = cc2.target_snapshot()
     assert ts["actionable"] is False and ts["fresh"] is False, ts
-    assert ts["status"] == "missing", ts
     print(f"[2] 过期目标禁止出刀 age={ts['age_s']:.3f}s PASS")
 
     carried = mob(time.monotonic(), carry=2)
-    cc._update_target_from_scan([carried], anchor, 3)
-    ts = cc.target_snapshot()
+    cc3 = _cc()
+    cc3._update_target_from_scan([carried], anchor, 1)
+    ts = cc3.target_snapshot()
     assert ts["fresh"] is False and ts["actionable"] is False, ts
     print(f"[3] carry_n>=max_scan_misses 不新鲜 carry={ts['carry_n']} PASS")
 
-    cc._update_target_from_scan([], anchor, 4)
-    ts = cc.target_snapshot()
+    cc4 = _cc()
+    cc4._update_target_from_scan([mob(time.monotonic())], anchor, 1)
+    cc4._update_target_from_scan([], anchor, 2)
+    ts = cc4.target_snapshot()
+    assert ts["actionable"] is True and ts["target"] is not None, ts
+    cc4._update_target_from_scan([], anchor, 3)
+    ts = cc4.target_snapshot()
     assert ts["actionable"] is False and ts["target"] is None, ts
-    print("[4] 漏检 snapshot 不可攻击 PASS")
+    print("[4] 单次漏检在新鲜缓冲内可继续攻击；超 miss 后禁止 PASS")
 
     # FarmLoop 优先攻击检查器（纯只读桩）
     from farm.loop import FarmLoop

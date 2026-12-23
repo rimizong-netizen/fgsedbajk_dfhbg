@@ -1210,6 +1210,18 @@ class CombatController:
                 self._target_acquire_center = None
                 return target
 
+            # V4/05 新鲜度缓冲: 已锁目标在 tracker_buffer 内允许少量连续漏扫
+            # 继续沿用上一帧坐标出手，避免 MIMI 抖动造成 30Hz 目标丢失/重锁震荡。
+            # 超过 buffer 或 miss 次数即落到下面的清空/丢失流程。
+            _age = (now - self._target_seen_t) if self._target_seen_t > 0 else 1e9
+            _miss1 = int(self._target_missing_n) + 1
+            if (self._target is not None and self._target_fresh
+                    and _age <= self.tracker_buffer_s
+                    and _miss1 < max(1, self.target_max_misses)):
+                self._target_missing_n = _miss1
+                self._target_status = "locked"
+                return self._target
+
             # 单帧漏检: **_target 必须清空** (攻击线程只在 status=locked 时出手)。
             # _locked_target 继续保留, 用于宽限期内的同名 160px 找回;
             # 宽限期过了才释放 (见 target_lost_scans)。若这里保留旧框,

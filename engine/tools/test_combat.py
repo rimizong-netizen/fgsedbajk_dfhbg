@@ -84,13 +84,15 @@ def test_target_state_machine():
 
     # 中途出现异名怪不能偷走已锁目标。
     mob_b = dict(mob_a, name="B")
-    assert cc._update_target_from_scan([mob_b], anchor, 4) is None
+    # V4/05 新鲜度缓冲：已锁目标在 tracker_buffer/连续 miss 上限内沿用上一帧
+    assert cc._update_target_from_scan([mob_b], anchor, 4) is mob_a2
     assert cc.has_active_target is True
-    assert cc._target_status == "missing"
+    assert cc._target_status == "locked"
     assert cc.owns_movement is False
 
-    # 连续丢失 4 帧仍保留，第 5 帧才释放。
-    for scan_id in range(5, 8):
+    # 缓冲内继续沿用；之后清空 _target，但 _locked_target 仍保留到第5帧丢失。
+    assert cc._update_target_from_scan([], anchor, 5) is mob_a2
+    for scan_id in range(6, 8):
         assert cc._update_target_from_scan([], anchor, scan_id) is None
         assert cc.has_active_target is True
     assert cc._update_target_from_scan([], anchor, 8) is None
