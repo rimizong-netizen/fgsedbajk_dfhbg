@@ -812,9 +812,11 @@ class Navigator:
             sign = -1.0 if x <= ld.x else 1.0
             tx = float(ld.x) + sign * float(offset)
         side = "right" if tx > x else "left"
+        _err = abs(float(tx) - float(x))
+        _ms = max(20.0, min(self.burst_s * 0.6, _err * 12.0))
         self._release_walk()
         try:
-            self.prim.walk(side, max(45.0, self.burst_s * 0.6))
+            self.prim.walk(side, _ms)
             if side in ("left", "right"):
                 self._notify_direction(side)
         except Exception:  # noqa: BLE001
