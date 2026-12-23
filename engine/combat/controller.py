@@ -88,7 +88,8 @@ class CombatController:
         self._target_seen_t = 0.0
         self._target_carry_n = 0
         self._target_fresh = False
-        self.tracker_enabled = bool(_mo0.get("mob_tracker_enabled", False))
+        # V4/03 P7: MOT 是唯一目标状态源；旧单目标状态机已删除。
+        self.tracker_enabled = True
         self.tracker_hold_s = max(
             0.0, float(_mo0.get("tracker_hold_ms", 150) or 0) / 1000.0)
         self.mob_tracker = None
@@ -1045,8 +1046,11 @@ class CombatController:
             if self.tracker_enabled and self.mob_tracker is not None:
                 self._commit_tracker_scan(dets, self._mobs_anchor)
             else:
-                self._update_target_from_scan(
-                    dets, self._mobs_anchor, self._mobs_scan_id)
+                # MOT 初始化失败时不再回退旧单目标状态机；保持安全空目标。
+                self._target = None
+                self._locked_target = None
+                self._target_status = "searching"
+                self._target_fresh = False
 
     def _commit_tracker_scan(self, dets, anchor) -> None:
         """03 §5–§7: 检测批次 -> MobTracker -> TargetSelector -> 单目标快照。"""
@@ -1199,35 +1203,6 @@ class CombatController:
         with self._lock:
             return list(self._mobs), list(self._mobs_all)
 
-    def _ignored_target(self, mob, now: float) -> bool:
-        if (self._ignored_target_center is None
-                or now >= self._ignored_target_until):
-            self._ignored_target_name = ""
-            self._ignored_target_center = None
-            self._ignored_target_until = 0.0
-            return False
-        return (
-            str(mob.get("name") or "") == self._ignored_target_name
-            and self._dist(self._c(mob), self._ignored_target_center)
-            <= max(1.0, self.target_lock_radius)
-        )
-
-    def _mark_target_seen(self, target, now: float) -> None:
-        """目标新鲜度打点（检测器 _seen_t + MIMI carry 次数）。"""
-        try:
-            seen = float(target.get("_seen_t") or now)
-        except (TypeError, ValueError):
-            seen = now
-        self._target_seen_t = seen
-        try:
-            self._target_carry_n = int(target.get("_carry_n", 0) or 0)
-        except (TypeError, ValueError):
-            self._target_carry_n = 0
-        age = max(0.0, now - seen)
-        self._target_fresh = bool(
-            age <= self.tracker_buffer_s
-            and self._target_carry_n < self.target_max_misses)
-
     def _mob_fresh(self, mob, now: float = None) -> bool:
         """检测项是否新鲜（无 _seen_t 的旧测试桩按 legacy 视为新鲜）。"""
         if mob is None:
@@ -1258,113 +1233,6 @@ class CombatController:
             0.0, self.target_unreachable_cooldown)
         self._clear_locked_target("unreachable")
 
-    def _update_target_from_scan(self, dets, anchor, scan_id: int):
-        """按 MIMI 的目标状态机消费一次真实检测结果。
-
-        路线优先模式下，只有中心落在攻击矩形内的怪才有资格成为目标；左右两侧
-        和背后都允许。新目标按 target_acquire_frames 确认；已锁目标只接受同名且
-        160px 内的候选。单帧漏检保留 _locked_target 供后续找回，但清空 _target
-        (漏检帧不出手)；连续 target_lost_frames 帧找不到才释放。
-        同一 scan_id 重复调用不会推进任何帧计数。
-        """
-        scan_id = int(scan_id)
-        if scan_id == self._target_scan_id:
-            return self._target
-        self._target_scan_id = scan_id
-        now = time.monotonic()
-        matches = [
-            m for m in (dets or [])
-            if not self._ignored_target(m, now)
-        ]
-        if self.route_first_attack:
-            matches = [
-                m for m in matches
-                if self._center_in_engage_at(m, anchor)
-            ]
-
-        if self._locked_target is not None:
-            previous = self._locked_target
-            previous_name = str(previous.get("name") or "")
-            previous_center = self._c(previous)
-            nearby = [
-                m for m in matches
-                if str(m.get("name") or "") == previous_name
-                and self._dist(self._c(m), previous_center)
-                <= self.target_lock_radius
-            ]
-            if nearby:
-                target = min(
-                    nearby, key=lambda m: self._dist(self._c(m), previous_center))
-                self._locked_target = target
-                self._target = target
-                self._target_status = "locked"
-                self._mark_target_seen(target, now)
-                self._target_missing_n = 0
-                self._target_acquire_n = 0
-                self._target_acquire_center = None
-                return target
-
-            # V4/05 新鲜度缓冲: 已锁目标在 tracker_buffer 内允许少量连续漏扫
-            # 继续沿用上一帧坐标出手，避免 MIMI 抖动造成 30Hz 目标丢失/重锁震荡。
-            # 超过 buffer 或 miss 次数即落到下面的清空/丢失流程。
-            _age = (now - self._target_seen_t) if self._target_seen_t > 0 else 1e9
-            _miss1 = int(self._target_missing_n) + 1
-            if (self._target is not None and self._target_fresh
-                    and _age <= self.tracker_buffer_s
-                    and _miss1 < max(1, self.target_max_misses)):
-                self._target_missing_n = _miss1
-                self._target_status = "locked"
-                return self._target
-
-            # 单帧漏检: **_target 必须清空** (攻击线程只在 status=locked 时出手)。
-            # _locked_target 继续保留, 用于宽限期内的同名 160px 找回;
-            # 宽限期过了才释放 (见 target_lost_scans)。若这里保留旧框,
-            # 攻击线程会对着已经消失的怪继续挥空 (MIMI 契约: 漏检不攻击)。
-            self._target = None
-            self._target_status = "missing"
-            self._target_fresh = False
-            self._target_missing_n += 1
-            if self._target_missing_n >= self.target_lost_scans:
-                _was_engaged = self._target_atk > 0
-                self._clear_locked_target(
-                    "killed" if _was_engaged else "lost")
-                return None
-            return None
-
-        if not matches:
-            self._target = None
-            self._target_status = "searching"
-            self._target_fresh = False
-            self._target_acquire_n = 0
-            self._target_acquire_center = None
-            return None
-
-        target = min(matches, key=lambda m: self._dist(self._c(m), anchor))
-        center = self._c(target)
-        if (self._target_acquire_center is not None
-                and self._dist(center, self._target_acquire_center)
-                <= self.target_lock_radius):
-            self._target_acquire_n += 1
-        else:
-            self._target_acquire_n = 1
-        self._target_acquire_center = center
-        self._target = None
-        self._target_status = "acquiring"
-        if self._target_acquire_n < self.target_acquire_scans:
-            return None
-
-        self._locked_target = target
-        self._target = target
-        self._target_status = "locked"
-        self._mark_target_seen(target, now)
-        self._target_unreachable_since = None
-        self._target_missing_n = 0
-        self._target_acquire_n = 0
-        self._target_acquire_center = None
-        self._target_atk = 0
-        self._lock_serial += 1          # 新目标 -> 攻击线程可立刻打第一下
-        return target
-
     def promote_in_range(self, frame, now: float = None):
         """目标不可用(missing/acquiring)时**立刻**补锁攻击框内最近的怪。
 
@@ -1384,51 +1252,7 @@ class CombatController:
                 return self._target
             if self._target_status == "locked" and self._target is not None:
                 return self._target
-            # ★ 只接管"原目标丢失(missing)"：acquiring 的确认帧必须保留
-            #   (MIMI 契约: 新目标要经过 target_acquire_frames 才出手,
-            #    否则同帧切框 = 见怪就砍, 会把刚死/被遮挡的旧框当成新目标)
-            if self._target_status != "missing":
-                return None
-            _lost = self._locked_target
-            _lost_name = str((_lost or {}).get("name") or "")
-            _lost_c = self._c(_lost) if _lost else None
-
-            def _is_lost(m):
-                if _lost is None or _lost_c is None:
-                    return False
-                return (str(m.get("name") or "") == _lost_name
-                        and self._dist(self._c(m), _lost_c)
-                        <= max(1.0, self.target_lock_radius))
-
-            matches = [m for m in (self._mobs or [])
-                       if not self._ignored_target(m, now) and not _is_lost(m)]
-            if self.route_first_attack:
-                try:
-                    anchor = self._anchor
-                except Exception:                      # noqa: BLE001
-                    anchor = None
-                if anchor is not None:
-                    matches = [m for m in matches
-                               if self._center_in_engage_at(m, anchor)]
-            if not matches:
-                return None
-            try:
-                anchor = self._anchor
-            except Exception:                          # noqa: BLE001
-                anchor = None
-            best = min(matches, key=lambda m: self._dist(
-                self._c(m), anchor if anchor is not None else self._c(matches[0])))
-            self._locked_target = best
-            self._target = best
-            self._target_status = "locked"
-            self._mark_target_seen(best, now)
-            self._target_missing_n = 0
-            self._target_acquire_n = 0
-            self._target_acquire_center = None
-            self._target_unreachable_since = None
-            self._target_atk = 0
-            self._lock_serial += 1
-            return best
+            return None
 
     # ---------- 判定 ----------
     def _center_in_range(self, mob, frame, band_y=None) -> bool:
