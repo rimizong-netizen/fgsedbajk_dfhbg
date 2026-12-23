@@ -314,9 +314,6 @@ class MimiMobDetector:
         self.scan_split = max(1, int(scan_split or 1))
         self.stale_s = max(0.0, float(stale_ms or 0) / 1000.0)
         self._rr = 0
-        self._prev_out = []
-        self._prev_t = 0.0
-        self.carry_hits = 0
         self.only = str(only).strip() if only else ""
         # 小地图等"不要报框"的区域: [(x1,y1,x2,y2), ...]
         self.exclude = [tuple(int(v) for v in r) for r in (exclude or [])]
@@ -353,8 +350,6 @@ class MimiMobDetector:
         self.dup_files = []
         self.skipped = 0
         self.template_meta = {}
-        self._hist = []              # 上一帧框中心 (连续帧确认用)
-        self._last_t = 0.0
         self.reload()
 
     # ---------------- 库目录 ----------------
@@ -1440,55 +1435,8 @@ class MimiMobDetector:
                         "_carry_n": 0,
                         "color_diff": (None if color_diff is None
                                        else round(float(color_diff), 1))})
-        # 未扫那半: 用上一帧结果补 (有时候效), 让同一种怪的姿势帧轮转不失明
-        if skipped:
-            import time as _t
-            now_m = _t.monotonic()
-            if self._prev_out and (now_m - self._prev_t) <= self.stale_s:
-                for d in self._prev_out:
-                    if d.get("tpl_key") not in skipped:
-                        continue
-                    bx, by, bw2, bh2 = d["box"]
-                    dup = False
-                    for o in out:
-                        ox1, oy1, ow, oh = o["box"]
-                        ix = max(0, min(bx + bw2, ox1 + ow) - max(bx, ox1))
-                        iy = max(0, min(by + bh2, oy1 + oh) - max(by, oy1))
-                        if ix * iy > 0.5 * max(1, min(bw2 * bh2, ow * oh)):
-                            dup = True
-                            break
-                    if not dup:
-                        nd = dict(d)
-                        nd["_carry_n"] = int(d.get("_carry_n", 0) or 0) + 1
-                        out.append(nd)
-                        self.carry_hits += 1
-        if self.confirm_frames >= 2:
-            out = self._confirm(out)
-        self._prev_out = list(out)
-        import time as _t2
-        self._prev_t = _t2.monotonic()
-        return out
-
-    def _confirm(self, dets):
-        """连续帧确认 (对齐 MONSTER_TEMPLATE_CONFIRM_FRAMES)。
-
-        误报是闪的, 真怪是持续的; 扫描间隔 >0.2s 时不做确认 (避免降频后瞎一阵)。
-        """
-        import time as _t
-        now = _t.monotonic()
-        gap = now - self._last_t
-        self._last_t = now
-        prev = [] if gap > self.confirm_gap_s else self._hist
-        out, cur = [], []
-        for d in dets:
-            cx = d["x"] + d["w"] / 2.0
-            cy = d["y"] + d["h"] / 2.0
-            cur.append((cx, cy))
-            seen = any((cx - px) ** 2 + (cy - py) ** 2 <= 40.0 ** 2
-                       for px, py in prev)
-            if seen or gap > self.confirm_gap_s:
-                out.append(d)
-        self._hist = cur
+        # 扫描轮转补帧/连续确认帧已由 MobTracker 的 track 生命周期接管。
+        # 这里不再把上一帧检测塞回本帧结果 (否则 track 会把 carry 当真实命中)。
         return out
 
     def probe(self, frame, max_tpl=12):
