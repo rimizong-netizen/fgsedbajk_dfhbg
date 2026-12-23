@@ -350,7 +350,11 @@ def exec_ladder(nav, now, dot, plat):
             # _climb_mounts 已在动作入口统一 +1；这里不要再重复计数
             # (旧实现每次走近扣 2 次预算，3 次对位就把 6 次抓梯预算耗尽，
             #  日志表现为“爬梯靠近 #6 -> 立即 无进展 -> 脱离重抓”的死循环)
-            ok = nav.prim.walk(_d, max(45.0, nav.burst_s * 600.0))
+            # 对位步长按距离缩放：固定 60ms 在 3px 误差时会把角色走到梯子
+            # 另一侧，日志表现为左右 walk 交替、永远对不准。
+            _err = abs(float(ld.x) - float(x))
+            _ms = max(20.0, min(float(nav.burst_s) * 600.0, _err * 12.0))
+            ok = nav.prim.walk(_d, _ms)
             if ok:
                 nav.last_dir = _d
                 nav._notify_direction(_d)
