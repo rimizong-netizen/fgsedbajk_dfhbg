@@ -343,7 +343,8 @@ def exec_ladder(nav, now, dot, plat):
         elif abs(float(x) - float(ld.x)) > max(
                 float(_LADDER_ALIGN_TOL),
                 float(getattr(nav, "ladder_trigger_px", 0.0) or 0.0)) \
-                and nav._climb_mounts < _CLIMB_MOUNT_MAX:
+                and nav._climb_mounts < _CLIMB_MOUNT_MAX \
+                and int(getattr(nav, "_aside_n", 0)) < 2:
             # ★ 横向没对齐（>trigger）就先走近，绝不歪着跳+按↑（隐藏门就在旁边）
             _d = "right" if float(ld.x) > float(x) else "left"
             nav._t_next = now + nav.burst_s * 0.5
@@ -354,6 +355,10 @@ def exec_ladder(nav, now, dot, plat):
             # 另一侧，日志表现为左右 walk 交替、永远对不准。
             _err = abs(float(ld.x) - float(x))
             _ms = max(20.0, min(float(nav.burst_s) * 600.0, _err * 12.0))
+            # 横向对位不是抓梯尝试：退回入口刚扣的预算，并记录对位次数；
+            # 对位 2 次还走不动（被梯位/连招挡住）就不再耗预算，直接强跳。
+            nav._climb_mounts = max(0, int(nav._climb_mounts) - 1)
+            nav._aside_n = int(getattr(nav, "_aside_n", 0)) + 1
             ok = nav.prim.walk(_d, _ms)
             if ok:
                 nav.last_dir = _d
@@ -361,7 +366,8 @@ def exec_ladder(nav, now, dot, plat):
             return ok
         elif _dz <= max(nav.climb_jump_range, _CLIMB_JUMP_RANGE) or \
                 (nav._climb_mounts >= _CLIMB_JUMP_FORCE
-                 and _dz <= max(nav.climb_jump_range, _CLIMB_JUMP_RANGE) + 1.0):
+                 and _dz <= max(nav.climb_jump_range, _CLIMB_JUMP_RANGE) + 1.0) or \
+                int(getattr(nav, "_aside_n", 0)) >= 2:
             # ③ 朝梯子跳抓 + 按住 ↑ (Δ<0.5 时原地跳)。
             #    2026-10-27: 去掉"退到一侧"—— 多走一步反而把起跳点拉远,
             #    实测同一梯子"有时一次挂上, 有时连跳 6 次不挂"。
@@ -612,6 +618,7 @@ def climb_release(nav):
     nav._t_mount = 0.0
     nav._climb_top_y = None
     nav._climb_top_t = 0.0
+    nav._aside_n = 0
 
 
 def climb_hit_should_reset(nav) -> bool:
@@ -632,6 +639,7 @@ def climb_regrab(nav, now, dot, plat, s, ld, y, goal_p):
         nav._bx, nav._bn = None, 0
         nav._climb_up_t = 0.0
         nav._climb_best_y = None
+        nav._aside_n = 0
         p = nav.map.platform(s["platform"])
         if p is not None:                   # 朝远离梯子方向走点, 脱离后重对齐
             away = "left" if ld.x <= (p.x0 + p.x1) / 2 else "right"
