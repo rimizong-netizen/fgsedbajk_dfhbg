@@ -369,13 +369,16 @@ def exec_ladder(nav, now, dot, plat):
             jump_dir = ("right" if ld.x > x + 0.5
                         else ("left" if ld.x < x - 0.5 else None))
             nav._release_walk()
-            try:
-                nav.prim.climb_start(dirn)
-            except Exception:       # noqa: BLE001 — 测试桩可能没有
-                pass
             if jump_dir is None:
                 # 人物正压在梯子中心时原地 jump+up 实测抓不上（游戏要求从一侧
                 # 朝梯子跳）。先退 offset 到一侧，下一拍变成侧位跳抓。
+                # 必须先松掉已经按住的爬梯键：按住 ↑ 时横向 walk 会被游戏拒绝，
+                # 日志会连续出现“退到一侧 #2/#3”但 x 始终不动。
+                try:
+                    nav.prim.climb_stop()
+                except Exception:       # noqa: BLE001
+                    pass
+                nav._climb_dir = None
                 _off = max(1.0, min(3.0, float(
                     getattr(nav, "climb_jump_offset", 2.0) or 2.0)))
                 nav._step_aside(x, ld, _off)
@@ -383,6 +386,10 @@ def exec_ladder(nav, now, dot, plat):
                 print(f"[nav] 爬梯正对中心 -> 退一侧再跳 "
                       f"(x={x:.0f} 梯x={ld.x} Δ{_dz:.0f})")
                 return None
+            try:
+                nav.prim.climb_start(dirn)
+            except Exception:       # noqa: BLE001 — 测试桩可能没有
+                pass
             if jump_dir is not None and nav._climb_mounts % 3 == 2:
                 # 双保险: 每隔一次换成"按住 ↑ 朝梯子走进去"
                 # (有的梯子跳抓死活挂不上, 走进去反而直接挂)
