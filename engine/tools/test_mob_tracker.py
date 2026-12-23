@@ -7,7 +7,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 os.chdir(ROOT)
 
-from vision.mob_tracker import MobTracker  # noqa: E402
+from vision.mob_tracker import MobTracker, TargetSelector, MonsterTarget  # noqa: E402
 
 BAD = []
 
@@ -78,6 +78,40 @@ def main():
     chk(tr5.tracks[0].cx > old_x, "空帧预测向前移动")
     chk(tr5.tracks[0].last_update_ts == old_update,
         "预测不刷新 last_update_ts")
+
+    print("⑥ 目标选择：朝向优先/攻击盒过滤/150ms Hold Latch")
+    def row(tid, name, cx, cy=100, fresh=True):
+        return {"track_id": tid, "name": name, "bbox": (cx - 20, cy - 20, 40, 40),
+                "cx": cx, "cy": cy, "score": 0.9, "fresh": fresh,
+                "last_update_ts": 100.0, "consecutive_full_scan_misses": 0}
+    sel = TargetSelector(hold_s=0.15)
+    rows = [row(1, "front", 150), row(2, "behind", 60)]
+    got = sel.select(rows, (100, 100), facing="right", now=100.0,
+                     in_box=lambda d, p, f: True)
+    chk(isinstance(got, MonsterTarget) and got.relative_direction == "right",
+        f"朝向一致优先 -> {got.relative_direction if got else None}")
+    chk(sel.locked_track_id == 1, f"锁定 track_id={sel.locked_track_id}")
+    # 同朝向的两只：距离小者 B=2；先选它，再在 hold 窗口内换顺序也不能切走
+    sel2 = TargetSelector(hold_s=0.15)
+    rows2 = [row(1, "far", 180), row(2, "near", 110)]
+    picked = sel2.select(rows2, (100, 100), "right", now=200.0,
+                         in_box=lambda d, p, f: True)
+    chk(picked.track_id == 2, f"同朝向按距离选 {picked.track_id}")
+    rows2[0]["cx"], rows2[0]["bbox"] = 105, (85, 80, 40, 40)
+    rows2[1]["cx"], rows2[1]["bbox"] = 180, (160, 80, 40, 40)
+    held = sel2.select(rows2, (100, 100), "right", now=200.05,
+                       in_box=lambda d, p, f: True)
+    chk(held.track_id == 2, f"Hold Latch 保持旧目标 {held.track_id}")
+    after = sel2.select(rows2, (100, 100), "right", now=200.20,
+                        in_box=lambda d, p, f: True)
+    chk(after.track_id == 1, f"Hold 过期后重新按距离选 {after.track_id}")
+    stale = [row(3, "old", 110, fresh=False)]
+    chk(sel.select(stale, (100, 100), "right", now=300.0,
+                   in_box=lambda d, p, f: True) is None,
+        "过期目标不进入索敌")
+    boxed = sel.select(rows2, (100, 100), "right", now=400.0,
+                       in_box=lambda d, p, f: False)
+    chk(boxed is None, "攻击盒外目标不进入索敌")
 
     if BAD:
         print(f"\nMOT TRACKER FAIL ({len(BAD)})")

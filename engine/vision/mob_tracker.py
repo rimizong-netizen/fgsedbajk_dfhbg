@@ -243,3 +243,150 @@ class MobTracker:
                 continue
             rows.append(row)
         return rows
+
+
+@dataclass(frozen=True)
+class MonsterTarget:
+    """03 §2.2 / §7: 战斗决策消费的目标快照。"""
+    name: str
+    bbox: tuple
+    center: tuple
+    score: float
+    distance: float
+    is_in_attack_range: bool = False
+    relative_direction: str = "right"
+    track_id: int | None = None
+    last_update_ts: float = 0.0
+    consecutive_full_scan_misses: int = 0
+    is_fresh_for_attack: bool = False
+
+    def as_dict(self):
+        return {
+            "name": self.name, "bbox": self.bbox, "center": self.center,
+            "x": float(self.bbox[0]), "y": float(self.bbox[1]),
+            "w": float(self.bbox[2]), "h": float(self.bbox[3]),
+            "score": float(self.score),
+            "distance": float(self.distance),
+            "is_in_attack_range": bool(self.is_in_attack_range),
+            "relative_direction": self.relative_direction,
+            "track_id": self.track_id,
+            "last_update_ts": float(self.last_update_ts),
+            "consecutive_full_scan_misses": int(
+                self.consecutive_full_scan_misses),
+            "is_fresh_for_attack": bool(self.is_fresh_for_attack),
+        }
+
+
+class TargetSelector:
+    """03 §7 索敌：攻击盒内 → 朝向一致优先 → 距离最小 → 150ms Hold Latch。"""
+
+    def __init__(self, hold_s=0.15, max_age_s=0.50):
+        self.hold_s = max(0.0, float(hold_s))
+        self.max_age_s = float(max_age_s)
+        self.locked_track_id = None
+        self.locked_target_until = 0.0
+
+    def reset(self):
+        self.locked_track_id = None
+        self.locked_target_until = 0.0
+
+    @staticmethod
+    def _v(row, key, default=None):
+        if isinstance(row, dict):
+            return row.get(key, default)
+        return getattr(row, key, default)
+
+    @staticmethod
+    def _track_dict(row, now):
+        if isinstance(row, dict):
+            d = dict(row)
+            d.setdefault("score", d.get("conf", 0.0))
+            return d
+        snap = row.snapshot(now)
+        snap["score"] = snap.get("score", snap.get("conf", 0.0))
+        return snap
+
+    def _fresh(self, row, now):
+        if isinstance(row, dict) and "fresh" in row:
+            return bool(row.get("fresh"))
+        if isinstance(row, dict) and "is_fresh_for_attack" in row:
+            return bool(row.get("is_fresh_for_attack"))
+        fn = getattr(row, "is_fresh_attack_observation", None)
+        if callable(fn):
+            try:
+                return bool(fn(now))
+            except TypeError:
+                pass
+        ts = float(self._v(row, "last_update_ts", 0.0) or 0.0)
+        return ts > 0.0 and (now - ts) <= self.max_age_s
+
+    def _pick(self, tracks, player_xy, facing, now, in_box):
+        rows = []
+        px, py = float(player_xy[0]), float(player_xy[1])
+        for row in tracks or []:
+            if not self._fresh(row, now):
+                continue
+            d = self._track_dict(row, now)
+            cx = float(self._v(row, "cx", d.get("cx", 0.0)))
+            cy = float(self._v(row, "cy", d.get("cy", 0.0)))
+            if "bbox" in d and len(d["bbox"]) == 4:
+                bx, by, bw, bh = d["bbox"]
+                cx = float(bx) + float(bw) / 2.0
+                cy = float(by) + float(bh) / 2.0
+            ok = True
+            if in_box is not None:
+                try:
+                    ok = bool(in_box(d, player_xy, facing))
+                except TypeError:
+                    ok = bool(in_box(d))
+            if not ok:
+                continue
+            direction = "right" if cx >= px else "left"
+            dist = math.hypot(cx - px, cy - py)
+            rows.append((row, d, cx, cy, direction, dist))
+        if not rows:
+            return None
+        by_id = {}
+        for item in rows:
+            tid = self._v(item[0], "track_id", None)
+            if tid is not None:
+                by_id[int(tid)] = item
+        # 03 §7.2 Hold Latch: 旧目标仍新鲜且仍在攻击盒内 -> 保持
+        if (self.locked_track_id is not None
+                and now < self.locked_target_until
+                and int(self.locked_track_id) in by_id):
+            return self._to_target(by_id[int(self.locked_track_id)], facing,
+                                   px, py)
+        # 朝向一致优先，再按距离
+        rows.sort(key=lambda item: (
+            0 if item[4] == facing else 1, item[5]))
+        chosen = rows[0]
+        tid = self._v(chosen[0], "track_id", None)
+        self.locked_track_id = None if tid is None else int(tid)
+        self.locked_target_until = now + self.hold_s
+        return self._to_target(chosen, facing, px, py)
+
+    def _to_target(self, item, facing, px, py):
+        row, d, cx, cy, direction, dist = item
+        bbox = d.get("bbox") or (
+            int(cx - float(d.get("w", 1.0)) / 2.0),
+            int(cy - float(d.get("h", 1.0)) / 2.0),
+            int(round(float(d.get("w", 1.0)))),
+            int(round(float(d.get("h", 1.0)))))
+        return MonsterTarget(
+            name=str(self._v(row, "name", d.get("name", ""))),
+            bbox=tuple(bbox), center=(float(cx), float(cy)),
+            score=float(d.get("score", d.get("conf", 0.0))),
+            distance=float(dist), is_in_attack_range=True,
+            relative_direction=direction,
+            track_id=self._v(row, "track_id", d.get("track_id")),
+            last_update_ts=float(self._v(row, "last_update_ts",
+                                         d.get("last_update_ts", 0.0)) or 0.0),
+            consecutive_full_scan_misses=int(
+                self._v(row, "consecutive_full_scan_misses",
+                        d.get("consecutive_full_scan_misses", 0)) or 0),
+            is_fresh_for_attack=True)
+
+    def select(self, tracks, player_xy, facing="right", now=None, in_box=None):
+        now = time.monotonic() if now is None else float(now)
+        return self._pick(tracks, player_xy, facing, now, in_box)
