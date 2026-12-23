@@ -118,6 +118,7 @@ def exec_ladder(nav, now, dot, plat):
                 _side = "right" if float(dot[0]) >= float(_lx) else "left"
                 try:
                     nav.prim.walk(_side, 140.0)
+                    nav._notify_direction(_side)
                 except Exception:              # noqa: BLE001
                     pass
                 nav._climb_side = 1 - int(getattr(nav, "_climb_side", 0))
@@ -313,6 +314,8 @@ def exec_ladder(nav, now, dot, plat):
                                           hold_ms=nav.climb_jump_hold_ms)
                 except TypeError:
                     nav.prim.climb_mount(_jd, nav.air_ms, climb_key=dirn)
+            if _jd in ("left", "right"):
+                nav._notify_direction(_jd)
             nav._gap = nav._mount_interval()
             print(f"[nav] 爬梯连贯跳抓 #{nav._climb_mounts} {_jd}+{dirn} "
                   f"(x={x:.0f} 梯x={ld.x} Δ{_dz:.0f} y={y:.0f}→{goal_p.y} "
@@ -362,9 +365,12 @@ def exec_ladder(nav, now, dot, plat):
                     # 引发来回对位/跳抓失败循环 (日志 x=41→32 后反向)。
                     nav.prim.walk(
                         jump_dir, max(45.0, nav.burst_s * 0.6))
+                    nav._notify_direction(jump_dir)
                 except Exception:   # noqa: BLE001
                     nav.prim.climb_mount(jump_dir, nav.air_ms,
                                           climb_key=dirn)
+                    if jump_dir in ("left", "right"):
+                        nav._notify_direction(jump_dir)
                 nav._gap = 0.45
                 print(f"[nav] 爬梯走近抓 #{nav._climb_mounts} "
                       f"{jump_dir}+{dirn} (x={x:.0f} 梯x={ld.x} "
@@ -383,6 +389,8 @@ def exec_ladder(nav, now, dot, plat):
                     except TypeError:
                         nav.prim.climb_mount(jump_dir, nav.air_ms,
                                               climb_key=dirn)
+                if jump_dir in ("left", "right"):
+                    nav._notify_direction(jump_dir)
                 # 跳完必须给 air + 挂上确认的时间, 否则刚挂上就被下一跳踹下来
                 nav._gap = nav._mount_interval()
                 print(f"[nav] 爬梯跳抓 #{nav._climb_mounts} "
@@ -592,6 +600,7 @@ def climb_regrab(nav, now, dot, plat, s, ld, y, goal_p):
             away = "left" if ld.x <= (p.x0 + p.x1) / 2 else "right"
             try:
                 nav.prim.walk(away, max(80.0, nav.burst_s * 800.0))
+                nav._notify_direction(away)
             except Exception:
                 pass
         nav._climb_side = 1 - int(getattr(nav, "_climb_side", 0))

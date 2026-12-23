@@ -65,6 +65,9 @@ def main():
     eng0.lock("left", seconds=1.0, now=1.0)
     chk(eng0.snapshot().get("valid") is False,
         "无模板时 lock 不把 valid 置 True（不盖掉意图回退）")
+    eng0.note_intent("left", now=1.1)
+    chk(eng0.snapshot().get("valid") is False,
+        "无模板时 note_intent 也不伪造视觉 valid")
 
     tmp = tempfile.mkdtemp(prefix="facing_test_")
     try:
@@ -101,6 +104,17 @@ def main():
         s = eng3.observe(fr, ctr, now=20.10)
         chk(s and s["facing"] == "right" and s["locked"] is False,
             f"锁过期后恢复视觉翻转 ({s})")
+
+        print("④b 注入意图(硬件按键等价)：短窗内优先于旧视觉帧")
+        eng4 = FacingEngine(_cfg(p_l, p_r))
+        eng4.observe(fl, ctr, now=30.0)
+        eng4.note_intent("right", now=30.01)
+        s = eng4.observe(fl, ctr, now=30.02)
+        chk(s and s["facing"] == "right" and s["valid"],
+            f"新按 direction 后旧左模板不把朝向翻回 ({s})")
+        s = eng4.observe(fl, ctr, now=30.30)
+        chk(s and s["facing"] == "left",
+            f"意图短窗过后视觉恢复修正 ({s})")
 
         print("⑤ FarmLoop._get_facing：视觉有效优先，否则回退注入意图")
         from farm.loop import FarmLoop

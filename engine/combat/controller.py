@@ -418,9 +418,14 @@ class CombatController:
             return {}
 
     def set_facing_intent(self, direction: str) -> None:
-        """注入意图账本（无朝向模板/视觉未确认时的朝向回退）。"""
-        if direction in ("left", "right"):
-            self._facing_intent = direction
+          """注入意图账本（无朝向模板/视觉未确认时的朝向回退）。"""
+          if direction in ("left", "right"):
+              self._facing_intent = direction
+              try:
+                  if self.facing is not None:
+                      self.facing.note_intent(direction)
+              except Exception:                # noqa: BLE001
+                  pass
 
     def current_facing(self) -> str:
         fs = self.facing_snapshot()

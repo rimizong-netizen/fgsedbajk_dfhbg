@@ -26,6 +26,8 @@ class FacingEngine:
         self.enabled = False
         self._lock = threading.RLock()
         self._lock_until = 0.0
+        self._intent = None
+        self._intent_t = 0.0
         self.current = "right"
         self.valid = False
         self.pending = None
@@ -42,6 +44,8 @@ class FacingEngine:
             self.imm_margin = float(pl.get("facing_switch_immediate_margin", 0.10))
             self.hyst = max(1, int(pl.get("facing_hysteresis_frames", 2) or 2))
             self.lock_s = max(0.0, float(pl.get("facing_lock_ms", 450) or 0) / 1000.0)
+            self.intent_hold_s = max(
+                0.0, float(pl.get("facing_intent_hold_ms", 180) or 0) / 1000.0)
             pad = pl.get("facing_roi_pad_px") or [80, 90]
             self.pad = (max(16, int(pad[0])), max(16, int(pad[1])))
             off = pl.get("facing_roi_offset_px") or [0, -10]
@@ -50,6 +54,7 @@ class FacingEngine:
             self.min_score, self.min_margin = 0.60, 0.025
             self.imm_score, self.imm_margin = 0.75, 0.10
             self.hyst, self.lock_s = 2, 0.45
+            self.intent_hold_s = 0.18
             self.pad, self.off = (80, 90), (0, -10)
         self._tpl_left = self._load_group(pl, "left")
         self._tpl_right = self._load_group(pl, "right")
@@ -90,6 +95,11 @@ class FacingEngine:
         now = time.monotonic() if now is None else float(now)
         with self._lock:
             if now < self._lock_until:
+                return self._snap(now)
+            # V4/02 硬件按键模态的双机等价物: KMBox 方向意图在按住/刚转向后的
+            # 短窗内直接决定朝向，避免旧视觉帧/技能光效把刚转好的朝向翻回去。
+            if (self._intent is not None and self.valid
+                    and now - self._intent_t <= self.intent_hold_s):
                 return self._snap(now)
         h, w = frame.shape[:2]
         cx = float(center[0]) + self.off[0]
@@ -133,6 +143,24 @@ class FacingEngine:
                         self.current = side
                         self.pending, self.pending_n = None, 0
                         self.valid = True
+            return self._snap(now)
+
+    def note_intent(self, direction, now=None):
+        """注入端方向账本 -> 朝向意图（02 hardware bypass 在双机下的等价输入）。"""
+        if direction not in ("left", "right"):
+            return
+        now = time.monotonic() if now is None else float(now)
+        with self._lock:
+            self._intent = direction
+            self._intent_t = now
+            if not self.enabled:
+                return self._snap(now)
+            if now < self._lock_until:
+                return self._snap(now)
+            if self.current != direction:
+                self.current = direction
+                self.pending, self.pending_n = None, 0
+            self.valid = True
             return self._snap(now)
 
     @staticmethod

@@ -507,6 +507,7 @@ def stuck(nav, now, dot, plat, x, tx, aligning) -> bool:
         dirn = "right" if tx > x else "left"
         print(f"[nav] 卡死: x={x:.0f} 目标{tx} {el:.1f}s没动 -> 解卡跳{dirn}")
         nav.prim.jump_move(dirn, nav.air_ms)
+        nav._notify_direction(dirn)
         nav._t_next = now + 0.4
         return True
     return False

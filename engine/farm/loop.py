@@ -3804,8 +3804,9 @@ class FarmLoop:
             except Exception:                  # noqa: BLE001
                 pass
             self.prim.jump()
-            self.prim.walk(self.rng.choice(["left", "right"]),
-                           max(120.0, self.walk_ms / 2.0))
+            _wd = self.rng.choice(["left", "right"])
+            self.prim.walk(_wd, max(120.0, self.walk_ms / 2.0))
+            self._set_facing(_wd)
             self._wd_until = now + 0.5
             return True
         return False

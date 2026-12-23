@@ -815,6 +815,8 @@ class Navigator:
         self._release_walk()
         try:
             self.prim.walk(side, max(45.0, self.burst_s * 0.6))
+            if side in ("left", "right"):
+                self._notify_direction(side)
         except Exception:  # noqa: BLE001
             pass
         _what = "退到一侧" if offset else "靠近"
