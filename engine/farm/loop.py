@@ -2558,8 +2558,25 @@ class FarmLoop:
                     self.prim.release_direction()
                     if getattr(self.prim, "held_climb", None) is not None:
                         self.prim.climb_stop()
+                    # 清掉上一个会话可能残留的物理按键（KMBox 侧），再下绳/起跳
+                    try:
+                        _hr = getattr(self.inj, "hard_release_all", None)
+                        if callable(_hr):
+                            try:
+                                _hr(quiet=True)
+                            except TypeError:
+                                _hr()
+                    except Exception:              # noqa: BLE001
+                        pass
+                    try:
+                        # 挂绳启动时先给一段 ↓ 沿绳下落（旧版落绳行为），再跳离
+                        self.prim.climb_start("down")
+                        time.sleep(0.25)
+                        self.prim.climb_stop()
+                    except Exception:              # noqa: BLE001
+                        pass
                     self.prim.jump()
-                    print("[startup] 起始复位: 松方向+起跳（挂在绳梯上会自动脱绳）")
+                    print("[startup] 起始复位: 清键+下绳脉冲+起跳（挂在绳梯上会自动脱绳）")
                 except Exception:                  # noqa: BLE001
                     pass
 
@@ -3769,14 +3786,12 @@ class FarmLoop:
                         "冒险岛", "MapleStory", "怀旧服"]
                     _fg2, _found, _sw = ensure_game_foreground(_kws)
                     if _sw:
-                        print(f"[focus] 输入停滞且前台非游戏 -> 已切回: {_fg2!r}")
+                        print(f"[focus] 输入停滞且需要本机聚焦 -> 已切回: {_fg2!r}")
                         _fgt = _fg2
             except Exception:                  # noqa: BLE001
                 pass
             print(f"[watchdog] 原地 {self.wd_timeout:.0f}s -> 随机动作破解 "
-                  f"(前台窗口={_fgt!r})" +
-                  (" **非游戏窗口?**" if ("kingsman" in _fgt.lower()
-                                           or "deepseek" in _fgt.lower()) else ""))
+                  f"(本机前台={_fgt!r}; 双机可忽略，持续不动请查游戏机焦点/KMBox)")
             try:
                 self.prim.release_direction()   # 先松方向: 挂绳时按着方向+跳可能不脱绳
                 if getattr(self.prim, "held_climb", None) is not None:
